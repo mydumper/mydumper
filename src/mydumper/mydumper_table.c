@@ -44,6 +44,7 @@ static GHashTable *character_set_hash = NULL;
 // Bulk metadata prefetch caches (populated when --bulk-metadata-prefetch is used)
 static GHashTable *json_fields_cache = NULL;       // "db.table" -> GINT_TO_POINTER(1) if has json
 static GHashTable *generated_fields_cache = NULL;  // "db.table" -> GINT_TO_POINTER(1) if has generated
+static GHashTable *non_numeric_columns_cache = NULL;  // "db.table" -> set of lower-case non-numeric column names
 static gboolean    metadata_prefetch_done = FALSE;
 
 void initialize_table()
@@ -54,6 +55,7 @@ void initialize_table()
   // Initialize metadata caches (populated by prefetch_table_metadata when --bulk-metadata-prefetch)
   json_fields_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, NULL);
   generated_fields_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, NULL);
+  non_numeric_columns_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, (GDestroyNotify)g_hash_table_destroy);
 }
 
 void finalize_table()
@@ -66,6 +68,24 @@ void finalize_table()
     g_hash_table_destroy(json_fields_cache);
   if (generated_fields_cache)
     g_hash_table_destroy(generated_fields_cache);
+  if (non_numeric_columns_cache)
+    g_hash_table_destroy(non_numeric_columns_cache);
+}
+
+// DATA_TYPE values (information_schema.COLUMNS) that mydumper may write
+// without quotes. It must agree with field_is_unquoted_numeric() in
+// mydumper_write.c: a column declared with any other type must never be
+// written unquoted.
+#define NUMERIC_DATA_TYPES "'tinyint','smallint','mediumint','int','integer','bigint','decimal','numeric','float','double','real','year'"
+
+static GHashTable *new_column_set()
+{
+  return g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, NULL);
+}
+
+static void column_set_add(GHashTable *set, const gchar *column)
+{
+  g_hash_table_add(set, g_utf8_strdown(column, -1));
 }
 
 // Prefetch JSON and generated column metadata in bulk queries
@@ -139,6 +159,30 @@ void prefetch_table_metadata(MYSQL *conn)
     g_message("Prefetched %u tables with generated columns", generated_count);
   }
 
+  // Prefetch the columns declared with a non numeric type, for every table
+  const char *non_numeric_query =
+      "SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS "
+      "WHERE LOWER(DATA_TYPE) NOT IN (" NUMERIC_DATA_TYPES ")";
+  result = m_store_result(conn, non_numeric_query, m_warning, "Failed to prefetch column type metadata", NULL);
+  if (result)
+  {
+    MYSQL_ROW row;
+    while ((row = mysql_fetch_row(result)))
+    {
+      gchar      *cache_key = g_strdup_printf("%s.%s", row[0], row[1]);
+      GHashTable *set = g_hash_table_lookup(non_numeric_columns_cache, cache_key);
+      if (!set)
+      {
+        set = new_column_set();
+        g_hash_table_insert(non_numeric_columns_cache, cache_key, set);
+      }
+      else
+        g_free(cache_key);
+      column_set_add(set, row[2]);
+    }
+    mysql_free_result(result);
+  }
+
   metadata_prefetch_done = TRUE;
   g_message("Metadata prefetch completed in %.2f seconds", g_timer_elapsed(timer, NULL));
   g_timer_destroy(timer);
@@ -153,6 +197,8 @@ void free_db_table(struct db_table *dbt)
     g_string_free(dbt->insert_statement, TRUE);
   if (dbt->select_fields)
     g_string_free(dbt->select_fields, TRUE);
+  if (dbt->non_numeric_columns)
+    g_hash_table_destroy(dbt->non_numeric_columns);
   if (dbt->min != NULL)
     g_free(dbt->min);
   if (dbt->max != NULL)
@@ -402,33 +448,45 @@ static gboolean detect_generated_fields(MYSQL *conn, gchar *database, gchar *tab
   return result;
 }
 
-static gboolean has_json_fields(MYSQL *conn, char *database, char *table)
+// Sets dbt->has_json_fields and dbt->non_numeric_columns. Without the
+// prefetch, both come from one query per table, as has_json_fields did.
+static void load_column_metadata(MYSQL *conn, struct db_table *dbt)
 {
-  // Use prefetched cache if available (--bulk-metadata-prefetch)
   if (metadata_prefetch_done)
   {
-    gchar   *cache_key = g_strdup_printf("%s.%s", database, table);
-    gboolean result = g_hash_table_contains(json_fields_cache, cache_key);
+    gchar   *cache_key = g_strdup_printf("%s.%s", dbt->database->source_database, dbt->table);
+    gpointer set = NULL;
+    dbt->has_json_fields = g_hash_table_contains(json_fields_cache, cache_key);
+    // Each table is created once: take the set out of the cache
+    if (!g_hash_table_steal_extended(non_numeric_columns_cache, cache_key, NULL, &set))
+      set = NULL;
+    dbt->non_numeric_columns = set ? set : new_column_set();
     g_free(cache_key);
-    return result;
+    return;
   }
 
-  // Fall back to per-table query
+  gchar *escaped_table = escape_string(conn, dbt->table);
   gchar *query =
       g_strdup_printf(
-          "select COLUMN_NAME from information_schema.COLUMNS "
-          "where TABLE_SCHEMA='%s' and TABLE_NAME='%s' and "
-          "COLUMN_TYPE ='json'",
-          database, table);
-  struct M_ROW *mr = m_store_result_row(conn, query, m_critical, m_warning, "Failed to get JSON fields on %s.%s: %s", database, table, query);
+          "SELECT COLUMN_NAME, LOWER(COLUMN_TYPE)='json', LOWER(DATA_TYPE) IN (" NUMERIC_DATA_TYPES ") "
+          "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s'",
+          dbt->database->source_database_escaped, escaped_table);
+  g_free(escaped_table);
+  MYSQL_RES *res = m_store_result_critical(conn, query, "Failed to get the columns of %s.%s: %s", dbt->database->source_database, dbt->table, query);
   g_free(query);
-  if (mr->row)
+
+  dbt->has_json_fields = FALSE;
+  dbt->non_numeric_columns = new_column_set();
+  MYSQL_ROW row;
+  while (res && (row = mysql_fetch_row(res)))
   {
-    m_store_result_row_free(mr);
-    return TRUE;
+    if (row[1] && g_strcmp0(row[1], "1") == 0)
+      dbt->has_json_fields = TRUE;
+    if (row[0] && g_strcmp0(row[2], "1") != 0)
+      column_set_add(dbt->non_numeric_columns, row[0]);
   }
-  m_store_result_row_free(mr);
-  return FALSE;
+  if (res)
+    mysql_free_result(res);
 }
 
 static void replace_select_fields(GString *select_fields, GHashTable *column_replace_hash)
@@ -487,7 +545,8 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
       if (dbt->character_set == NULL)
         g_warning("Collation '%s' not found on INFORMATION_SCHEMA.COLLATIONS used by `%s`.`%s`", table_collation, database->source_database, table);
     }
-    dbt->has_json_fields = has_json_fields(conn, dbt->database->source_database, dbt->table);
+    dbt->column_types_verified = 0;
+    load_column_metadata(conn, dbt);
     dbt->rows_lock = g_mutex_new();
     dbt->rows_total = 0;
     dbt->escaped_table = escape_string(conn, dbt->table);

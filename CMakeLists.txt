@@ -244,6 +244,15 @@ IF(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_executable(test_glibguard test/glibguard/test_glibguard.c)
   target_include_directories(test_glibguard PRIVATE ${GLIB2_INCLUDE_DIR})
   target_link_libraries(test_glibguard ${GLIB2_LIBRARIES})
+  # Issue #2413: string columns reported with NUM_FLAG are written unquoted.
+  # fake_num_flag is an LD_PRELOAD library that sets NUM_FLAG on string
+  # columns, as MariaDB's mysqlclient-compat library does. It is not linked
+  # to the client library: it uses the one mydumper loads.
+  add_library(fake_num_flag SHARED test/fake_num_flag/fake_num_flag.c)
+  target_link_libraries(fake_num_flag ${CMAKE_DL_LIBS})
+  add_test(NAME num_flag_quoting
+      COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_num_flag_quoting.sh
+              $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader> $<TARGET_FILE:fake_num_flag>)
   add_test(NAME glibguard_selftest
       COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/test/glibguard/run_selftest.sh
               $<TARGET_FILE:glibguard> $<TARGET_FILE:test_glibguard>)
