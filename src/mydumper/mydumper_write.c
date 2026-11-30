@@ -426,6 +426,75 @@ gboolean is_hex_blob(MYSQL_FIELD field)
   return hex_blob && field.charsetnr == 63 && (field.type == MYSQL_TYPE_BLOB || field.type == MYSQL_TYPE_VAR_STRING || field.type == MYSQL_TYPE_STRING);
 }
 
+/*
+ * TRUE when the values of the field can be written without quotes in an
+ * INSERT statement. It is decided by the column type that the server sends in
+ * the result set metadata, and every type not listed is quoted. NUM_FLAG is
+ * not used: the client library computes it, and some libraries set it on
+ * string columns (issue #2413). The list matches IS_NUM() of the MySQL client
+ * headers, so the output does not change with libraries that set NUM_FLAG
+ * correctly. Keep it in sync with NUMERIC_DATA_TYPES in mydumper_table.c.
+ */
+#if defined(MARIADB_PACKAGE_VERSION)
+#define BUILD_CLIENT_VERSION MARIADB_PACKAGE_VERSION
+#elif defined(LIBMYSQL_VERSION)
+#define BUILD_CLIENT_VERSION LIBMYSQL_VERSION
+#else
+#define BUILD_CLIENT_VERSION "unknown"
+#endif
+
+static gboolean field_is_unquoted_numeric(const MYSQL_FIELD *field)
+{
+  switch (field->type)
+  {
+    case MYSQL_TYPE_TINY:
+    case MYSQL_TYPE_SHORT:
+    case MYSQL_TYPE_INT24:
+    case MYSQL_TYPE_LONG:
+    case MYSQL_TYPE_LONGLONG:
+    case MYSQL_TYPE_DECIMAL:
+    case MYSQL_TYPE_NEWDECIMAL:
+    case MYSQL_TYPE_FLOAT:
+    case MYSQL_TYPE_DOUBLE:
+    case MYSQL_TYPE_YEAR:
+      return TRUE;
+    default:
+      return FALSE;
+  }
+}
+
+/*
+ * Before the first rows of a table are written, checks that no column
+ * declared with a non numeric type (information_schema.COLUMNS.DATA_TYPE) is
+ * reported by the client library with a numeric type. That happens when the
+ * library does not match the headers mydumper was built with, and its values
+ * would be written unquoted and restored wrong or not at all. The dump stops,
+ * as no metadata of that library can be trusted.
+ *
+ * Only real columns are checked: an expression (columns_on_select or a
+ * replaced column) has no original column name.
+ */
+static void verify_column_types(struct db_table *dbt, MYSQL_FIELD *fields, guint num_fields)
+{
+  if (!dbt->non_numeric_columns || !g_atomic_int_compare_and_exchange(&dbt->column_types_verified, 0, 1))
+    return;
+  for (guint i = 0; i < num_fields; i++)
+  {
+    if (!field_is_unquoted_numeric(&fields[i]) || !fields[i].org_name || !*fields[i].org_name || !fields[i].name)
+      continue;
+    gchar   *column = g_utf8_strdown(fields[i].name, -1);
+    gboolean contradiction = g_hash_table_contains(dbt->non_numeric_columns, column);
+    g_free(column);
+    if (contradiction)
+      m_critical(
+          "Column `%s`.`%s`.`%s` is not numeric, but the client library reports it with the numeric type %d (flags %u). "
+          "Its values would be written without quotes and could not be restored, so the dump stops. Check the client "
+          "library: loaded %s, mydumper was built with %s.",
+          dbt->database->source_database, dbt->table, fields[i].name, (int)fields[i].type, fields[i].flags,
+          mysql_get_client_info(), BUILD_CLIENT_VERSION);
+  }
+}
+
 static gboolean is_mariadb_uuid_field(const MYSQL_FIELD *field)
 {
 #ifdef MARIADB_FIELD_ATTR_LAST
@@ -803,7 +872,7 @@ static void write_sql_column_into_string(MYSQL *conn, gchar *column, MYSQL_FIELD
   {
     g_string_append(buffers.target_column, "NULL");
   }
-  else if (field.flags & NUM_FLAG)
+  else if (field_is_unquoted_numeric(&field))
   {
     g_string_append(buffers.target_column, column);
   }
@@ -1049,6 +1118,7 @@ void write_result_into_file(MYSQL *conn, MYSQL_RES *result, struct table_job *tj
   guint            num_fields = mysql_num_fields(result);
   MYSQL_FIELD     *fields = mysql_fetch_fields(result);
   MYSQL_ROW        row;
+  verify_column_types(dbt, fields, num_fields);
   g_string_set_size(tj->td->thread_data_buffers.statement, 0);
   g_string_set_size(tj->td->thread_data_buffers.row, 0);
   g_string_set_size(tj->td->thread_data_buffers.escaped, 0);
