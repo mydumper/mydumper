@@ -42,8 +42,8 @@ static GMutex     *character_set_hash_mutex = NULL;
 static GHashTable *character_set_hash = NULL;
 
 // Bulk metadata prefetch caches (populated when --bulk-metadata-prefetch is used)
-static GHashTable *json_fields_cache = NULL;       // "db.table" -> GINT_TO_POINTER(1) if has json
-static GHashTable *generated_fields_cache = NULL;  // "db.table" -> GINT_TO_POINTER(1) if has generated
+static GHashTable *json_fields_cache = NULL;          // "db.table" -> GINT_TO_POINTER(1) if has json
+static GHashTable *generated_fields_cache = NULL;     // "db.table" -> GINT_TO_POINTER(1) if has generated
 static GHashTable *non_numeric_columns_cache = NULL;  // "db.table" -> set of lower-case non-numeric column names
 static gboolean    metadata_prefetch_done = FALSE;
 
@@ -55,7 +55,7 @@ void initialize_table()
   // Initialize metadata caches (populated by prefetch_table_metadata when --bulk-metadata-prefetch)
   json_fields_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, NULL);
   generated_fields_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, NULL);
-  non_numeric_columns_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, (GDestroyNotify)g_hash_table_destroy);
+  non_numeric_columns_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, (GDestroyNotify)g_hash_table_unref);
 }
 
 void finalize_table()
@@ -198,7 +198,7 @@ void free_db_table(struct db_table *dbt)
   if (dbt->select_fields)
     g_string_free(dbt->select_fields, TRUE);
   if (dbt->non_numeric_columns)
-    g_hash_table_destroy(dbt->non_numeric_columns);
+    g_hash_table_unref(dbt->non_numeric_columns);
   if (dbt->min != NULL)
     g_free(dbt->min);
   if (dbt->max != NULL)
@@ -454,13 +454,12 @@ static void load_column_metadata(MYSQL *conn, struct db_table *dbt)
 {
   if (metadata_prefetch_done)
   {
-    gchar   *cache_key = g_strdup_printf("%s.%s", dbt->database->source_database, dbt->table);
-    gpointer set = NULL;
+    gchar      *cache_key = g_strdup_printf("%s.%s", dbt->database->source_database, dbt->table);
+    GHashTable *set = g_hash_table_lookup(non_numeric_columns_cache, cache_key);
     dbt->has_json_fields = g_hash_table_contains(json_fields_cache, cache_key);
-    // Each table is created once: take the set out of the cache
-    if (!g_hash_table_steal_extended(non_numeric_columns_cache, cache_key, NULL, &set))
-      set = NULL;
-    dbt->non_numeric_columns = set ? set : new_column_set();
+    // The set is shared with the cache: take a reference instead of
+    // removing it, so the cache is only read while tables are created
+    dbt->non_numeric_columns = set ? g_hash_table_ref(set) : new_column_set();
     g_free(cache_key);
     return;
   }
@@ -468,7 +467,9 @@ static void load_column_metadata(MYSQL *conn, struct db_table *dbt)
   gchar *escaped_table = escape_string(conn, dbt->table);
   gchar *query =
       g_strdup_printf(
-          "SELECT COLUMN_NAME, LOWER(COLUMN_TYPE)='json', LOWER(DATA_TYPE) IN (" NUMERIC_DATA_TYPES ") "
+          "SELECT COLUMN_NAME, LOWER(COLUMN_TYPE)='json', "
+          "LOWER(DATA_TYPE) IN (" NUMERIC_DATA_TYPES
+          ") "
           "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s'",
           dbt->database->source_database_escaped, escaped_table);
   g_free(escaped_table);

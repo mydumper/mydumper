@@ -61,13 +61,13 @@ struct db_table
   // Columns whose declared type (information_schema.COLUMNS.DATA_TYPE) is not
   // numeric, keyed by lower-case column name. Used to verify the column types
   // reported by the client library before writing values unquoted (#2413).
-  GHashTable         *non_numeric_columns;
-  gint                column_types_verified;
-  char               *character_set;
-  guint64             rows_total;
-  guint64             rows;
-  guint64             estimated_remaining_steps;
-  GMutex             *rows_lock;
+  GHashTable *non_numeric_columns;
+  gint        column_types_verified;
+  char       *character_set;
+  guint64     rows_total;
+  guint64     rows;
+  guint64     estimated_remaining_steps;
+  GMutex     *rows_lock;
   //  struct function_pointer ** anonymized_function;
   GHashTable                 *anonymized_function;
   gchar                      *where;

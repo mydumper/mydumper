@@ -33,7 +33,7 @@ static int table_selected(const char *table)
   const char *list = getenv("FAKE_NUM_FLAG_TABLES");
   if (!list || !table || !*table)
     return 0;
-  size_t len = strlen(table);
+  size_t      len = strlen(table);
   const char *p = list;
   while (*p)
   {

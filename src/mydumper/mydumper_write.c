@@ -486,9 +486,10 @@ static void verify_column_types(struct db_table *dbt, MYSQL_FIELD *fields, guint
     gboolean contradiction = g_hash_table_contains(dbt->non_numeric_columns, column);
     g_free(column);
     if (contradiction)
-      m_critical("Column `%s`.`%s`.`%s` is not numeric, but the client library reports it with the numeric type %d (flags %u). "
-                 "Its values would be written without quotes and could not be restored, so the dump stops. Check the client "
-                 "library: loaded %s, mydumper was built with %s.",
+      m_critical(
+          "Column `%s`.`%s`.`%s` is not numeric, but the client library reports it with the numeric type %d (flags %u). "
+          "Its values would be written without quotes and could not be restored, so the dump stops. Check the client "
+          "library: loaded %s, mydumper was built with %s.",
           dbt->database->source_database, dbt->table, fields[i].name, (int)fields[i].type, fields[i].flags,
           mysql_get_client_info(), BUILD_CLIENT_VERSION);
   }
