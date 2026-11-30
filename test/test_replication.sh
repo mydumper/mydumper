@@ -181,9 +181,10 @@ else
   fi
 fi
 
+# --vertical instead of \G: clients from MySQL 9 on reject \G in -e
 replica_status()
 {
-  mysql_replica -e "SHOW ${replica_keyword} STATUS\G"
+  mysql_replica --vertical -e "SHOW ${replica_keyword} STATUS"
 }
 
 # Value of a column of SHOW REPLICA STATUS, which has the old (Slave_,
