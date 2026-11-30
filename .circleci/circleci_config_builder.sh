@@ -309,7 +309,7 @@ list_build=(
 list_compile=(
   "bionic_percona57"   "bionic_percona80"
   "focal_percona57"    "focal_percona80"    #"focal_mariadb1011"    "focal_mariadb1006"
-# jammy is in the tests list 
+# jammy_percona57 and the noble versions are in the tests list
 #                                                                                          "noble_mysql84" This is already on the list of test
                                                                                                                                  "noble_ubuntu_default"
                                                                                                              "resolute_mysql97"  "resolute_ubuntu_default"
@@ -323,8 +323,13 @@ list_compile=(
 
 )
 
-list_test=("jammy_percona57" "jammy_percona80" "jammy_mariadb1011" # "jammy_mariadb1006" 
-                                                                                        "noble_mysql84"   )
+# Tests run on noble, except Percona 5.7, which has no noble packages
+list_test=(
+  "jammy_percona57"
+  "noble_percona80"   "noble_percona84"   "noble_percona97"
+  "noble_mysql84"     "noble_mysql_innovation"
+  "noble_mariadb1011" "noble_mariadb1104" "noble_mariadb1108" "noble_mariadb1203" "noble_mariadb_rolling"
+)
 
 echo "---
 version: 2.1
