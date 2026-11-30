@@ -49,6 +49,15 @@ mysql_exe=`which mysql` ||
   die "mysql client not found!"
 export mysql_exe=${mysql_exe}
 
+# The MySQL 9.7 and Innovation clients do not process client commands, like
+# source, in batch mode unless --commands is given. mariadb does not know it.
+mysql_extra_args=""
+if $mysql_exe --help 2>/dev/null | grep -q -- '--commands'
+then
+  mysql_extra_args="--commands"
+fi
+export mysql_extra_args
+
 if [ -z "$MYSQLX_UNIX_PORT" -a -z "$MYSQL_UNIX_PORT" ]
 then
   for d in /var/lib/mysql /var/run /tmp
@@ -95,7 +104,7 @@ export -f mysqldump
 mysql()
 {
   # mysql seems to respect $MYSQL_HOST
-  $mysql_exe --no-defaults -f --user $mysql_user "$@" || exit
+  $mysql_exe --no-defaults $mysql_extra_args -f --user $mysql_user "$@" || exit
 }
 export -f mysql
 
@@ -236,7 +245,7 @@ mysql_replica()
 {
   local host_arg=${replica_host:+-h $replica_host --protocol=TCP}
   local port_arg=${replica_port:+-P $replica_port}
-  $mysql_exe --no-defaults -f --user $mysql_user $host_arg $port_arg "$@" || exit
+  $mysql_exe --no-defaults $mysql_extra_args -f --user $mysql_user $host_arg $port_arg "$@" || exit
 }
 export -f mysql_replica
 
