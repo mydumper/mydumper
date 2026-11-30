@@ -17,7 +17,7 @@ done
 
 if ! grep -q 'myloader waiting' "$dir/status" 2>/dev/null; then
   echo "specific_55: the deadlock was not triggered" >&2
-  cat "$dir/status" "$dir/helper.out" >&2 2>/dev/null
+  cat "$dir/status" "$dir/helper.out" "$dir/helper.err" >&2 2>/dev/null
   exit 1
 fi
 if [ -f "$log" ] && ! grep -q 'ERROR 1213' "$log"; then
