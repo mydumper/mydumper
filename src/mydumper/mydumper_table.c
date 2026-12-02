@@ -46,6 +46,7 @@ static GHashTable *json_fields_cache = NULL;       // "db.table" -> GINT_TO_POIN
 static GHashTable *generated_fields_cache = NULL;  // "db.table" -> GINT_TO_POINTER(1) if has generated
 static GHashTable *column_types_cache = NULL;      // "db.table" -> lower-case column name -> DATA_TYPE, non-numeric columns only
 static gboolean    metadata_prefetch_done = FALSE;
+static gboolean    column_types_prefetched = FALSE;  // FALSE if the bulk query failed: the types are read per table
 
 void initialize_table()
 {
@@ -184,6 +185,7 @@ void prefetch_table_metadata(MYSQL *conn)
       column_types_add(types, row[2], row[3]);
     }
     mysql_free_result(result);
+    column_types_prefetched = TRUE;
   }
 
   metadata_prefetch_done = TRUE;
@@ -451,13 +453,15 @@ static gboolean detect_generated_fields(MYSQL *conn, gchar *database, gchar *tab
   return result;
 }
 
-// Sets dbt->has_json_fields and dbt->column_types. Without the
-// prefetch, both come from one query per table, as has_json_fields did.
-static void load_column_metadata(MYSQL *conn, struct db_table *dbt)
+// Sets dbt->has_json_fields and dbt->column_types. Without the prefetch, or
+// when its column type query failed, both come from one query per table.
+// table is the name of the table as the server returns it: dbt->table has its
+// identifier quote characters doubled.
+static void load_column_metadata(MYSQL *conn, struct db_table *dbt, const char *table)
 {
-  if (metadata_prefetch_done)
+  if (metadata_prefetch_done && column_types_prefetched)
   {
-    gchar      *cache_key = g_strdup_printf("%s.%s", dbt->database->source_database, dbt->table);
+    gchar      *cache_key = g_strdup_printf("%s.%s", dbt->database->source_database, table);
     GHashTable *types = g_hash_table_lookup(column_types_cache, cache_key);
     dbt->has_json_fields = g_hash_table_contains(json_fields_cache, cache_key);
     // The map is shared with the cache: take a reference instead of
@@ -467,7 +471,7 @@ static void load_column_metadata(MYSQL *conn, struct db_table *dbt)
     return;
   }
 
-  gchar *escaped_table = escape_string(conn, dbt->table);
+  gchar *escaped_table = escape_string(conn, (char *)table);
   gchar *query =
       g_strdup_printf(
           "SELECT COLUMN_NAME, LOWER(COLUMN_TYPE)='json', "
@@ -476,7 +480,7 @@ static void load_column_metadata(MYSQL *conn, struct db_table *dbt)
           "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s'",
           dbt->database->source_database_escaped, escaped_table);
   g_free(escaped_table);
-  MYSQL_RES *res = m_store_result_critical(conn, query, "Failed to get the columns of %s.%s: %s", dbt->database->source_database, dbt->table, query);
+  MYSQL_RES *res = m_store_result_critical(conn, query, "Failed to get the columns of %s.%s: %s", dbt->database->source_database, table, query);
   g_free(query);
 
   dbt->has_json_fields = FALSE;
@@ -550,7 +554,7 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
         g_warning("Collation '%s' not found on INFORMATION_SCHEMA.COLLATIONS used by `%s`.`%s`", table_collation, database->source_database, table);
     }
     dbt->column_types_verified = 0;
-    load_column_metadata(conn, dbt);
+    load_column_metadata(conn, dbt, table);
     dbt->rows_lock = g_mutex_new();
     dbt->rows_total = 0;
     dbt->escaped_table = escape_string(conn, dbt->table);

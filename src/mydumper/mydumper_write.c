@@ -550,68 +550,80 @@ static gboolean is_native_text_field(const struct db_table *dbt, const MYSQL_FIE
   return FALSE;
 }
 
-static GString *append_load_data_columns(GString *statement, MYSQL_FIELD *fields, guint num_fields, const struct db_table *dbt)
+static void append_quoted_identifier(GString *statement, const char *name)
 {
-  guint    i = 0;
-  GString *str = g_string_new("SET ");
-  gboolean appendable = FALSE;
-  for (i = 0; i < num_fields; ++i)
+  char *protected_name = identifier_quote_character_protect((char *)name);
+  g_string_append(statement, identifier_quote_character_str);
+  g_string_append(statement, protected_name);
+  g_string_append(statement, identifier_quote_character_str);
+  g_free(protected_name);
+}
+
+/*
+ * Appends the column list of the LOAD DATA statement, with the SET clause when
+ * a column needs a conversion: "(col,@mydumper_col_1)SET `x`=UNHEX(@mydumper_col_1)".
+ *
+ * The values are read into user variables named after the position of the
+ * column, so they cannot collide with each other whatever the column names are.
+ *
+ * With columns_on_insert, its columns replace the ones of the result, as they
+ * are written; the conversions are only applied when there are as many of
+ * them as columns in the result.
+ */
+static void append_load_data_columns(GString *statement, MYSQL_FIELD *fields, guint num_fields, struct db_table *dbt)
+{
+  gchar **target_columns = NULL;
+  if (dbt->columns_on_insert)
+  {
+    target_columns = g_strsplit(dbt->columns_on_insert, ",", 0);
+    if (g_strv_length(target_columns) != num_fields)
+    {
+      g_warning("%s.%s: columns_on_insert has %u columns and the result %u: the values are loaded into them without conversion", dbt->database->source_database, dbt->table, g_strv_length(target_columns), num_fields);
+      g_strfreev(target_columns);
+      g_string_append_printf(statement, "(%s)", dbt->columns_on_insert);
+      return;
+    }
+  }
+
+  GString *set = g_string_new(NULL);
+  g_string_append_c(statement, '(');
+  for (guint i = 0; i < num_fields; ++i)
   {
     if (i > 0)
-    {
       g_string_append_c(statement, ',');
-    }
+    const gchar *function = NULL;
     if (get_product() == SERVER_TYPE_MARIADB && is_native_text_field(dbt, &fields[i]))
-    {
       // Read as text, whatever the CHARACTER SET of the LOAD DATA is
-      g_string_append_printf(statement, "@mydumper_native_%u", i);
-      if (str->len > 4)
-        g_string_append_c(str, ',');
-      g_string_append_printf(str, "%s%s%s=CONVERT(@mydumper_native_%u USING UTF8MB4)", identifier_quote_character_str, fields[i].name, identifier_quote_character_str, i);
-      appendable = TRUE;
-    }
+      function = "CONVERT(@mydumper_col_%u USING UTF8MB4)";
     else if (fields[i].type == MYSQL_TYPE_JSON)
-    {
-      g_string_append_c(statement, '@');
-      g_string_append(statement, fields[i].name);
-      if (str->len > 4)
-        g_string_append_c(str, ',');
-      g_string_append(str, identifier_quote_character_str);
-      g_string_append(str, fields[i].name);
-      g_string_append(str, identifier_quote_character_str);
-      g_string_append(str, "=CONVERT(@");
-      g_string_append(str, fields[i].name);
-      g_string_append(str, " USING UTF8MB4)");
-      appendable = TRUE;
-    }
+      function = "CONVERT(@mydumper_col_%u USING UTF8MB4)";
     else if (is_hex_blob(fields[i]))
+      function = "UNHEX(@mydumper_col_%u)";
+
+    // The column name goes in the column list, or in the SET clause
+    GString *target = statement;
+    if (function)
     {
-      g_string_append_c(statement, '@');
-      g_string_append(statement, fields[i].name);
-      if (str->len > 4)
-        g_string_append_c(str, ',');
-      g_string_append(str, identifier_quote_character_str);
-      g_string_append(str, fields[i].name);
-      g_string_append(str, identifier_quote_character_str);
-      g_string_append(str, "=UNHEX(@");
-      g_string_append(str, fields[i].name);
-      g_string_append(str, ")");
-      appendable = TRUE;
+      g_string_append_printf(statement, "@mydumper_col_%u", i);
+      g_string_append(set, set->len ? "," : "SET ");
+      target = set;
     }
+
+    if (target_columns)
+      g_string_append(target, g_strstrip(target_columns[i]));
     else
+      append_quoted_identifier(target, fields[i].name);
+
+    if (function)
     {
-      g_string_append(statement, identifier_quote_character_str);
-      g_string_append(statement, fields[i].name);
-      g_string_append(statement, identifier_quote_character_str);
+      g_string_append_c(set, '=');
+      g_string_append_printf(set, function, i);
     }
   }
-  if (appendable)
-    return str;
-  else
-  {
-    g_string_free(str, TRUE);
-    return NULL;
-  }
+  g_string_append_c(statement, ')');
+  g_string_append(statement, set->str);
+  g_string_free(set, TRUE);
+  g_strfreev(target_columns);
 }
 
 void append_columns(GString *statement, MYSQL_FIELD *fields, guint num_fields)
@@ -623,9 +635,7 @@ void append_columns(GString *statement, MYSQL_FIELD *fields, guint num_fields)
     {
       g_string_append_c(statement, ',');
     }
-    g_string_append_c(statement, identifier_quote_character);
-    g_string_append(statement, fields[i].name);
-    g_string_append_c(statement, identifier_quote_character);
+    append_quoted_identifier(statement, fields[i].name);
   }
 }
 
@@ -726,22 +736,7 @@ void initialize_load_data_statement_suffix(struct db_table *dbt, MYSQL_FIELD *fi
   g_string_append_printf(load_data_suffix, "TERMINATED BY '%s' ", lines_terminated_by_ld);
   if (include_header)
     g_string_append(load_data_suffix, "IGNORE 1 LINES ");
-  g_string_append_printf(load_data_suffix, "(");
-  if (dbt->columns_on_insert)
-  {
-    g_string_append(load_data_suffix, dbt->columns_on_insert);
-    g_string_append(load_data_suffix, ")");
-  }
-  else
-  {
-    GString *set_statement = append_load_data_columns(load_data_suffix, fields, num_fields, dbt);
-    g_string_append(load_data_suffix, ")");
-    if (set_statement != NULL)
-    {
-      g_string_append(load_data_suffix, set_statement->str);
-      g_string_free(set_statement, TRUE);
-    }
-  }
+  append_load_data_columns(load_data_suffix, fields, num_fields, dbt);
   g_string_append(load_data_suffix, ";\n");
   dbt->load_data_suffix = load_data_suffix;
 }
@@ -765,22 +760,7 @@ void initialize_clickhouse_statement_suffix(struct db_table *dbt, MYSQL_FIELD *f
   g_string_append_printf(dbt->load_data_suffix, "TERMINATED BY '%s' ", lines_terminated_by_ld);
   if (include_header)
     g_string_append(dbt->load_data_suffix, "IGNORE 1 LINES ");
-  g_string_append_printf(dbt->load_data_suffix, "(");
-  if (dbt->columns_on_insert)
-  {
-    g_string_append(dbt->load_data_suffix, dbt->columns_on_insert);
-    g_string_append(dbt->load_data_suffix, ")");
-  }
-  else
-  {
-    GString *set_statement = append_load_data_columns(dbt->load_data_suffix, fields, num_fields, dbt);
-    g_string_append(dbt->load_data_suffix, ")");
-    if (set_statement != NULL)
-    {
-      g_string_append(dbt->load_data_suffix, set_statement->str);
-      g_string_free(set_statement, TRUE);
-    }
-  }
+  append_load_data_columns(dbt->load_data_suffix, fields, num_fields, dbt);
   g_string_append(dbt->load_data_suffix, ";\n");
 }
 
@@ -943,7 +923,11 @@ static void write_sql_column_into_string(MYSQL *conn, gchar *column, MYSQL_FIELD
     if (field.type == MYSQL_TYPE_JSON)
       g_string_append(buffers.target_column, "CONVERT(");
     else if (native_text)
-      g_string_append(buffers.target_column, "_utf8mb4");
+    {
+      // ClickHouse only skips the _binary introducer: a plain string is read as text there
+      if (output_format != CLICKHOUSE)
+        g_string_append(buffers.target_column, "_utf8mb4");
+    }
     else if (field.flags & BINARY_FLAG)
       g_string_append(buffers.target_column, "_binary ");
     g_string_append_c(buffers.target_column, *fields_enclosed_by);
