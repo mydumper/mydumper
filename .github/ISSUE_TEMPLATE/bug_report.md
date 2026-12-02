@@ -21,7 +21,7 @@ What mydumper and myloader version has been used?
 A clear and concise description of what you expected to happen.
 
 **Log**
-If applicable, add the --verbose 4 / -v 4 and --logfile / -L <filename> to the execution of the command and upload the file.
+If applicable, add --debug (same as --verbose 4 / -v 4) and --logfile / -L <filename> to the execution of the command and upload the file.
 Take into account that you can also use --masquerade-filename to do not expose database and table names.
 
 **Backup**

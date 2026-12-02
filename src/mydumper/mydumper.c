@@ -266,6 +266,8 @@ int main(int argc, char *argv[])
     m_critical("option parsing failed: %s, try --help\n", error->message);
   }
 
+  apply_debug_option();
+
   if (machine_log_json)
   {
     configure_log_output(debug ? 4U : verbose);
@@ -362,11 +364,7 @@ int main(int argc, char *argv[])
 
   initialize_set_names();
 
-  if (debug)
-  {
-    set_debug();
-    verbose = 4;
-  }
+  apply_debug_option();
 
   if (help)
     printf("%s", g_option_context_get_help(context, FALSE, NULL));

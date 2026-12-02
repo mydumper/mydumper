@@ -1638,7 +1638,7 @@ void print_common()
   else
     print_int("threads", num_threads, FALSE);
   print_bool("version", program_version);
-  print_bool("verbose", verbose);
+  print_int("verbose", verbose, FALSE);
   print_bool("debug", debug);
   print_bool("machine-log-json", machine_log_json);
   print_list("ignore-errors", ignore_errors_list, gpointer_to_gchar);
