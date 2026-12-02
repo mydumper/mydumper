@@ -26351,15 +26351,36 @@ workflows:
     - compile_and_test_mydumper_in_jammy_percona57:
         test: true
         this_executor: jammy_percona57
-    - compile_and_test_mydumper_in_jammy_percona80:
+    - compile_and_test_mydumper_in_noble_percona80:
         test: true
-        this_executor: jammy_percona80
-    - compile_and_test_mydumper_in_jammy_mariadb1011:
+        this_executor: noble_percona80
+    - compile_and_test_mydumper_in_noble_percona84:
         test: true
-        this_executor: jammy_mariadb1011
+        this_executor: noble_percona84
+    - compile_and_test_mydumper_in_noble_percona97:
+        test: true
+        this_executor: noble_percona97
     - compile_and_test_mydumper_in_noble_mysql84:
         test: true
         this_executor: noble_mysql84
+    - compile_and_test_mydumper_in_noble_mysql_innovation:
+        test: true
+        this_executor: noble_mysql_innovation
+    - compile_and_test_mydumper_in_noble_mariadb1011:
+        test: true
+        this_executor: noble_mariadb1011
+    - compile_and_test_mydumper_in_noble_mariadb1104:
+        test: true
+        this_executor: noble_mariadb1104
+    - compile_and_test_mydumper_in_noble_mariadb1108:
+        test: true
+        this_executor: noble_mariadb1108
+    - compile_and_test_mydumper_in_noble_mariadb1203:
+        test: true
+        this_executor: noble_mariadb1203
+    - compile_and_test_mydumper_in_noble_mariadb_rolling:
+        test: true
+        this_executor: noble_mariadb_rolling
     - build_bionic_percona80_amd64:
         requires:
           - build_jammy_mysql80_amd64

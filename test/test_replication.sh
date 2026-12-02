@@ -181,9 +181,10 @@ else
   fi
 fi
 
+# --vertical instead of \G: clients from MySQL 9 on reject \G in -e
 replica_status()
 {
-  mysql_replica -e "SHOW ${replica_keyword} STATUS\G"
+  mysql_replica --vertical -e "SHOW ${replica_keyword} STATUS"
 }
 
 # Value of a column of SHOW REPLICA STATUS, which has the old (Slave_,
@@ -458,6 +459,10 @@ do
     last_error=$(status_field "$status" Last_SQL_Error Last_IO_Error)
     if [ "$sql_running" != "Yes" ] || [ "$io_running" = "No" ]
     then
+      # With parallel replication, MySQL only reports "Worker N failed ...
+      # See error log": the error of the worker itself is here
+      worker_errors=$(mysql_replica -N -e "SELECT CONCAT('Worker ', WORKER_ID, ': error ', LAST_ERROR_NUMBER, ' in ', APPLYING_TRANSACTION, ': ', LAST_ERROR_MESSAGE) FROM performance_schema.replication_applier_status_by_worker WHERE LAST_ERROR_NUMBER <> 0" 2>/dev/null)
+      [ -n "$worker_errors" ] && echo "$worker_errors"
       die "Replication is not running (IO: ${io_running:-none}, SQL: ${sql_running:-none}): ${last_error:-no error reported}"
     fi
   else

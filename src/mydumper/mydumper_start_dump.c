@@ -1288,6 +1288,87 @@ static void get_binlog_snapshot_position(MYSQL *conn, char **log, char **pos, ch
   trace("Snapshot binlog position: %s %s %s", *log, *pos, *gtid);
 }
 
+// MySQL 8.0.17+: binary log coordinates and gtid_executed, collected while
+// commits are blocked, so they match each other. Failures are not errors of
+// the backup (older server, no BACKUP_ADMIN): the caller falls back to FTWRL
+static gboolean get_log_status(MYSQL *conn, gchar **log, gchar **pos, gchar **gtid)
+{
+  struct M_ROW *mr = m_store_result_row(conn,
+      // _utf8mb4: with SET NAMES binary a JSON path can not be a binary string
+      "SELECT JSON_UNQUOTE(JSON_EXTRACT(LOCAL, _utf8mb4'$.binary_log_file')), JSON_EXTRACT(LOCAL, _utf8mb4'$.binary_log_position'), JSON_UNQUOTE(JSON_EXTRACT(LOCAL, _utf8mb4'$.gtid_executed')) FROM performance_schema.log_status",
+      m_message, m_message, "Couldn't read performance_schema.log_status", NULL);
+  gboolean      found = mr->res && mr->row && mr->row[0] && mr->row[1] && mr->row[2];
+  if (found)
+  {
+    *log = g_strdup(mr->row[0]);
+    *pos = g_strdup(mr->row[1]);
+    *gtid = remove_new_line(g_strdup(mr->row[2]));
+  }
+  m_store_result_row_free(mr);
+  return found;
+}
+
+static gboolean same_gtid_set(MYSQL *conn, const gchar *a, const gchar *b)
+{
+  gchar        *query = g_strdup_printf("SELECT GTID_SUBSET('%s','%s') AND GTID_SUBSET('%s','%s')", a, b, b, a);
+  struct M_ROW *mr = m_store_result_row(conn, query, m_message, m_message, "Couldn't compare GTID sets", NULL);
+  g_free(query);
+  gboolean same = mr->res && mr->row && mr->row[0] && atoi(mr->row[0]) == 1;
+  m_store_result_row_free(mr);
+  return same;
+}
+
+#define SNAP_CLONE_POSITION_RETRIES 50
+
+// Starts the donor snapshot of SNAP_CLONE and returns its binlog coordinates.
+// Binlog_snapshot_position might include transactions that are not in the
+// snapshot yet, while Binlog_snapshot_gtid_executed matches it. When the
+// snapshot has the same gtid_executed that log_status returned just before
+// it, nothing was committed in between and the log_status coordinates are
+// the ones of the snapshot.
+static void start_snap_clone_donor_checked(MYSQL *conn, gchar **log, gchar **pos, gchar **gtid)
+{
+  guint attempt;
+  for (attempt = 0; attempt < SNAP_CLONE_POSITION_RETRIES; attempt++)
+  {
+    gchar *status_log = NULL, *status_pos = NULL, *status_gtid = NULL;
+    if (!get_log_status(conn, &status_log, &status_pos, &status_gtid))
+      break;
+    m_query_critical(conn, "START TRANSACTION WITH CONSISTENT SNAPSHOT", "Failed to start consistent snapshot", NULL);
+    get_binlog_snapshot_position(conn, log, pos, gtid);
+    gboolean consistent = *gtid && same_gtid_set(conn, status_gtid, *gtid);
+    if (consistent)
+    {
+      g_free(*log);
+      g_free(*pos);
+      *log = status_log;
+      *pos = status_pos;
+      trace("Snapshot binlog position checked with log_status after %u retries: %s %s %s", attempt, *log, *pos, *gtid);
+    }
+    else
+    {
+      g_free(status_log);
+      g_free(status_pos);
+    }
+    g_free(status_gtid);
+    if (consistent)
+      return;
+    m_query_critical(conn, "COMMIT", "Failed to release the donor snapshot", NULL);
+    g_free(*log);
+    g_free(*pos);
+    g_free(*gtid);
+    *log = *pos = *gtid = NULL;
+  }
+
+  // log_status is not available, or commits never stopped long enough:
+  // block them while the snapshot starts, like mysqldump --single-transaction
+  g_warning("Couldn't check the snapshot binlog position against performance_schema.log_status, blocking commits with FLUSH TABLES WITH READ LOCK to start the snapshot");
+  m_query_critical(conn, "FLUSH TABLES WITH READ LOCK", "Couldn't acquire the global read lock to start the snapshot", NULL);
+  m_query_critical(conn, "START TRANSACTION WITH CONSISTENT SNAPSHOT", "Failed to start consistent snapshot", NULL);
+  get_binlog_snapshot_position(conn, log, pos, gtid);
+  m_query_critical(conn, "UNLOCK TABLES", "Couldn't release the global read lock", NULL);
+}
+
 // Here is where the backup process start
 
 void start_dump(struct configuration *conf, GOptionContext *context)
@@ -1691,12 +1772,20 @@ void start_dump(struct configuration *conf, GOptionContext *context)
     // On Percona Server 5.7 Binlog_snapshot_position might include a commit
     // that is not visible yet in the snapshot. Blocking the binlog during the
     // few milliseconds that START TRANSACTION takes avoids it
-    gboolean binlog_locked = get_major() == 5 && server_log_bin && !no_backup_locks &&
-                             !m_query_verbose(conn, "LOCK BINLOG FOR BACKUP", m_warning, "Couldn't acquire LOCK BINLOG FOR BACKUP, the binlog position might be one transaction ahead of the snapshot", NULL);
-    m_query_critical(conn, "START TRANSACTION WITH CONSISTENT SNAPSHOT", "Failed to start consistent snapshot", NULL);
-    if (binlog_locked)
-      send_unlock_binlogs(conn);
-    get_binlog_snapshot_position(conn, &initial_source_log, &initial_source_pos, &initial_source_gtid);
+    // On 8.0 and newer it happens too, and LOCK BINLOG FOR BACKUP does not
+    // exist anymore: start_snap_clone_donor_checked() checks the snapshot
+    // against performance_schema.log_status instead
+    if (get_major() >= 8 && server_log_bin && server_gtid_mode)
+      start_snap_clone_donor_checked(conn, &initial_source_log, &initial_source_pos, &initial_source_gtid);
+    else
+    {
+      gboolean binlog_locked = get_major() == 5 && server_log_bin && !no_backup_locks &&
+                               !m_query_verbose(conn, "LOCK BINLOG FOR BACKUP", m_warning, "Couldn't acquire LOCK BINLOG FOR BACKUP, the binlog position might be one transaction ahead of the snapshot", NULL);
+      m_query_critical(conn, "START TRANSACTION WITH CONSISTENT SNAPSHOT", "Failed to start consistent snapshot", NULL);
+      if (binlog_locked)
+        send_unlock_binlogs(conn);
+      get_binlog_snapshot_position(conn, &initial_source_log, &initial_source_pos, &initial_source_gtid);
+    }
 
     // Starting the chunk builder
     start_chunk_builder(conf);

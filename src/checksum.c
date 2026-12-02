@@ -99,8 +99,11 @@ static char *generic_checksum(MYSQL *conn, const gchar *query_template, ...)
   char *r = NULL;
   if (mr)
   {
+    // LOWER() does nothing on a binary string, and CONV() returns one when
+    // the connection character set is binary, which depends on the last
+    // SET NAMES of the thread (--set-names): lowercase the hex digits here
     if (mr->row && mr->row[column_number])
-      r = g_strdup_printf("%s", mr->row[column_number]);
+      r = g_ascii_strdown(mr->row[column_number], -1);
     m_store_result_row_free(mr);
   }
   va_end(args);

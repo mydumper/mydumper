@@ -20,7 +20,9 @@ mkfifo "$dir/fifo"
 
 (
   # Keep the helper connection open: commands are fed through the fifo.
-  mysql_replica --batch --skip-column-names --unbuffered < "$dir/fifo" > "$dir/helper.out" 2>&1 &
+  # stderr apart: MariaDB 11.4+ clients print a warning on passwordless
+  # logins, which must not take the place of the connection id below.
+  mysql_replica --batch --skip-column-names --unbuffered < "$dir/fifo" > "$dir/helper.out" 2> "$dir/helper.err" &
   client=$!
   exec 3> "$dir/fifo"
   echo "SELECT CONNECTION_ID();
@@ -68,5 +70,5 @@ for _ in $(seq 1 300); do
   sleep 0.1
 done
 echo "specific_55: helper could not lock row id=50" >&2
-cat "$dir/helper.out" >&2
+cat "$dir/helper.out" "$dir/helper.err" >&2
 exit 1
