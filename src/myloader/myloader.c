@@ -126,7 +126,9 @@ GHashTable *myloader_initialize_hash_of_session_variables()
     set_session_hash_insert(_set_session_hash, "AUTOCOMMIT", g_strdup("0"));
   if (!enable_binlog)
   {
-    if (source_control_command != AWS)
+    // TiDB has no sql_log_bin: setting it fails on every connection, and
+    // every failed SET counts as an error that makes the restore exit 1
+    if (source_control_command != AWS && get_product() != SERVER_TYPE_TIDB)
     {
       set_session_hash_insert(_set_session_hash, "SQL_LOG_BIN", g_strdup("0"));
     }
@@ -635,7 +637,8 @@ int main(int argc, char *argv[])
   {
     load_hash_of_all_variables_perproduct_from_key_file(key_file, set_global_hash, "myloader_global_variables");
     load_hash_of_all_variables_perproduct_from_key_file(key_file, set_session_hash, "myloader_session_variables");
-    if (source_control_command == AWS && !enable_binlog)
+    // The defaults file sets SQL_LOG_BIN=0 for every product
+    if ((source_control_command == AWS && !enable_binlog) || get_product() == SERVER_TYPE_TIDB)
     {
       g_hash_table_remove(set_session_hash, "SQL_LOG_BIN");
     }
