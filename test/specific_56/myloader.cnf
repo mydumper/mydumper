@@ -1,2 +1,4 @@
 [myloader]
 directory=/tmp/data
+[myloader_global_variables]
+local_infile=ON
