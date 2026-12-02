@@ -1,0 +1,9 @@
+[mydumper]
+database=specific_56
+outputdir=/tmp/data
+format=LOAD_DATA
+load-data-character-set=binary
+hex-blob=1
+
+[`specific_56`.`on_insert`]
+columns_on_insert=`id`,`ip`

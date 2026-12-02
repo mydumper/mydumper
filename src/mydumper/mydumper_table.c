@@ -42,10 +42,11 @@ static GMutex     *character_set_hash_mutex = NULL;
 static GHashTable *character_set_hash = NULL;
 
 // Bulk metadata prefetch caches (populated when --bulk-metadata-prefetch is used)
-static GHashTable *json_fields_cache = NULL;          // "db.table" -> GINT_TO_POINTER(1) if has json
-static GHashTable *generated_fields_cache = NULL;     // "db.table" -> GINT_TO_POINTER(1) if has generated
-static GHashTable *non_numeric_columns_cache = NULL;  // "db.table" -> set of lower-case non-numeric column names
+static GHashTable *json_fields_cache = NULL;       // "db.table" -> GINT_TO_POINTER(1) if has json
+static GHashTable *generated_fields_cache = NULL;  // "db.table" -> GINT_TO_POINTER(1) if has generated
+static GHashTable *column_types_cache = NULL;      // "db.table" -> lower-case column name -> DATA_TYPE, non-numeric columns only
 static gboolean    metadata_prefetch_done = FALSE;
+static gboolean    column_types_prefetched = FALSE;  // FALSE if the bulk query failed: the types are read per table
 
 void initialize_table()
 {
@@ -55,7 +56,7 @@ void initialize_table()
   // Initialize metadata caches (populated by prefetch_table_metadata when --bulk-metadata-prefetch)
   json_fields_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, NULL);
   generated_fields_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, NULL);
-  non_numeric_columns_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, (GDestroyNotify)g_hash_table_unref);
+  column_types_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, (GDestroyNotify)g_hash_table_unref);
 }
 
 void finalize_table()
@@ -68,8 +69,8 @@ void finalize_table()
     g_hash_table_destroy(json_fields_cache);
   if (generated_fields_cache)
     g_hash_table_destroy(generated_fields_cache);
-  if (non_numeric_columns_cache)
-    g_hash_table_destroy(non_numeric_columns_cache);
+  if (column_types_cache)
+    g_hash_table_destroy(column_types_cache);
 }
 
 // DATA_TYPE values (information_schema.COLUMNS) that mydumper may write
@@ -78,14 +79,17 @@ void finalize_table()
 // written unquoted.
 #define NUMERIC_DATA_TYPES "'tinyint','smallint','mediumint','int','integer','bigint','decimal','numeric','float','double','real','year'"
 
-static GHashTable *new_column_set()
+static GHashTable *new_column_types()
 {
+  // The types are interned strings: there are only a few distinct ones
   return g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, NULL);
 }
 
-static void column_set_add(GHashTable *set, const gchar *column)
+static void column_types_add(GHashTable *types, const gchar *column, const gchar *type)
 {
-  g_hash_table_add(set, g_utf8_strdown(column, -1));
+  gchar *lower_type = g_ascii_strdown(type ? type : "", -1);
+  g_hash_table_insert(types, g_utf8_strdown(column, -1), (gpointer)g_intern_string(lower_type));
+  g_free(lower_type);
 }
 
 // Prefetch JSON and generated column metadata in bulk queries
@@ -161,7 +165,7 @@ void prefetch_table_metadata(MYSQL *conn)
 
   // Prefetch the columns declared with a non numeric type, for every table
   const char *non_numeric_query =
-      "SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS "
+      "SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS "
       "WHERE LOWER(DATA_TYPE) NOT IN (" NUMERIC_DATA_TYPES ")";
   result = m_store_result(conn, non_numeric_query, m_warning, "Failed to prefetch column type metadata", NULL);
   if (result)
@@ -170,17 +174,18 @@ void prefetch_table_metadata(MYSQL *conn)
     while ((row = mysql_fetch_row(result)))
     {
       gchar      *cache_key = g_strdup_printf("%s.%s", row[0], row[1]);
-      GHashTable *set = g_hash_table_lookup(non_numeric_columns_cache, cache_key);
-      if (!set)
+      GHashTable *types = g_hash_table_lookup(column_types_cache, cache_key);
+      if (!types)
       {
-        set = new_column_set();
-        g_hash_table_insert(non_numeric_columns_cache, cache_key, set);
+        types = new_column_types();
+        g_hash_table_insert(column_types_cache, cache_key, types);
       }
       else
         g_free(cache_key);
-      column_set_add(set, row[2]);
+      column_types_add(types, row[2], row[3]);
     }
     mysql_free_result(result);
+    column_types_prefetched = TRUE;
   }
 
   metadata_prefetch_done = TRUE;
@@ -197,8 +202,8 @@ void free_db_table(struct db_table *dbt)
     g_string_free(dbt->insert_statement, TRUE);
   if (dbt->select_fields)
     g_string_free(dbt->select_fields, TRUE);
-  if (dbt->non_numeric_columns)
-    g_hash_table_unref(dbt->non_numeric_columns);
+  if (dbt->column_types)
+    g_hash_table_unref(dbt->column_types);
   if (dbt->min != NULL)
     g_free(dbt->min);
   if (dbt->max != NULL)
@@ -448,43 +453,45 @@ static gboolean detect_generated_fields(MYSQL *conn, gchar *database, gchar *tab
   return result;
 }
 
-// Sets dbt->has_json_fields and dbt->non_numeric_columns. Without the
-// prefetch, both come from one query per table, as has_json_fields did.
-static void load_column_metadata(MYSQL *conn, struct db_table *dbt)
+// Sets dbt->has_json_fields and dbt->column_types. Without the prefetch, or
+// when its column type query failed, both come from one query per table.
+// table is the name of the table as the server returns it: dbt->table has its
+// identifier quote characters doubled.
+static void load_column_metadata(MYSQL *conn, struct db_table *dbt, const char *table)
 {
-  if (metadata_prefetch_done)
+  if (metadata_prefetch_done && column_types_prefetched)
   {
-    gchar      *cache_key = g_strdup_printf("%s.%s", dbt->database->source_database, dbt->table);
-    GHashTable *set = g_hash_table_lookup(non_numeric_columns_cache, cache_key);
+    gchar      *cache_key = g_strdup_printf("%s.%s", dbt->database->source_database, table);
+    GHashTable *types = g_hash_table_lookup(column_types_cache, cache_key);
     dbt->has_json_fields = g_hash_table_contains(json_fields_cache, cache_key);
-    // The set is shared with the cache: take a reference instead of
+    // The map is shared with the cache: take a reference instead of
     // removing it, so the cache is only read while tables are created
-    dbt->non_numeric_columns = set ? g_hash_table_ref(set) : new_column_set();
+    dbt->column_types = types ? g_hash_table_ref(types) : new_column_types();
     g_free(cache_key);
     return;
   }
 
-  gchar *escaped_table = escape_string(conn, dbt->table);
+  gchar *escaped_table = escape_string(conn, (char *)table);
   gchar *query =
       g_strdup_printf(
           "SELECT COLUMN_NAME, LOWER(COLUMN_TYPE)='json', "
           "LOWER(DATA_TYPE) IN (" NUMERIC_DATA_TYPES
-          ") "
+          "), DATA_TYPE "
           "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s'",
           dbt->database->source_database_escaped, escaped_table);
   g_free(escaped_table);
-  MYSQL_RES *res = m_store_result_critical(conn, query, "Failed to get the columns of %s.%s: %s", dbt->database->source_database, dbt->table, query);
+  MYSQL_RES *res = m_store_result_critical(conn, query, "Failed to get the columns of %s.%s: %s", dbt->database->source_database, table, query);
   g_free(query);
 
   dbt->has_json_fields = FALSE;
-  dbt->non_numeric_columns = new_column_set();
+  dbt->column_types = new_column_types();
   MYSQL_ROW row;
   while (res && (row = mysql_fetch_row(res)))
   {
     if (row[1] && g_strcmp0(row[1], "1") == 0)
       dbt->has_json_fields = TRUE;
     if (row[0] && g_strcmp0(row[2], "1") != 0)
-      column_set_add(dbt->non_numeric_columns, row[0]);
+      column_types_add(dbt->column_types, row[0], row[3]);
   }
   if (res)
     mysql_free_result(res);
@@ -547,7 +554,7 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
         g_warning("Collation '%s' not found on INFORMATION_SCHEMA.COLLATIONS used by `%s`.`%s`", table_collation, database->source_database, table);
     }
     dbt->column_types_verified = 0;
-    load_column_metadata(conn, dbt);
+    load_column_metadata(conn, dbt, table);
     dbt->rows_lock = g_mutex_new();
     dbt->rows_total = 0;
     dbt->escaped_table = escape_string(conn, dbt->table);
