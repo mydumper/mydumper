@@ -54,7 +54,10 @@ if [[ -n "${mysql_password}" ]]; then
   conn_args+=(--password "${mysql_password}")
   export MYSQL_PWD="${mysql_password}"
 fi
-mysql_cmd=(mysql --protocol=tcp --host "${mysql_host}" --port "${mysql_port}" --user "${mysql_user}"
+# mariadb first, as in test_mydumper.sh: MariaDB 11 client packages only
+# install the mysql command with mariadb-client-compat
+mysql_exe=$(command -v mariadb || command -v mysql) || skip "no mariadb or mysql client found"
+mysql_cmd=("${mysql_exe}" --protocol=tcp --host "${mysql_host}" --port "${mysql_port}" --user "${mysql_user}"
            --default-character-set=utf8mb4 --batch --skip-column-names)
 
 if [[ -n "${CLICKHOUSE_CLIENT:-}" ]]; then
@@ -70,8 +73,10 @@ ch_client+=(--host "${CLICKHOUSE_HOST:-127.0.0.1}" --port "${CLICKHOUSE_PORT:-90
             --user "${CLICKHOUSE_USER:-default}")
 [[ -n "${CLICKHOUSE_PASSWORD:-}" ]] && ch_client+=(--password "${CLICKHOUSE_PASSWORD}")
 
-"${mysql_cmd[@]}" -e "SELECT 1" >/dev/null 2>&1 || skip "cannot connect to ${mysql_host}:${mysql_port}"
-"${ch_client[@]}" -q "SELECT 1" >/dev/null 2>&1 || skip "cannot connect to ClickHouse"
+error=$("${mysql_cmd[@]}" -e "SELECT 1" 2>&1 >/dev/null) ||
+  skip "cannot connect to ${mysql_host}:${mysql_port} with ${mysql_exe}: ${error}"
+error=$("${ch_client[@]}" -q "SELECT 1" 2>&1 >/dev/null) ||
+  skip "cannot connect to ClickHouse: ${error}"
 
 src_db="mydumper_clickhouse_src"
 ch_db="mydumper_clickhouse_dst"
