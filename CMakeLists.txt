@@ -214,6 +214,10 @@ add_test(NAME use_defer_livelock COMMAND test_use_defer_livelock)
 add_test(NAME myloader_aws_session
   COMMAND ${CMAKE_SOURCE_DIR}/test/test_myloader_aws_session.sh $<TARGET_FILE:myloader>)
 
+# --debug and --verbose 4 must agree in mydumper and myloader (issue #2343). Needs no server.
+add_test(NAME verbose_debug
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_verbose_debug.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+
 add_executable(test_string_pk_planner_utils
   test/unit/test_string_pk_planner_utils.c
   src/mydumper/mydumper_string_planner_utils.c)
@@ -233,6 +237,15 @@ add_test(NAME encryption_option COMMAND test_encryption_option)
 # cleanly, not abort with a double free.
 add_test(NAME config_file_double_free
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_config_file_double_free.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# _binary is written only on binary values, and only when the data files do
+# not use SET NAMES binary. Needs a MySQL-compatible server; skipped without one.
+add_test(NAME binary_introducer
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_binary_introducer.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+
+# --format=CLICKHOUSE round trip, with the profile documented in mydumper.cnf.
+# Needs a MySQL-compatible server and a ClickHouse server; skipped without them.
+add_test(NAME clickhouse_format
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_clickhouse_format.sh $<TARGET_FILE:mydumper> ${CMAKE_SOURCE_DIR}/mydumper.cnf)
 
 add_test(NAME string_pk_chunk_validation
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_string_pk_chunk_validation.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)

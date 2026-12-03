@@ -285,12 +285,12 @@ executors:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
         MYSQL_PASSWORD:
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
@@ -618,12 +618,12 @@ executors:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
         MYSQL_PASSWORD:
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
@@ -951,12 +951,12 @@ executors:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
         MYSQL_PASSWORD:
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
@@ -1284,12 +1284,12 @@ executors:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
         MYSQL_PASSWORD:
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
@@ -1617,12 +1617,12 @@ executors:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
         MYSQL_PASSWORD:
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
@@ -1950,12 +1950,12 @@ executors:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
         MYSQL_PASSWORD:
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
@@ -2283,12 +2283,12 @@ executors:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
         MYSQL_PASSWORD:
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
@@ -2616,12 +2616,12 @@ executors:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
         MYSQL_PASSWORD:
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
@@ -2949,12 +2949,12 @@ executors:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
         MYSQL_PASSWORD:
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
@@ -3282,12 +3282,12 @@ executors:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
         MYSQL_PASSWORD:
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
@@ -3615,12 +3615,12 @@ executors:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
         MYSQL_PASSWORD:
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
@@ -3948,12 +3948,12 @@ executors:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
         MYSQL_PASSWORD:
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: pingcap/tidb
+    - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
         MYSQL_USER: root
@@ -4076,12 +4076,13 @@ executors:
         MYSQL_PORT_percona84: 3312
         MYSQL_PORT_mysql97: 3313
         MYSQL_PORT_mysql_innovation: 3314
-        MYSQL_PORT_mariadb1006: 3315
-        MYSQL_PORT_mariadb1011: 3316
-        MYSQL_PORT_mariadb1104: 3317
-        MYSQL_PORT_mariadb1108: 3318
-        MYSQL_PORT_mariadb1203: 3319
-        MYSQL_PORT_mariadb_rolling: 3320
+        MYSQL_PORT_tidb: 3315
+        MYSQL_PORT_mariadb1006: 3316
+        MYSQL_PORT_mariadb1011: 3317
+        MYSQL_PORT_mariadb1104: 3318
+        MYSQL_PORT_mariadb1108: 3319
+        MYSQL_PORT_mariadb1203: 3320
+        MYSQL_PORT_mariadb_rolling: 3321
     - image: percona:5.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1, --port=3310, --early-plugin-load=keyring_file.so, --keyring-file-data=/tmp/keyring_file]
       environment:
@@ -4172,28 +4173,12 @@ executors:
       - --innodb-flush-method=fsync
       environment:
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: mariadb:10.6
-      command:
-      - bash
-      - -c
-      - |
-        set -e
-        mkdir -p /var/lib/mysql-keyring
-        echo '1;5b2a3e3c7c1b4e8f9a0d6c2e4f8a1b3c5d7e9f0a2b4c6d8e0f1a3b5c7d9e1f20' > /var/lib/mysql-keyring/keys.txt
-        chown -R mysql:mysql /var/lib/mysql-keyring
-        chmod 0400 /var/lib/mysql-keyring/keys.txt
-        exec "$(command -v docker-entrypoint.sh || echo /docker-entrypoint.sh)" "$@"
-      - bash
-      - mariadbd
-      - --log-bin=mysql-bin
-      - --server-id=6
-      - --port=3315
-      - --plugin-load-add=file_key_management
-      - --file-key-management-filename=/var/lib/mysql-keyring/keys.txt
+    - image: pingcap/tidb:v8.5.8
+      command: [-P, "3315"]
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: mariadb:10.11
+    - image: mariadb:10.6
       command:
       - bash
       - -c
@@ -4214,7 +4199,7 @@ executors:
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: mariadb:11.4
+    - image: mariadb:10.11
       command:
       - bash
       - -c
@@ -4235,7 +4220,7 @@ executors:
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: mariadb:11.8
+    - image: mariadb:11.4
       command:
       - bash
       - -c
@@ -4256,7 +4241,7 @@ executors:
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: mariadb:12.3
+    - image: mariadb:11.8
       command:
       - bash
       - -c
@@ -4277,7 +4262,7 @@ executors:
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-    - image: mariadb:13
+    - image: mariadb:12.3
       command:
       - bash
       - -c
@@ -4293,6 +4278,27 @@ executors:
       - --log-bin=mysql-bin
       - --server-id=11
       - --port=3320
+      - --plugin-load-add=file_key_management
+      - --file-key-management-filename=/var/lib/mysql-keyring/keys.txt
+      environment:
+        MYSQL_USER: root
+        MYSQL_ALLOW_EMPTY_PASSWORD: true
+    - image: mariadb:13
+      command:
+      - bash
+      - -c
+      - |
+        set -e
+        mkdir -p /var/lib/mysql-keyring
+        echo '1;5b2a3e3c7c1b4e8f9a0d6c2e4f8a1b3c5d7e9f0a2b4c6d8e0f1a3b5c7d9e1f20' > /var/lib/mysql-keyring/keys.txt
+        chown -R mysql:mysql /var/lib/mysql-keyring
+        chmod 0400 /var/lib/mysql-keyring/keys.txt
+        exec "$(command -v docker-entrypoint.sh || echo /docker-entrypoint.sh)" "$@"
+      - bash
+      - mariadbd
+      - --log-bin=mysql-bin
+      - --server-id=12
+      - --port=3321
       - --plugin-load-add=file_key_management
       - --file-key-management-filename=/var/lib/mysql-keyring/keys.txt
       environment:
@@ -12220,6 +12226,18 @@ jobs:
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'percona:5.7' --target-db 'mysql:26.10'
           bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'percona:5.7' --target-db 'mysql:26.10'
     - run:
+        name: Backup from percona57 and restore into tidb
+        when: always
+        command: |
+          SOURCE_DB=percona57
+          SOURCE_PORT=${MYSQL_PORT_percona57}
+          TARGET_DB=tidb
+          TARGET_PORT=${MYSQL_PORT_tidb}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'percona:5.7' --target-db 'tidb:8.5'
+    - run:
         name: Backup from percona57 and restore into mariadb1006
         when: always
         command: |
@@ -12337,6 +12355,18 @@ jobs:
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'percona:8.0' --target-db 'mysql:26.10'
           bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'percona:8.0' --target-db 'mysql:26.10'
     - run:
+        name: Backup from percona80 and restore into tidb
+        when: always
+        command: |
+          SOURCE_DB=percona80
+          SOURCE_PORT=${MYSQL_PORT_percona80}
+          TARGET_DB=tidb
+          TARGET_PORT=${MYSQL_PORT_tidb}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'percona:8.0' --target-db 'tidb:8.5'
+    - run:
         name: Backup from percona80 and restore into mariadb1006
         when: always
         command: |
@@ -12441,6 +12471,18 @@ jobs:
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'percona:8.4' --target-db 'mysql:26.10'
           bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'percona:8.4' --target-db 'mysql:26.10'
     - run:
+        name: Backup from percona84 and restore into tidb
+        when: always
+        command: |
+          SOURCE_DB=percona84
+          SOURCE_PORT=${MYSQL_PORT_percona84}
+          TARGET_DB=tidb
+          TARGET_PORT=${MYSQL_PORT_tidb}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'percona:8.4' --target-db 'tidb:8.5'
+    - run:
         name: Backup from percona84 and restore into mariadb1006
         when: always
         command: |
@@ -12532,6 +12574,18 @@ jobs:
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mysql:9.7' --target-db 'mysql:26.10'
           bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mysql:9.7' --target-db 'mysql:26.10'
     - run:
+        name: Backup from mysql97 and restore into tidb
+        when: always
+        command: |
+          SOURCE_DB=mysql97
+          SOURCE_PORT=${MYSQL_PORT_mysql97}
+          TARGET_DB=tidb
+          TARGET_PORT=${MYSQL_PORT_tidb}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mysql:9.7' --target-db 'tidb:8.5'
+    - run:
         name: Backup from mysql97 and restore into mariadb1006
         when: always
         command: |
@@ -12610,6 +12664,138 @@ jobs:
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mysql:9.7' --target-db 'mariadb:13.1'
           bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mysql:9.7' --target-db 'mariadb:13.1'
     - run:
+        name: Backup from tidb and restore into percona57
+        when: always
+        command: |
+          SOURCE_DB=tidb
+          SOURCE_PORT=${MYSQL_PORT_tidb}
+          TARGET_DB=percona57
+          TARGET_PORT=${MYSQL_PORT_percona57}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'tidb:8.5' --target-db 'percona:5.7'
+    - run:
+        name: Backup from tidb and restore into percona80
+        when: always
+        command: |
+          SOURCE_DB=tidb
+          SOURCE_PORT=${MYSQL_PORT_tidb}
+          TARGET_DB=percona80
+          TARGET_PORT=${MYSQL_PORT_percona80}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'tidb:8.5' --target-db 'percona:8.0'
+    - run:
+        name: Backup from tidb and restore into percona84
+        when: always
+        command: |
+          SOURCE_DB=tidb
+          SOURCE_PORT=${MYSQL_PORT_tidb}
+          TARGET_DB=percona84
+          TARGET_PORT=${MYSQL_PORT_percona84}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'tidb:8.5' --target-db 'percona:8.4'
+    - run:
+        name: Backup from tidb and restore into mysql97
+        when: always
+        command: |
+          SOURCE_DB=tidb
+          SOURCE_PORT=${MYSQL_PORT_tidb}
+          TARGET_DB=mysql97
+          TARGET_PORT=${MYSQL_PORT_mysql97}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'tidb:8.5' --target-db 'mysql:9.7'
+    - run:
+        name: Backup from tidb and restore into mysql_innovation
+        when: always
+        command: |
+          SOURCE_DB=tidb
+          SOURCE_PORT=${MYSQL_PORT_tidb}
+          TARGET_DB=mysql_innovation
+          TARGET_PORT=${MYSQL_PORT_mysql_innovation}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'tidb:8.5' --target-db 'mysql:26.10'
+    - run:
+        name: Backup from tidb and restore into mariadb1006
+        when: always
+        command: |
+          SOURCE_DB=tidb
+          SOURCE_PORT=${MYSQL_PORT_tidb}
+          TARGET_DB=mariadb1006
+          TARGET_PORT=${MYSQL_PORT_mariadb1006}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'tidb:8.5' --target-db 'mariadb:10.6'
+    - run:
+        name: Backup from tidb and restore into mariadb1011
+        when: always
+        command: |
+          SOURCE_DB=tidb
+          SOURCE_PORT=${MYSQL_PORT_tidb}
+          TARGET_DB=mariadb1011
+          TARGET_PORT=${MYSQL_PORT_mariadb1011}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'tidb:8.5' --target-db 'mariadb:10.11'
+    - run:
+        name: Backup from tidb and restore into mariadb1104
+        when: always
+        command: |
+          SOURCE_DB=tidb
+          SOURCE_PORT=${MYSQL_PORT_tidb}
+          TARGET_DB=mariadb1104
+          TARGET_PORT=${MYSQL_PORT_mariadb1104}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'tidb:8.5' --target-db 'mariadb:11.4'
+    - run:
+        name: Backup from tidb and restore into mariadb1108
+        when: always
+        command: |
+          SOURCE_DB=tidb
+          SOURCE_PORT=${MYSQL_PORT_tidb}
+          TARGET_DB=mariadb1108
+          TARGET_PORT=${MYSQL_PORT_mariadb1108}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'tidb:8.5' --target-db 'mariadb:11.8'
+    - run:
+        name: Backup from tidb and restore into mariadb1203
+        when: always
+        command: |
+          SOURCE_DB=tidb
+          SOURCE_PORT=${MYSQL_PORT_tidb}
+          TARGET_DB=mariadb1203
+          TARGET_PORT=${MYSQL_PORT_mariadb1203}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'tidb:8.5' --target-db 'mariadb:12.3'
+    - run:
+        name: Backup from tidb and restore into mariadb_rolling
+        when: always
+        command: |
+          SOURCE_DB=tidb
+          SOURCE_PORT=${MYSQL_PORT_tidb}
+          TARGET_DB=mariadb_rolling
+          TARGET_PORT=${MYSQL_PORT_mariadb_rolling}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'tidb:8.5' --target-db 'mariadb:13.1'
+    - run:
         name: Backup from mariadb1006 and restore into percona57
         when: always
         command: |
@@ -12674,6 +12860,18 @@ jobs:
           export MYSQL_TCP_PORT=${SOURCE_PORT}
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:10.6' --target-db 'mysql:26.10'
           bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mariadb:10.6' --target-db 'mysql:26.10'
+    - run:
+        name: Backup from mariadb1006 and restore into tidb
+        when: always
+        command: |
+          SOURCE_DB=mariadb1006
+          SOURCE_PORT=${MYSQL_PORT_mariadb1006}
+          TARGET_DB=tidb
+          TARGET_PORT=${MYSQL_PORT_tidb}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:10.6' --target-db 'tidb:8.5'
     - run:
         name: Backup from mariadb1006 and restore into mariadb1011
         when: always
@@ -12805,6 +13003,18 @@ jobs:
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:10.11' --target-db 'mysql:26.10'
           bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mariadb:10.11' --target-db 'mysql:26.10'
     - run:
+        name: Backup from mariadb1011 and restore into tidb
+        when: always
+        command: |
+          SOURCE_DB=mariadb1011
+          SOURCE_PORT=${MYSQL_PORT_mariadb1011}
+          TARGET_DB=tidb
+          TARGET_PORT=${MYSQL_PORT_tidb}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:10.11' --target-db 'tidb:8.5'
+    - run:
         name: Backup from mariadb1011 and restore into mariadb1104
         when: always
         command: |
@@ -12922,6 +13132,18 @@ jobs:
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:11.4' --target-db 'mysql:26.10'
           bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mariadb:11.4' --target-db 'mysql:26.10'
     - run:
+        name: Backup from mariadb1104 and restore into tidb
+        when: always
+        command: |
+          SOURCE_DB=mariadb1104
+          SOURCE_PORT=${MYSQL_PORT_mariadb1104}
+          TARGET_DB=tidb
+          TARGET_PORT=${MYSQL_PORT_tidb}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:11.4' --target-db 'tidb:8.5'
+    - run:
         name: Backup from mariadb1104 and restore into mariadb1108
         when: always
         command: |
@@ -13026,6 +13248,18 @@ jobs:
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:11.8' --target-db 'mysql:26.10'
           bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mariadb:11.8' --target-db 'mysql:26.10'
     - run:
+        name: Backup from mariadb1108 and restore into tidb
+        when: always
+        command: |
+          SOURCE_DB=mariadb1108
+          SOURCE_PORT=${MYSQL_PORT_mariadb1108}
+          TARGET_DB=tidb
+          TARGET_PORT=${MYSQL_PORT_tidb}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:11.8' --target-db 'tidb:8.5'
+    - run:
         name: Backup from mariadb1108 and restore into mariadb1203
         when: always
         command: |
@@ -13116,6 +13350,18 @@ jobs:
           export MYSQL_TCP_PORT=${SOURCE_PORT}
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:12.3' --target-db 'mysql:26.10'
           bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mariadb:12.3' --target-db 'mysql:26.10'
+    - run:
+        name: Backup from mariadb1203 and restore into tidb
+        when: always
+        command: |
+          SOURCE_DB=mariadb1203
+          SOURCE_PORT=${MYSQL_PORT_mariadb1203}
+          TARGET_DB=tidb
+          TARGET_PORT=${MYSQL_PORT_tidb}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:12.3' --target-db 'tidb:8.5'
     - run:
         name: Backup from mariadb1203 and restore into mariadb_rolling
         when: always

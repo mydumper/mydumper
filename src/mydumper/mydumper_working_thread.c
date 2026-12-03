@@ -303,6 +303,8 @@ void thd_JOB_DUMP_ALL_DATABASES(struct thread_data *td, struct job *job)
     if (!strcasecmp(row[0], "information_schema") ||
         !strcasecmp(row[0], "performance_schema") ||
         !strcasecmp(row[0], "data_dictionary") ||
+        // TiDB: virtual tables over Prometheus/PD metrics, not data
+        (get_product() == SERVER_TYPE_TIDB && !strcasecmp(row[0], "metrics_schema")) ||
         (check_skiplist(row[0], NULL)))
       continue;
     struct database *db_tmp = get_database(td->thrconn, row[0], !no_schemas && (eval_regex(row[0], NULL)));

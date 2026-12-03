@@ -411,7 +411,7 @@ test_case_dir (){
     if (( $error > 0 )) # && (( $iter > $retries ))
     then
       if [[ ! -n "$skip_backup"  ]]; then
-        mysqldump --all-databases > $mysqldumplog
+        dump_all_databases
       fi
       echo "Error running: $mydumper ${mydumper_parameters}"
       #cat $tmp_mydumper_log
@@ -459,7 +459,7 @@ test_case_dir (){
       # Import
       echo "Importing database: ${myloader_parameters}"
       if [[ ! -n "$skip_backup"  ]]; then
-        mysqldump --all-databases > $mysqldumplog
+        dump_all_databases
       fi
       if (( $myloader_stream >= 1 ))
       then
@@ -559,6 +559,48 @@ prepare_full_test()
   tar xzf sakila-db.tar.gz
   sed -i 's/last_update TIMESTAMP/last_update TIMESTAMP NOT NULL/g;s/NOT NULL NOT NULL/NOT NULL/g' sakila-db/sakila-schema.sql
 
+  if [ -n "$source_is_tidb" ]
+  then
+    # TiDB has no spatial types: address.location keeps its WKB bytes in a
+    # LONGBLOB, so address and the tables referencing it can be created
+    sed -i -e 's#/\*!50705 location GEOMETRY \*/ /\*!80003 SRID 0 \*/#/*!50705 location LONGBLOB */#' \
+           -e '/SPATIAL KEY `idx_location`/d' sakila-db/sakila-schema.sql
+  fi
+}
+
+# TiDB: mydumper reads every table at a tidb_snapshot, which TiDB validates
+# against the GC safe point. The standalone server used in CI (unistore, no
+# PD) has no GC worker, so the safe point is never written and setting the
+# snapshot fails with "can not get 'tikv_gc_safe_point'". Write one far in
+# the past when it is missing; real clusters already have it.
+prepare_tidb_source()
+{
+  mysql -e "INSERT IGNORE INTO mysql.tidb VALUES ('tikv_gc_safe_point', '20000101-00:00:00.000 +0000', 'test_mydumper.sh: standalone TiDB has no GC worker')"
+  # TiDB creates an empty database named test. It would be restored into
+  # every target and then dumped again when that target is a source.
+  if [ "$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='test'")" = 0 ]
+  then
+    mysql -e "DROP DATABASE IF EXISTS test"
+  fi
+}
+
+if mysql -N -e "SELECT VERSION()" | grep -qi tidb
+then
+  source_is_tidb=1
+  prepare_tidb_source
+fi
+
+# Debug copy of the source kept with a failed test. On TiDB, METRICS_SCHEMA
+# tables are read from Prometheus/PD (absent in CI) and fail the dump.
+dump_all_databases()
+{
+  if [ -n "$source_is_tidb" ]
+  then
+    mysqldump --databases $(mysql -N -e "SHOW DATABASES" |
+      grep -viE '^(metrics_schema|information_schema|performance_schema)$') > $mysqldumplog
+  else
+    mysqldump --all-databases > $mysqldumplog
+  fi
 }
 
 full_test_global(){

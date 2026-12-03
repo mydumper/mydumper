@@ -138,7 +138,8 @@ all_vendors[${vendor}_8]="MariaDB 13[.][0-9]+[.]"
 
 vendor=tidb
 all_vendors[${vendor}_0]="$vendor"
-all_vendors[${vendor}_1]="pingcap/tidb"
+all_vendors[${vendor}_9]="tidb:8.5"
+all_vendors[${vendor}_1]="pingcap/tidb:v8.5.8"
 all_vendors[${vendor}_5]="mysqld"
 all_vendors[${vendor}_6]="mysqld"
 all_vendors[${vendor}_8]="(MySQL|Percona) 5[.]7[.]"
@@ -409,7 +410,7 @@ all_databases_os=resolute
 # for 5.7, 8.0 and 8.4 and MySQL for 9.7 and the Innovation track.
 # Each family is listed from the oldest to the newest version, as the
 # migration steps below rely on this order.
-all_databases_vendors=( percona57 percona80 percona84 mysql97 mysql_innovation mariadb1006 mariadb1011 mariadb1104 mariadb1108 mariadb1203 mariadb_rolling )
+all_databases_vendors=( percona57 percona80 percona84 mysql97 mysql_innovation tidb mariadb1006 mariadb1011 mariadb1104 mariadb1108 mariadb1203 mariadb_rolling )
 # Innovation and rolling releases are only restore targets, to catch issues
 # with the next LTS early; nobody is expected to migrate away from them.
 all_databases_target_only=( mysql_innovation mariadb_rolling )
@@ -1143,11 +1144,13 @@ cat <<EOF
         expected_version: '${all_vendors[${all_databases_client}_8]}'
 EOF
 # Migration steps: never the same server; inside a family (MySQL/Percona or
-# MariaDB) only from an older to a newer version; between families both ways;
-# the all_databases_target_only servers are never a source.
+# MariaDB) only from an older to a newer version; between families (TiDB is
+# one of its own) both ways; the all_databases_target_only servers are never
+# a source.
 vendor_family() {
     case $1 in
       mariadb*) echo mariadb ;;
+      tidb) echo tidb ;;
       *) echo mysql ;;
     esac
 }
@@ -1178,8 +1181,12 @@ do
           echo "Target (myloader): \${TARGET_DB} on \${MYSQL_HOST}:\${TARGET_PORT}"
           export MYSQL_TCP_PORT=\${SOURCE_PORT}
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port \${TARGET_PORT} --source-db '${all_vendors[${source_vendor}_9]}' --target-db '${all_vendors[${target_vendor}_9]}'
-          bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port \${TARGET_PORT} --source-db '${all_vendors[${source_vendor}_9]}' --target-db '${all_vendors[${target_vendor}_9]}'
 EOF
+    # TiDB does not support encryption at rest
+    if [ "${source_vendor}" != tidb ] && [ "${target_vendor}" != tidb ]
+    then
+        echo "          bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port \${TARGET_PORT} --source-db '${all_vendors[${source_vendor}_9]}' --target-db '${all_vendors[${target_vendor}_9]}'"
+    fi
   done
 done
 echo

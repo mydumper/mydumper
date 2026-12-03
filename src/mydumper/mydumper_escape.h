@@ -37,6 +37,11 @@ gboolean charset_is_utf8(const char *csname);
  * Returns the escaped length; out is NUL terminated. */
 gsize fused_sql_escape(const gchar *src, gulong length, gchar *out);
 
+/* Like fused_sql_escape(), for ClickHouse: byte 26 is not escaped as \Z,
+ * which ClickHouse does not read. Every byte is escaped on its own, whatever
+ * the character set. */
+gsize fused_clickhouse_escape(const gchar *src, gulong length, gchar *out);
+
 /* Escape src into out producing the exact byte stream of
  * mysql_real_escape_string() followed by the two LOAD DATA fixup passes
  * (backslash replaced by esc, and esc inserted before every term byte).

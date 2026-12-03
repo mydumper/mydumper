@@ -22,6 +22,7 @@
 
 void set_verbose(guint verbosity);
 void set_debug();
+void apply_debug_option();
 void free_log_handlers();
 
 #endif
