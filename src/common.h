@@ -140,6 +140,9 @@ struct function_pointer
   gboolean    unique;
 };
 
+/* Returns a new GOptionContext holding all of the program's options. */
+typedef GOptionContext *(*option_context_factory)(void);
+
 gchar    *remove_new_line(gchar *to);
 int       write_file(FILE *file, char *buff, int len);
 guint     strcount(gchar *text);
@@ -160,8 +163,6 @@ gboolean    is_mysql_special_tables(gchar *database, gchar *table);
 GHashTable *initialize_hash_of_session_variables();
 void        load_common_entries(GOptionGroup *main_group);
 void        free_hash(GHashTable *set_session_hash);
-/* Returns a new GOptionContext holding all of the program's options. */
-typedef GOptionContext *(*option_context_factory)(void);
 void        initialize_common_options(option_context_factory factory, const gchar *group);
 void        load_tables();
 void        free_hash_table(GHashTable *hash);
