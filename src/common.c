@@ -153,8 +153,19 @@ GKeyFile *load_config_file(gchar *config_file)
   return kf;
 }
 
-void parse_key_file_group(GKeyFile *kf, GOptionContext *context, const gchar *group)
+static option_context_factory new_option_context = NULL;
+
+// Parses one config file section as if its keys were command line options.
+//
+// Each call uses a new GOptionContext. When a parse fails, GLib reverts every
+// string option recorded in the context, freeing the strings it allocated, and
+// a context records every parse it has run. Parsing a section on the command
+// line's context would therefore free strings set by earlier parses, which the
+// program may already have freed or replaced: a double free (issue #2302). A
+// new context only reverts what this section set.
+void parse_key_file_group(GKeyFile *kf, const gchar *group)
 {
+  g_assert(new_option_context != NULL);
   gsize   len = 0;
   GError *error = NULL;
   gchar **keys = g_key_file_get_keys(kf, group, &len, &error);
@@ -190,6 +201,7 @@ void parse_key_file_group(GKeyFile *kf, GOptionContext *context, const gchar *gr
       ilist = ilist->next;
     }
     gclist[j] = NULL;
+    GOptionContext *context = new_option_context();
     g_option_context_set_ignore_unknown_options(context, TRUE);
     // Second parse over the options
     if (!g_option_context_parse_strv(context, &gclist, &error))
@@ -200,6 +212,7 @@ void parse_key_file_group(GKeyFile *kf, GOptionContext *context, const gchar *gr
     {
       trace("Config file loaded");
     }
+    g_option_context_free(context);
     //    g_slist_free(list);
     g_strfreev(gclist);
   }
@@ -423,7 +436,7 @@ gboolean m_key_file_has_group(GKeyFile *kf, const gchar *group_name)
   return FALSE;
 }
 
-void load_options_for_product_from_key_file(GKeyFile *kf, GOptionContext *context, const gchar *app, int major, int secondary, int revision)
+void load_options_for_product_from_key_file(GKeyFile *kf, const gchar *app, int major, int secondary, int revision)
 {
   GString *group = g_string_sized_new(50);
   g_string_append(group, app);
@@ -433,22 +446,22 @@ void load_options_for_product_from_key_file(GKeyFile *kf, GOptionContext *contex
   if (g_key_file_has_group(kf, group->str))
   {
     g_message("group found %s", group->str);
-    parse_key_file_group(kf, context, group->str);
+    parse_key_file_group(kf, group->str);
   }
   g_string_append_printf(group, "_%d", major);
   if (g_key_file_has_group(kf, group->str))
   {
-    parse_key_file_group(kf, context, group->str);
+    parse_key_file_group(kf, group->str);
   }
   g_string_append_printf(group, "_%d", secondary);
   if (g_key_file_has_group(kf, group->str))
   {
-    parse_key_file_group(kf, context, group->str);
+    parse_key_file_group(kf, group->str);
   }
   g_string_append_printf(group, "_%d", revision);
   if (g_key_file_has_group(kf, group->str))
   {
-    parse_key_file_group(kf, context, group->str);
+    parse_key_file_group(kf, group->str);
   }
 }
 
@@ -829,8 +842,9 @@ GList *m_glistsplit(const gchar *str)
   return l;
 }
 
-void initialize_common_options(GOptionContext *context, const gchar *group)
+void initialize_common_options(option_context_factory factory, const gchar *group)
 {
+  new_option_context = factory;
   pwd = g_get_current_dir();
 
   if (!optimize_key_engines)
@@ -877,12 +891,12 @@ void initialize_common_options(GOptionContext *context, const gchar *group)
 
   trace("Using default file: %s %s", defaults_file, defaults_extra_file);
 
-  gchar *new_defaults_file = NULL;
+  // Do not free the relative path: the string was allocated by the command line
+  // parse, and that GOptionContext still records it. A failed parse on that
+  // context would free it again (issue #2302).
   if (!g_path_is_absolute(defaults_file))
   {
-    new_defaults_file = g_build_filename(pwd, defaults_file, NULL);
-    g_free(defaults_file);
-    defaults_file = new_defaults_file;
+    defaults_file = g_build_filename(pwd, defaults_file, NULL);
   }
 
   key_file = load_config_file(defaults_file);
@@ -891,7 +905,7 @@ void initialize_common_options(GOptionContext *context, const gchar *group)
   {
     if (g_key_file_has_group(key_file, group))
     {
-      parse_key_file_group(key_file, context, group);
+      parse_key_file_group(key_file, group);
       set_connection_defaults_file_and_group(defaults_file, group);
     }
     if (g_key_file_has_group(key_file, "client"))
@@ -905,11 +919,10 @@ void initialize_common_options(GOptionContext *context, const gchar *group)
   if (defaults_extra_file == NULL)
     return;
 
+  // Not freed, for the same reason as defaults_file above.
   if (!g_path_is_absolute(defaults_extra_file))
   {
-    new_defaults_file = g_build_filename(pwd, defaults_extra_file, NULL);
-    g_free(defaults_extra_file);
-    defaults_extra_file = new_defaults_file;
+    defaults_extra_file = g_build_filename(pwd, defaults_extra_file, NULL);
   }
 
   GKeyFile *extra_key_file = load_config_file(defaults_extra_file);
@@ -919,7 +932,7 @@ void initialize_common_options(GOptionContext *context, const gchar *group)
     if (g_key_file_has_group(extra_key_file, group))
     {
       trace("Parsing extra key file");
-      parse_key_file_group(extra_key_file, context, group);
+      parse_key_file_group(extra_key_file, group);
       set_connection_defaults_file_and_group(defaults_extra_file, group);
     }
     if (g_key_file_has_group(extra_key_file, "client"))
@@ -1089,6 +1102,10 @@ gboolean stream_arguments_callback(const gchar *option_name, const gchar *value,
 
     if (!val)
     {
+      g_set_error(error, G_OPTION_ERROR, G_OPTION_ERROR_BAD_VALUE,
+          "Invalid value '%s' for --stream. Accepts NO_STREAM, NO_DELETE, "
+          "NO_STREAM_AND_NO_DELETE, UNPACK, TRADITIONAL or a number from 0 to 7",
+          value);
       return FALSE;
     }
 

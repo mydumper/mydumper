@@ -545,7 +545,7 @@ static void detect_sql_mode(MYSQL *conn)
   m_store_result_row_free(mr);
 }
 
-static MYSQL *create_main_connection(GOptionContext *context)
+static MYSQL *create_main_connection()
 {
   MYSQL *conn;
   conn = mysql_init(NULL);
@@ -556,7 +556,7 @@ static MYSQL *create_main_connection(GOptionContext *context)
   set_global_back = g_string_new(NULL);
   server_detect(conn);
   if (key_file)
-    load_options_for_product_from_key_file(key_file, context, MYDUMPER, get_major(), get_secondary(), get_revision());
+    load_options_for_product_from_key_file(key_file, MYDUMPER, get_major(), get_secondary(), get_revision());
   g_message_connection_details_once();
   GHashTable *set_session_hash = mydumper_initialize_hash_of_session_variables();
   GHashTable *set_global_hash = g_hash_table_new(g_str_hash, g_str_equal);
@@ -1371,7 +1371,7 @@ static void start_snap_clone_donor_checked(MYSQL *conn, gchar **log, gchar **pos
 
 // Here is where the backup process start
 
-void start_dump(struct configuration *conf, GOptionContext *context)
+void start_dump(struct configuration *conf)
 {
   memset(conf, 0, sizeof(struct configuration));
 
@@ -1418,7 +1418,7 @@ void start_dump(struct configuration *conf, GOptionContext *context)
   initialize_create_jobs(conf);
   initialize_connection(MYDUMPER);
   initialize_masquerade();
-  conn = create_main_connection(context);
+  conn = create_main_connection();
 
   // Loads the tables from -T and files (--omit-from-file/--include-from-file) into
   // global variables: tables
@@ -1427,7 +1427,7 @@ void start_dump(struct configuration *conf, GOptionContext *context)
   initialize_regex(partition_regex);
 
   // Connecting to the database
-  //  conn = create_main_connection(context);
+  //  conn = create_main_connection();
   main_connection = conn;
   second_conn = conn;
   conf->use_any_index = 1;

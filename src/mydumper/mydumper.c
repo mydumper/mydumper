@@ -274,7 +274,7 @@ int main(int argc, char *argv[])
   }
 
   // Loading the defaults file:
-  initialize_common_options(context, "mydumper");
+  initialize_common_options(load_contex_entries, "mydumper");
 
   if (tmpargc > 1)
   {
@@ -443,7 +443,7 @@ int main(int argc, char *argv[])
     dump_directory = output_directory;
     struct configuration conf;
     start_pmm_thread((void *)&conf);
-    start_dump(&conf, context);
+    start_dump(&conf);
   }
 
   free_set_names();
