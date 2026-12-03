@@ -225,6 +225,16 @@ target_include_directories(test_encryption_option PRIVATE ${GLIB2_INCLUDE_DIR} s
 target_link_libraries(test_encryption_option ${GLIB2_LIBRARIES})
 add_test(NAME encryption_option COMMAND test_encryption_option)
 
+# _binary is written only on binary values, and only when the data files do
+# not use SET NAMES binary. Needs a MySQL-compatible server; skipped without one.
+add_test(NAME binary_introducer
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_binary_introducer.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+
+# --format=CLICKHOUSE round trip, with the profile documented in mydumper.cnf.
+# Needs a MySQL-compatible server and a ClickHouse server; skipped without them.
+add_test(NAME clickhouse_format
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_clickhouse_format.sh $<TARGET_FILE:mydumper> ${CMAKE_SOURCE_DIR}/mydumper.cnf)
+
 add_test(NAME string_pk_chunk_validation
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_string_pk_chunk_validation.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # Unit test: myloader --stream buffer carry-over (issue #1687)

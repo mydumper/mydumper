@@ -33,6 +33,16 @@ load-data-character-set=binary
 # sync-thread-lock-mode=NO_LOCK
 # trx-tables=1
 
+# Example ClickHouse export profile
+# --format=CLICKHOUSE writes the rows as INSERT statements that ClickHouse reads
+# with FORMAT MySQLDump. ClickHouse only accepts strings in single quotes, but
+# mydumper encloses values in double quotes unless the server uses ANSI_QUOTES,
+# so set fields-enclosed-by to a single quote. Create the tables in ClickHouse
+# first, then run the INSERT ... FROM INFILE statement in each companion .sql
+# file with clickhouse-client from the dump directory.
+# format=CLICKHOUSE
+# fields-enclosed-by='
+
 [myloader]
 # Example large-stream import profile
 # max-threads-per-table=32
