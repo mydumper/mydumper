@@ -160,7 +160,9 @@ gboolean    is_mysql_special_tables(gchar *database, gchar *table);
 GHashTable *initialize_hash_of_session_variables();
 void        load_common_entries(GOptionGroup *main_group);
 void        free_hash(GHashTable *set_session_hash);
-void        initialize_common_options(GOptionContext *context, const gchar *group);
+/* Returns a new GOptionContext holding all of the program's options. */
+typedef GOptionContext *(*option_context_factory)(void);
+void        initialize_common_options(option_context_factory factory, const gchar *group);
 void        load_tables();
 void        free_hash_table(GHashTable *hash);
 void        remove_definer(GString *data);
@@ -174,7 +176,7 @@ void        initialize_set_names();
 void        free_set_names();
 gchar      *filter_sequence_schemas(const gchar *create_table);
 void        set_session_hash_insert(GHashTable *set_session_hash, const gchar *key, gchar *value);
-void        parse_key_file_group(GKeyFile *kf, GOptionContext *context, const gchar *group);
+void        parse_key_file_group(GKeyFile *kf, const gchar *group);
 
 /* using fewer than 2 threads can cause mydumper to hang */
 #define MIN_THREAD_COUNT 2
@@ -252,7 +254,6 @@ gchar        *set_names_statement_template(gchar *_set_names);
 void          execute_set_names(MYSQL *conn, gchar *_set_names);
 gchar        *common_build_schema_table_filename(gchar *_directory, char *database, char *table, const char *suffix);
 void          load_options_for_product_from_key_file(GKeyFile *kf,
-    GOptionContext                                   *context,
     const gchar                                      *app,
     int                                               major,
     int                                               secondary,

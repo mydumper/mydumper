@@ -146,6 +146,14 @@ set_property(TARGET test_alter_table_termination APPEND_STRING PROPERTY LINK_FLA
 target_link_libraries(test_alter_table_termination ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY})
 add_test(NAME alter_table_termination COMMAND test_alter_table_termination)
 
+# Issue #2302: a failed config file section parse must not revert options set
+# by earlier parses.
+add_executable(test_config_section_parse test/unit/test_config_section_parse.c src/common.c src/common_options.c src/logging.c)
+target_compile_options(test_config_section_parse PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)
+set_property(TARGET test_config_section_parse APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
+target_link_libraries(test_config_section_parse ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES})
+add_test(NAME config_section_parse COMMAND test_config_section_parse)
+
 add_executable(test_checksum_routine test/unit/test_checksum_routine.c)
 target_link_libraries(test_checksum_routine ${GLIB2_LIBRARIES} ${ZLIB_LIBRARIES})
 add_test(NAME checksum_routine COMMAND test_checksum_routine)
@@ -220,6 +228,11 @@ add_executable(test_encryption_option
 target_include_directories(test_encryption_option PRIVATE ${GLIB2_INCLUDE_DIR} src/myloader)
 target_link_libraries(test_encryption_option ${GLIB2_LIBRARIES})
 add_test(NAME encryption_option COMMAND test_encryption_option)
+
+# Issue #2302: a bad value in a config file given by a relative path must fail
+# cleanly, not abort with a double free.
+add_test(NAME config_file_double_free
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_config_file_double_free.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 
 add_test(NAME string_pk_chunk_validation
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_string_pk_chunk_validation.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)

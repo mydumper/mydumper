@@ -101,7 +101,7 @@ struct configuration
 };
 
 void load_start_dump_entries(GOptionContext *context, GOptionGroup *filter_group);
-void start_dump(struct configuration *conf, GOptionContext *context);
+void start_dump(struct configuration *conf);
 void add_dump_signal_sources(struct configuration *conf);
 void set_disk_limits(guint p_at, guint r_at);
 void print_dbt_on_metadata_gstring(struct db_table *dbt, GString *data);

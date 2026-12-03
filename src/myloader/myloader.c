@@ -458,7 +458,7 @@ int main(int argc, char *argv[])
   }
 
   // Loading the defaults file:
-  initialize_common_options(context, "myloader");
+  initialize_common_options(load_contex_entries, "myloader");
   normalize_aws_binlog_mode();
 
   g_strfreev(tmpargv);
@@ -627,7 +627,7 @@ int main(int argc, char *argv[])
   set_global_back = g_string_new(NULL);
   server_detect(conn);
   if (key_file)
-    load_options_for_product_from_key_file(key_file, context, MYLOADER, get_major(), get_secondary(), get_revision());
+    load_options_for_product_from_key_file(key_file, MYLOADER, get_major(), get_secondary(), get_revision());
   g_message_connection_details_once();
   GHashTable *set_session_hash = myloader_initialize_hash_of_session_variables();
   GHashTable *set_global_hash = g_hash_table_new(g_str_hash, g_str_equal);

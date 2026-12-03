@@ -92,8 +92,9 @@ gboolean run_snapshot(gpointer *data)
   return !shutdown_triggered;
 }
 
-void *exec_thread(GOptionContext *context)
+void *exec_thread(void *data)
 {
+  (void)data;
   struct configuration conf;
   start_pmm_thread((void *)&conf);
   while (1)
@@ -103,7 +104,7 @@ void *exec_thread(GOptionContext *context)
     dump_directory = g_build_path("/", output_directory, dump_number_str, NULL);
     g_free(dump_number_str);
     g_assert(clear_dumpdir);
-    start_dump(&conf, context);
+    start_dump(&conf);
     // start_dump already closes mysql
 
     // Don't switch the symlink on shutdown because the dump is probably
