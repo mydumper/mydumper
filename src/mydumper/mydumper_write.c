@@ -57,6 +57,7 @@ gboolean     load_data = FALSE;
 gboolean     csv = FALSE;
 gboolean     clickhouse = FALSE;
 gboolean     include_header = FALSE;
+static gboolean binary_introducer = FALSE;  // see needs_binary_introducer()
 const gchar *fields_enclosed_by = NULL;
 gchar       *fields_escaped_by = NULL;
 gchar       *fields_terminated_by = NULL;
@@ -249,6 +250,10 @@ void initialize_write()
 
   g_assert(fields_enclosed_by);  // initialized in detect_quote_character()
 
+  binary_introducer = g_ascii_strcasecmp(set_names_in_file_by_default, BINARY_CHARSET) != 0;
+  if (output_format == CLICKHOUSE && hex_blob)
+    g_warning("--hex-blob is ignored with --format=CLICKHOUSE: ClickHouse reads binary values only as quoted strings");
+
   if (fields_enclosed_by_ld && strlen(fields_enclosed_by_ld) > 1)
     m_critical("--fields-enclosed-by must be a single character");
   if (fields_escaped_by && strlen(fields_escaped_by) > 1)
@@ -420,10 +425,33 @@ void finalize_write()
   g_free(statement_terminated_by);
 }
 
+/* BINARY, VARBINARY and BLOB columns. MYSQL_TYPE_BLOB is shared by BLOB and
+ * TEXT: only binary (charsetnr 63) columns qualify */
+static gboolean is_binary_string(const MYSQL_FIELD *field)
+{
+  return field->charsetnr == 63 && (field->type == MYSQL_TYPE_BLOB || field->type == MYSQL_TYPE_VAR_STRING || field->type == MYSQL_TYPE_STRING);
+}
+
 gboolean is_hex_blob(MYSQL_FIELD field)
 {
-  /* MYSQL_TYPE_BLOB is shared by BLOB and TEXT: only binary (charsetnr 63) columns are hex encoded */
-  return hex_blob && field.charsetnr == 63 && (field.type == MYSQL_TYPE_BLOB || field.type == MYSQL_TYPE_VAR_STRING || field.type == MYSQL_TYPE_STRING);
+  return hex_blob && is_binary_string(&field);
+}
+
+/*
+ * The _binary introducer keeps the bytes of a binary value as they are when
+ * the data files use a SET NAMES other than binary: without it MySQL reads
+ * them in that character set and warns (1300 Invalid utf8mb4 character
+ * string). Under SET NAMES binary, the default, every string literal is
+ * already binary and the introducer is left out.
+ * BINARY_FLAG is not used: it is also set on temporal types, on columns with
+ * a _bin collation and on MariaDB JSON, UUID, INET4 and INET6, where _binary
+ * changes the value (#2291, #2405) or is rejected (JSON, ERROR 3144).
+ * binary_introducer is set in initialize_write().
+ */
+static gboolean needs_binary_introducer(const MYSQL_FIELD *field)
+{
+  return binary_introducer &&
+         (is_binary_string(field) || field->type == MYSQL_TYPE_GEOMETRY || field->type == MYSQL_TYPE_BIT);
 }
 
 /*
@@ -825,7 +853,7 @@ void write_clickhouse_statement(struct table_job *tj)
 {
   GString *statement = g_string_sized_new(statement_size);
   char    *basename = g_path_get_basename(tj->rows->filename);
-  initialize_sql_statement(statement);
+  // No SQL header: ClickHouse rejects a standalone /*!...*/ line as an empty query
   g_string_append_printf(statement, "%s INTO %s%s%s FROM INFILE '%s' FORMAT MySQLDump;", insert_statement, identifier_quote_character_str, tj->dbt->table, identifier_quote_character_str, basename);  // , tj->dbt->load_data_suffix->str);
   if (!write_data(tj->sql->file, statement))
   {
@@ -923,12 +951,8 @@ static void write_sql_column_into_string(MYSQL *conn, gchar *column, MYSQL_FIELD
     if (field.type == MYSQL_TYPE_JSON)
       g_string_append(buffers.target_column, "CONVERT(");
     else if (native_text)
-    {
-      // ClickHouse only skips the _binary introducer: a plain string is read as text there
-      if (output_format != CLICKHOUSE)
-        g_string_append(buffers.target_column, "_utf8mb4");
-    }
-    else if (field.flags & BINARY_FLAG)
+      g_string_append(buffers.target_column, "_utf8mb4");
+    else if (needs_binary_introducer(&field))
       g_string_append(buffers.target_column, "_binary ");
     g_string_append_c(buffers.target_column, *fields_enclosed_by);
     // Perf: escape directly into the target buffer tail, avoiding the
@@ -945,6 +969,34 @@ static void write_sql_column_into_string(MYSQL *conn, gchar *column, MYSQL_FIELD
     g_string_append_c(buffers.target_column, *fields_enclosed_by);
     if (field.type == MYSQL_TYPE_JSON)
       g_string_append(buffers.target_column, " USING UTF8MB4)");
+  }
+}
+
+/*
+ * ClickHouse reads the data files with FORMAT MySQLDump, which takes a value
+ * only as NULL, a number or a quoted string: no introducer, no hex literal and
+ * no CONVERT(). ClickHouse strings are bytes, so binary, JSON and native text
+ * values are all written as quoted strings, and --hex-blob does not apply.
+ */
+static void write_clickhouse_column_into_string(MYSQL *conn, gchar *column, MYSQL_FIELD field, gulong length, struct thread_data_buffers buffers, gboolean native_text)
+{
+  (void)conn;
+  (void)native_text;
+  if (!column)
+  {
+    g_string_append(buffers.target_column, "NULL");
+  }
+  else if (field_is_unquoted_numeric(&field))
+  {
+    g_string_append(buffers.target_column, column);
+  }
+  else
+  {
+    g_string_append_c(buffers.target_column, *fields_enclosed_by);
+    gsize used = buffers.target_column->len;
+    g_string_set_size(buffers.target_column, used + length * 2 + 1);
+    g_string_set_size(buffers.target_column, used + fused_clickhouse_escape(column, length, buffers.target_column->str + used));
+    g_string_append_c(buffers.target_column, *fields_enclosed_by);
   }
 }
 
@@ -1180,6 +1232,7 @@ static void write_rows_into_file(MYSQL *conn, MYSQL_RES *result, struct table_jo
       }
       break;
     case CLICKHOUSE:
+      write_column_into_string = write_clickhouse_column_into_string;
       if (tj->rows->file < 0)
       {
         update_files_on_table_job(tj);

@@ -49,7 +49,18 @@ gboolean charset_is_utf8(const char *csname)
   return csname && strncmp(csname, "utf8", 4) == 0;
 }
 
-gsize fused_sql_escape(const gchar *src, gulong length, gchar *out)
+/* ClickHouse reads the escapes above except \Z, which it takes as the two
+ * characters \ and Z: byte 26 is written as it is. */
+static const guchar clickhouse_escape_second[256] = {
+    [0] = '0',
+    ['\n'] = 'n',
+    ['\r'] = 'r',
+    ['\''] = '\'',
+    ['"'] = '"',
+    ['\\'] = '\\',
+};
+
+static inline gsize escape_with_table(const guchar *table, const gchar *src, gulong length, gchar *out)
 {
   const guchar *p = (const guchar *)src;
   const guchar *end = p + length;
@@ -57,7 +68,7 @@ gsize fused_sql_escape(const gchar *src, gulong length, gchar *out)
   while (p < end)
   {
     guchar c = *p++;
-    guchar sec = sql_escape_second[c];
+    guchar sec = table[c];
     if (sec)
     {
       *o++ = '\\';
@@ -68,6 +79,16 @@ gsize fused_sql_escape(const gchar *src, gulong length, gchar *out)
   }
   *o = 0;
   return o - out;
+}
+
+gsize fused_clickhouse_escape(const gchar *src, gulong length, gchar *out)
+{
+  return escape_with_table(clickhouse_escape_second, src, length, out);
+}
+
+gsize fused_sql_escape(const gchar *src, gulong length, gchar *out)
+{
+  return escape_with_table(sql_escape_second, src, length, out);
 }
 
 gsize fused_load_data_escape(const gchar *src, gulong length, gchar *out, gchar esc, gchar term)
