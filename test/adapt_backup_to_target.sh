@@ -5,19 +5,27 @@
 #
 #   test/adapt_backup_to_target.sh <source> <target> <backup_dir>
 #
-#   source/target: vendor:version, vendor is mysql, percona or mariadb
-#                  (e.g. percona:5.7, mysql:9.7, mariadb:10.6)
+#   source/target: vendor:version, vendor is mysql, percona, mariadb or tidb
+#                  (e.g. percona:5.7, mysql:9.7, mariadb:10.6, tidb:8.5)
 #
 # Only the backup is changed: SQL files (plain, .gz or .zst) and the metadata
 # file. Data rows are never touched, only the SQL_MODE header of data files.
+# Files of objects the target can not create are removed.
 #
 # Fixes applied:
 #   - target MySQL/Percona >= 8.0: drop SQL modes removed in 8.0
 #     (NO_AUTO_CREATE_USER, ...)
-#   - MariaDB -> MySQL/Percona: drop MariaDB only SQL modes
-#   - MySQL/Percona -> MariaDB: map
+#   - MariaDB -> MySQL/Percona/TiDB: drop MariaDB only SQL modes and map the
+#     UCA 14.0 collations
+#   - MySQL/Percona/TiDB -> MariaDB: map
 #     the MySQL 8 utf8mb4_0900_* collations to MariaDB ones and drop the
 #     ONLY_FULL_GROUP_BY SQL mode
+#   - into TiDB: spatial columns become LONGBLOB (SRID and SPATIAL KEY go),
+#     triggers, routines and events are removed, and the checksums TiDB can
+#     not reproduce (data: no CHECKSUM TABLE; spatial tables; FULLTEXT
+#     indexes, which TiDB ignores) are removed
+#   - from or into TiDB: database schema checksums are removed, the default
+#     collations differ
 #   - between vendors: view definitions are rewritten by each server, so
 #     the view schema checksums can not match and are removed; CHECKSUM TABLE
 #     differs on rows with NULLs, so data checksums of tables with nullable
@@ -52,7 +60,8 @@ parse_db()
   case $vendor in
     mysql|percona) printf -v "${prefix}_family" mysql ;;
     mariadb)       printf -v "${prefix}_family" mariadb ;;
-    *) echo "$0: unknown vendor '$vendor' (mysql, percona or mariadb)" >&2; exit 2 ;;
+    tidb)          printf -v "${prefix}_family" tidb ;;
+    *) echo "$0: unknown vendor '$vendor' (mysql, percona, mariadb or tidb)" >&2; exit 2 ;;
   esac
   printf -v "${prefix}_vendor" %s "$vendor"
   printf -v "${prefix}_version" %s "$(( 10#$major * 1000 + 10#$minor ))"
@@ -74,12 +83,21 @@ then
                     POSTGRESQL NO_FIELD_OPTIONS NO_KEY_OPTIONS NO_TABLE_OPTIONS)
 fi
 
-if [ "$source_family" = mariadb ] && [ "$target_family" = mysql ]
+if [ "$source_family" = mariadb ] && [ "$target_family" != mariadb ]
 then
   sql_mode_remove+=(SIMULTANEOUS_ASSIGNMENT EMPTY_STRING_IS_NULL TIME_ROUND_FRACTIONAL)
   # MariaDB >= 11.4 defaults to the UCA 14.0 collations, unknown in MySQL:
   # use the closest MySQL collation (accent/case sensitivity kept on 8.0+)
-  if (( source_version >= 11004 ))
+  if [ "$target_family" = tidb ]
+  then
+    # TiDB only has the utf8mb4 bin, general_ci, unicode_ci, 0900_ai_ci and
+    # 0900_bin collations
+    schema_sed+=(
+      -e "s#utf8mb4_uca1400_\([a-z_]*\)\?as_cs#utf8mb4_0900_bin#g"
+      -e "s#utf8mb4_uca1400_[a-z_]*#utf8mb4_0900_ai_ci#g"
+      -e "s#utf8mb4_unicode_520_ci#utf8mb4_unicode_ci#g"
+    )
+  elif (( source_version >= 11004 ))
   then
     if (( target_version >= 8000 ))
     then
@@ -96,7 +114,8 @@ then
   fi
 fi
 
-if [ "$source_family" = mysql ] && [ "$target_family" = mariadb ]
+# TiDB writes MySQL 8 collations and accepts the same views as MySQL
+if [ "$source_family" != mariadb ] && [ "$target_family" = mariadb ]
 then
   schema_sed+=(
     # CREATE DATABASE ... /*!80016 DEFAULT ENCRYPTION='N' */
@@ -112,6 +131,39 @@ then
   # MariaDB does not detect functional dependencies, so views valid in MySQL
   # fail with ERROR 1055 "isn't in GROUP BY" under ONLY_FULL_GROUP_BY
   sql_mode_remove+=(ONLY_FULL_GROUP_BY)
+fi
+
+spatial_types_bre='geometry\|point\|linestring\|polygon\|multipoint\|multilinestring\|multipolygon\|geometrycollection\|geomcollection'
+drop_data_checksums=0
+drop_object_types=()     # triggers routines events: files and checksums removed
+spatial_tables=""        # db.table whose spatial columns became LONGBLOB
+fulltext_tables=""       # db.table with FULLTEXT indexes, ignored by TiDB
+to_tidb=0
+if [ "$target_family" = tidb ] && [ "$source_family" != tidb ]
+then
+  to_tidb=1
+  # TiDB has no spatial types: keep the WKB bytes in a LONGBLOB. Versioned
+  # comments up to 8.0.11 are executed by TiDB, so SRID has to go too.
+  # (GNU sed BRE, like every expression of the same sed call)
+  schema_sed+=(
+    -e "s#^\(  \`[^\`]*\` \)\(${spatial_types_bre}\)\( \|,\|\$\)#\1longblob\3#I"
+    -e "s#[[:space:]]*/\*!80003 SRID [0-9]* \*/##g"
+    # Spatial indexes go with the spatial types. mydumper writes the
+    # constraints after the keys, so the line removed ends with a comma.
+    -e "/^  SPATIAL KEY .*,\$/d"
+  )
+  # No triggers, stored routines or events in TiDB
+  drop_object_types=(triggers routines events)
+  # CHECKSUM TABLE is not supported by TiDB
+  drop_data_checksums=1
+fi
+
+if [ "$source_family" != "$target_family" ] &&
+   { [ "$source_family" = tidb ] || [ "$target_family" = tidb ]; }
+then
+  # TiDB defaults to utf8mb4_bin, MySQL and MariaDB to other collations: a
+  # database created without one gets a different default on each side
+  drop_database_schema_checksums=1
 fi
 
 if [ "$source_family" != "$target_family" ]
@@ -133,7 +185,8 @@ do
   )
 done
 
-if (( ${#sql_mode_sed[@]} == 0 && ${#schema_sed[@]} == 0 && drop_view_checksums == 0 ))
+if (( ${#sql_mode_sed[@]} == 0 && ${#schema_sed[@]} == 0 && drop_view_checksums == 0 &&
+      ${#drop_object_types[@]} == 0 && drop_data_checksums == 0 ))
 then
   echo "Nothing to adapt"
   exit 0
@@ -172,6 +225,38 @@ sed_file()
 
 errors=0
 shopt -s nullglob
+
+# Objects the target can not create: their files go (db-schema-routines.sql,
+# db-schema-events.sql, db.table-schema-triggers.sql) and their checksums too
+for type in "${drop_object_types[@]}"
+do
+  for file in "$backup_dir"/*-schema-${type}.sql "$backup_dir"/*-schema-${type}.sql.gz "$backup_dir"/*-schema-${type}.sql.zst
+  do
+    rm -f "$file" && echo "  removed $(basename "$file")" || errors=1
+  done
+done
+
+# Into TiDB, found before the schema files are rewritten:
+#   - tables with spatial columns: their structure no longer matches
+#   - tables with FULLTEXT indexes: TiDB accepts and ignores them
+if (( to_tidb ))
+then
+  for file in "$backup_dir"/*-schema.sql "$backup_dir"/*-schema.sql.gz "$backup_dir"/*-schema.sql.zst
+  do
+    name=$(basename "$file")
+    name=${name%-schema.sql*}
+    schema=$(cat_file "$file")
+    if grep -qi "^  \`[^\`]*\` \(${spatial_types_bre}\)\( \|,\|\$\)" <<< "$schema"
+    then
+      spatial_tables+=" ${name}"
+    fi
+    if grep -q "^  FULLTEXT KEY " <<< "$schema"
+    then
+      fulltext_tables+=" ${name}"
+    fi
+  done
+fi
+
 for file in "$backup_dir"/*.sql "$backup_dir"/*.sql.gz "$backup_dir"/*.sql.zst
 do
   expressions=("${sql_mode_sed[@]}")
@@ -202,8 +287,22 @@ then
   # Database sections are [`db`], table and view ones [`db`.`table`]
   sed -e '' "${sql_mode_sed[@]}" "$metadata" |
     awk -v drop_views=$drop_view_checksums -v drop_dbs=$drop_database_schema_checksums \
-        -v nullable="$nullable_tables" '
-      BEGIN { n = split(nullable, list, " "); for (i = 1; i <= n; i++) is_nullable[list[i]] = 1 }
+        -v nullable="$nullable_tables" -v spatial="$spatial_tables" -v fulltext="$fulltext_tables" \
+        -v drop_data=$drop_data_checksums -v drop_objects="${drop_object_types[*]}" '
+      BEGIN {
+        n = split(nullable, list, " "); for (i = 1; i <= n; i++) is_nullable[list[i]] = 1
+        n = split(spatial, list, " "); for (i = 1; i <= n; i++) is_spatial[list[i]] = 1
+        n = split(fulltext, list, " "); for (i = 1; i <= n; i++) is_fulltext[list[i]] = 1
+        n = split(drop_objects, list, " "); for (i = 1; i <= n; i++) dropped_object[list[i] "_checksum"] = 1
+      }
+      /^[a-z]+_checksum[[:space:]]*=/ {
+        name = $0
+        sub(/[[:space:]]*=.*/, "", name)
+        if (name in dropped_object) next
+        if (drop_data && name == "data_checksum") next
+        if ((key in is_spatial) && (name == "schema_checksum" || name == "indexes_checksum")) next
+        if ((key in is_fulltext) && name == "indexes_checksum") next
+      }
       /^\[/ {
         section = $0
         quotes = gsub(/[`"]/, "&", section)
