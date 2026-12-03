@@ -206,6 +206,10 @@ add_test(NAME use_defer_livelock COMMAND test_use_defer_livelock)
 add_test(NAME myloader_aws_session
   COMMAND ${CMAKE_SOURCE_DIR}/test/test_myloader_aws_session.sh $<TARGET_FILE:myloader>)
 
+# --debug and --verbose 4 must agree in mydumper and myloader (issue #2343). Needs no server.
+add_test(NAME verbose_debug
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_verbose_debug.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+
 add_executable(test_string_pk_planner_utils
   test/unit/test_string_pk_planner_utils.c
   src/mydumper/mydumper_string_planner_utils.c)

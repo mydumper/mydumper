@@ -277,10 +277,9 @@ GOptionEntry common_entries[] = {
     {"version", 'V', 0, G_OPTION_ARG_NONE, &program_version,
         "Show the program version and exit", NULL},
     {"verbose", 'v', 0, G_OPTION_ARG_INT, &verbose,
-        "Verbosity of output, 0 = silent, 1 = errors, 2 = warnings, 3 = info, default 2", NULL},
+        "Verbosity of output, 0 = silent, 1 = errors, 2 = warnings, 3 = info, 4 = debug (same as --debug), default 2", NULL},
     {"debug", 0, 0, G_OPTION_ARG_NONE, &debug,
-        "Turn on debugging output "
-        "(automatically sets verbosity to 3)",
+        "Turn on debugging output, same as --verbose 4",
         NULL},
     {"machine-log-json", 0, 0, G_OPTION_ARG_NONE, &machine_log_json,
         "Emit runtime logs as JSON lines for machine consumption", NULL},

@@ -53,11 +53,35 @@ void free_log_handlers()
   }
 }
 
+extern guint    verbose;
+extern gboolean debug;
+
 void set_debug()
 {
+  /* g_log_set_debug_enabled() exists only since GLib 2.72. Older GLib (el7 to
+     el9, focal, bullseye, buster: the official Docker image too) drops every
+     g_debug() unless G_MESSAGES_DEBUG is set, so --debug printed nothing
+     there. g_log_writer_default() and g_log_writer_default_would_drop() read
+     the variable on each call, so setting it here is enough. */
+  g_setenv("G_MESSAGES_DEBUG", "all", TRUE);
 #if GLIB_CHECK_VERSION(2, 72, 0)
   g_log_set_debug_enabled(TRUE);
 #endif
+}
+
+/* --debug and --verbose 4 mean the same: debug output on, verbosity 4. Called
+   once right after the command line is parsed, so the debug messages written
+   while the defaults file is loaded are kept, and again after the defaults
+   file is loaded, which can set either option. */
+void apply_debug_option()
+{
+  if (verbose >= 4)
+    debug = TRUE;
+  if (debug)
+  {
+    set_debug();
+    verbose = 4;
+  }
 }
 
 void set_verbose(guint verbosity)
