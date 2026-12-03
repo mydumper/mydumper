@@ -57,7 +57,6 @@ gboolean     load_data = FALSE;
 gboolean     csv = FALSE;
 gboolean     clickhouse = FALSE;
 gboolean     include_header = FALSE;
-static gboolean binary_introducer = FALSE;  // see needs_binary_introducer()
 const gchar *fields_enclosed_by = NULL;
 gchar       *fields_escaped_by = NULL;
 gchar       *fields_terminated_by = NULL;
@@ -73,6 +72,8 @@ gchar       *fields_terminated_by_ld = NULL;
 gboolean     insert_ignore = FALSE;
 gboolean     replace = FALSE;
 gboolean     hex_blob = FALSE;
+
+static gboolean binary_introducer = FALSE;  // see needs_binary_introducer()
 
 static void emit_dump_write_event(GLogLevelFlags level, const gchar *message, const gchar *status, struct table_job *tj, const gchar *filename, gint saved_errno)
 {
