@@ -1,0 +1,3 @@
+[mydumper]
+database=specific_61
+outputdir=/tmp/data

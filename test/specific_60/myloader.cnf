@@ -1,0 +1,7 @@
+[myloader]
+directory=/tmp/data
+drop-table
+enable-binlog=0
+
+[myloader_session_variables]
+SQL_LOG_BIN=1

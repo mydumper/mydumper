@@ -71,6 +71,9 @@ load-data-character-set=binary
 CHARACTER_SET_RESULTS = NULL
 
 [myloader]
+# Write the restore to the binary log: 1 keeps SQL_LOG_BIN as it is (no privilege
+# needed), 2 sets SQL_LOG_BIN=1. Overrides SQL_LOG_BIN in [myloader_session_variables].
+# enable-binlog = 1
 # Aurora MySQL 5.7 and some AWS-managed engines reject SQL_LOG_BIN=0.
 # Use this when restoring into Aurora instead of --enable-binlog. 
 # source-control-command = AWS
