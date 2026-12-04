@@ -74,7 +74,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.11
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -95,7 +95,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.6
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -116,7 +116,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.4
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -137,7 +137,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.8
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -158,7 +158,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:12.3
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -179,7 +179,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:13
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -200,7 +200,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:5.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -221,7 +221,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:8
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -242,7 +242,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:8.4
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -263,7 +263,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:9.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -284,7 +284,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
@@ -407,7 +407,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.11
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -428,7 +428,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.6
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -449,7 +449,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.4
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -470,7 +470,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.8
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -491,7 +491,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:12.3
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -512,7 +512,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:13
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -533,7 +533,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:5.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -554,7 +554,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:8
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -575,7 +575,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:8.4
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -596,7 +596,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:9.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -617,7 +617,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
@@ -740,7 +740,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.11
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -761,7 +761,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.6
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -782,7 +782,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.4
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -803,7 +803,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.8
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -824,7 +824,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:12.3
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -845,7 +845,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:13
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -866,7 +866,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:5.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -887,7 +887,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:8
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -908,7 +908,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:8.4
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -929,7 +929,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:9.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -950,7 +950,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
@@ -1073,7 +1073,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.11
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1094,7 +1094,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.6
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1115,7 +1115,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.4
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1136,7 +1136,11 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
+        CLICKHOUSE_HOST: 127.0.0.1
+        CLICKHOUSE_USER: root
+        CLICKHOUSE_PORT: 9000
+        CLICKHOUSE_TEST_REQUIRE_DB: 1
     - image: mariadb:11.8
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1147,6 +1151,46 @@ executors:
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
+    - image: clickhouse/clickhouse-server:26.11.8.18
+      command:
+      - bash
+      - -c
+      - |
+        echo '<clickhouse>
+          <aggregated_zookeeper_log remove="1"/>
+          <asynchronous_insert_log remove="1"/>
+          <asynchronous_metric_log remove="1"/>
+          <background_schedule_pool_log remove="1"/>
+          <backup_log remove="1"/>
+          <blob_storage_log remove="1"/>
+          <crash_log remove="1"/>
+          <delta_lake_metadata_log remove="1"/>
+          <error_log remove="1"/>
+          <iceberg_metadata_log remove="1"/>
+          <instrumentation_trace_log remove="1"/>
+          <metric_log remove="1"/>
+          <opentelemetry_span_log remove="1"/>
+          <part_log remove="1"/>
+          <processors_profile_log remove="1"/>
+          <query_log remove="1"/>
+          <query_metric_log remove="1"/>
+          <query_thread_log remove="1"/>
+          <query_views_log remove="1"/>
+          <session_log remove="1"/>
+          <text_log remove="1"/>
+          <trace_log remove="1"/>
+          <zookeeper_connection_log remove="1"/>
+          <zookeeper_log remove="1"/>
+          <mark_cache_size>67108864</mark_cache_size>
+          <index_mark_cache_size>16777216</index_mark_cache_size>
+          <primary_index_cache_size>16777216</primary_index_cache_size>
+          <uncompressed_cache_size>0</uncompressed_cache_size>
+          <query_condition_cache_size>16777216</query_condition_cache_size>
+        </clickhouse>' > /etc/clickhouse-server/config.d/mydumper_ci_low_memory.xml
+        exec /entrypoint.sh "$@"
+      - bash
+      environment:
+        CLICKHOUSE_USER: root
     working_directory: /tmp/src/mydumper
 
   noble_mariadb1203:
@@ -1157,7 +1201,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:12.3
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1178,7 +1222,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:13
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1199,7 +1243,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:5.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1220,7 +1264,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:8
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1241,7 +1285,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:8.4
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1262,7 +1306,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:9.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1283,7 +1327,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
@@ -1320,6 +1364,10 @@ executors:
         MYSQL_HOST: 127.0.0.1
         MYSQL_DB: mate
         MYSQL_ALLOW_EMPTY_PASSWORD: true
+        CLICKHOUSE_HOST: 127.0.0.1
+        CLICKHOUSE_USER: root
+        CLICKHOUSE_PORT: 9000
+        CLICKHOUSE_TEST_REQUIRE_DB: 1
     - image: mysql:8.4
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1328,6 +1376,46 @@ executors:
       command: [mysqld, --log-bin=mysql-bin, --server-id=2, --port=3307]
       environment:
         MYSQL_ALLOW_EMPTY_PASSWORD: true
+    - image: clickhouse/clickhouse-server:26.11.8.18
+      command:
+      - bash
+      - -c
+      - |
+        echo '<clickhouse>
+          <aggregated_zookeeper_log remove="1"/>
+          <asynchronous_insert_log remove="1"/>
+          <asynchronous_metric_log remove="1"/>
+          <background_schedule_pool_log remove="1"/>
+          <backup_log remove="1"/>
+          <blob_storage_log remove="1"/>
+          <crash_log remove="1"/>
+          <delta_lake_metadata_log remove="1"/>
+          <error_log remove="1"/>
+          <iceberg_metadata_log remove="1"/>
+          <instrumentation_trace_log remove="1"/>
+          <metric_log remove="1"/>
+          <opentelemetry_span_log remove="1"/>
+          <part_log remove="1"/>
+          <processors_profile_log remove="1"/>
+          <query_log remove="1"/>
+          <query_metric_log remove="1"/>
+          <query_thread_log remove="1"/>
+          <query_views_log remove="1"/>
+          <session_log remove="1"/>
+          <text_log remove="1"/>
+          <trace_log remove="1"/>
+          <zookeeper_connection_log remove="1"/>
+          <zookeeper_log remove="1"/>
+          <mark_cache_size>67108864</mark_cache_size>
+          <index_mark_cache_size>16777216</index_mark_cache_size>
+          <primary_index_cache_size>16777216</primary_index_cache_size>
+          <uncompressed_cache_size>0</uncompressed_cache_size>
+          <query_condition_cache_size>16777216</query_condition_cache_size>
+        </clickhouse>' > /etc/clickhouse-server/config.d/mydumper_ci_low_memory.xml
+        exec /entrypoint.sh "$@"
+      - bash
+      environment:
+        CLICKHOUSE_USER: root
     working_directory: /tmp/src/mydumper
 
   noble_mysql97:
@@ -1406,7 +1494,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.11
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1427,7 +1515,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.6
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1448,7 +1536,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.4
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1469,7 +1557,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.8
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1490,7 +1578,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:12.3
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1511,7 +1599,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:13
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1532,7 +1620,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:5.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1553,7 +1641,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:8
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1574,7 +1662,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:8.4
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1595,7 +1683,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:9.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1616,7 +1704,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
@@ -1739,7 +1827,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.11
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1760,7 +1848,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.6
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1781,7 +1869,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.4
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1802,7 +1890,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.8
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1823,7 +1911,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:12.3
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1844,7 +1932,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:13
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1865,7 +1953,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:5.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1886,7 +1974,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:8
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1907,7 +1995,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:8.4
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1928,7 +2016,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:9.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -1949,7 +2037,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
@@ -2072,7 +2160,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.11
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2093,7 +2181,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.6
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2114,7 +2202,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.4
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2135,7 +2223,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.8
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2156,7 +2244,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:12.3
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2177,7 +2265,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:13
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2198,7 +2286,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:5.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2219,7 +2307,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:8
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2240,7 +2328,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:8.4
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2261,7 +2349,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:9.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2282,7 +2370,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
@@ -2405,7 +2493,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.11
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2426,7 +2514,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.6
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2447,7 +2535,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.4
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2468,7 +2556,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.8
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2489,7 +2577,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:12.3
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2510,7 +2598,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:13
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2531,7 +2619,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:5.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2552,7 +2640,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:8
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2573,7 +2661,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:8.4
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2594,7 +2682,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:9.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2615,7 +2703,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
@@ -2738,7 +2826,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.11
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2759,7 +2847,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.6
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2780,7 +2868,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.4
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2801,7 +2889,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.8
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2822,7 +2910,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:12.3
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2843,7 +2931,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:13
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2864,7 +2952,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:5.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2885,7 +2973,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:8
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2906,7 +2994,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:8.4
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2927,7 +3015,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:9.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -2948,7 +3036,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
@@ -3071,7 +3159,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.11
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3092,7 +3180,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.6
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3113,7 +3201,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.4
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3134,7 +3222,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.8
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3155,7 +3243,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:12.3
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3176,7 +3264,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:13
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3197,7 +3285,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:5.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3218,7 +3306,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:8
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3239,7 +3327,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:8.4
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3260,7 +3348,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:9.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3281,7 +3369,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
@@ -3404,7 +3492,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.11
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3425,7 +3513,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.6
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3446,7 +3534,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.4
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3467,7 +3555,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.8
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3488,7 +3576,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:12.3
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3509,7 +3597,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:13
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3530,7 +3618,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:5.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3551,7 +3639,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:8
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3572,7 +3660,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:8.4
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3593,7 +3681,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:9.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3614,7 +3702,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
@@ -3737,7 +3825,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.11
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3758,7 +3846,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:10.6
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3779,7 +3867,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.4
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3800,7 +3888,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:11.8
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3821,7 +3909,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:12.3
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3842,7 +3930,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: mariadb:13
       command: [mariadbd, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3863,7 +3951,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:5.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3884,7 +3972,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona:8
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3905,7 +3993,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:8.4
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3926,7 +4014,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: percona/percona-server:9.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1]
       environment:
@@ -3947,7 +4035,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
     - image: pingcap/tidb:v8.5.8
       command: mysqld
       environment:
@@ -4070,7 +4158,7 @@ executors:
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: ""
         MYSQL_PORT_percona57: 3310
         MYSQL_PORT_percona80: 3311
         MYSQL_PORT_percona84: 3312
@@ -4083,6 +4171,9 @@ executors:
         MYSQL_PORT_mariadb1108: 3319
         MYSQL_PORT_mariadb1203: 3320
         MYSQL_PORT_mariadb_rolling: 3321
+        CLICKHOUSE_HOST: 127.0.0.1
+        CLICKHOUSE_USER: root
+        CLICKHOUSE_PORT_clickhouse: 9000
     - image: percona:5.7
       command: [mysqld, --log-bin=mysql-bin, --server-id=1, --port=3310, --early-plugin-load=keyring_file.so, --keyring-file-data=/tmp/keyring_file]
       environment:
@@ -4304,6 +4395,46 @@ executors:
       environment:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
+    - image: clickhouse/clickhouse-server:26.11.8.18
+      command:
+      - bash
+      - -c
+      - |
+        echo '<clickhouse>
+          <aggregated_zookeeper_log remove="1"/>
+          <asynchronous_insert_log remove="1"/>
+          <asynchronous_metric_log remove="1"/>
+          <background_schedule_pool_log remove="1"/>
+          <backup_log remove="1"/>
+          <blob_storage_log remove="1"/>
+          <crash_log remove="1"/>
+          <delta_lake_metadata_log remove="1"/>
+          <error_log remove="1"/>
+          <iceberg_metadata_log remove="1"/>
+          <instrumentation_trace_log remove="1"/>
+          <metric_log remove="1"/>
+          <opentelemetry_span_log remove="1"/>
+          <part_log remove="1"/>
+          <processors_profile_log remove="1"/>
+          <query_log remove="1"/>
+          <query_metric_log remove="1"/>
+          <query_thread_log remove="1"/>
+          <query_views_log remove="1"/>
+          <session_log remove="1"/>
+          <text_log remove="1"/>
+          <trace_log remove="1"/>
+          <zookeeper_connection_log remove="1"/>
+          <zookeeper_log remove="1"/>
+          <mark_cache_size>67108864</mark_cache_size>
+          <index_mark_cache_size>16777216</index_mark_cache_size>
+          <primary_index_cache_size>16777216</primary_index_cache_size>
+          <uncompressed_cache_size>0</uncompressed_cache_size>
+          <query_condition_cache_size>16777216</query_condition_cache_size>
+        </clickhouse>' > /etc/clickhouse-server/config.d/mydumper_ci_low_memory.xml
+        exec /entrypoint.sh "$@"
+      - bash
+      environment:
+        CLICKHOUSE_USER: root
     working_directory: /tmp/src/mydumper
 
 commands:
@@ -6979,6 +7110,40 @@ commands:
     - run: percona-release enable-only ps-97-lts release
     - run: yum -y install libasan gdb screen time percona-server-devel
 
+  # Only in executors with ClickHouse servers (CLICKHOUSE_HOST is set): install
+  # the single clickhouse binary as clickhouse-client and wait for every
+  # server of the CLICKHOUSE_PORT* variables
+  prepare_clickhouse_client:
+    steps:
+    - run:
+        name: Install clickhouse-client 26.11.8.18
+        command: |
+          if [ -z "${CLICKHOUSE_HOST:-}" ]
+          then
+            echo "No ClickHouse server in this executor"
+            exit 0
+          fi
+          release=clickhouse-common-static-26.11.8.18
+          curl -fsSL "https://github.com/ClickHouse/ClickHouse/releases/download/v26.11.8.18-stable/${release}-$(dpkg --print-architecture).tgz" |
+            sudo tar -xz -C /usr/local/bin --strip-components=3 "${release}/usr/bin/clickhouse"
+          sudo ln -sf clickhouse /usr/local/bin/clickhouse-client
+          clickhouse-client --version
+          for port in $(env | sed -n 's/^CLICKHOUSE_PORT[A-Za-z0-9_]*=//p' | sort -u)
+          do
+            for i in $(seq 60)
+            do
+              version=$(clickhouse-client --host "${CLICKHOUSE_HOST}" --port "${port}" --user "${CLICKHOUSE_USER}" ${CLICKHOUSE_PASSWORD:+--password "${CLICKHOUSE_PASSWORD}"} -q "SELECT version()" 2>/dev/null) && break
+              sleep 2
+            done
+            if [ -z "${version}" ]
+            then
+              echo "ClickHouse is not reachable on ${CLICKHOUSE_HOST}:${port}"
+              exit 1
+            fi
+            echo "ClickHouse ${version} on ${CLICKHOUSE_HOST}:${port}"
+            version=
+          done
+
   compile:
     parameters:
       CMAKED:
@@ -7023,6 +7188,7 @@ commands:
         default: ""
         type: string
     steps:
+    - prepare_clickhouse_client
     - compile:
         expected_version: << parameters.expected_version >>
     - when:
@@ -13375,6 +13541,97 @@ jobs:
           export MYSQL_TCP_PORT=${SOURCE_PORT}
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:12.3' --target-db 'mariadb:13.1'
           bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mariadb:12.3' --target-db 'mariadb:13.1'
+    - run:
+        name: Backup from percona57 and restore into clickhouse
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_percona57}
+          export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          echo "Source (mydumper): percona57 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+    - run:
+        name: Backup from percona80 and restore into clickhouse
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_percona80}
+          export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          echo "Source (mydumper): percona80 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+    - run:
+        name: Backup from percona84 and restore into clickhouse
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_percona84}
+          export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          echo "Source (mydumper): percona84 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+    - run:
+        name: Backup from mysql97 and restore into clickhouse
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_mysql97}
+          export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          echo "Source (mydumper): mysql97 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+    - run:
+        name: Backup from tidb and restore into clickhouse
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_tidb}
+          export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          echo "Source (mydumper): tidb on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          mysql --protocol=tcp -h ${MYSQL_HOST} -P ${MYSQL_TCP_PORT} -u root -e "INSERT IGNORE INTO mysql.tidb VALUES ('tikv_gc_safe_point', '20000101-00:00:00.000 +0000', 'CI: standalone TiDB has no GC worker')"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+    - run:
+        name: Backup from mariadb1006 and restore into clickhouse
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_mariadb1006}
+          export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          echo "Source (mydumper): mariadb1006 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+    - run:
+        name: Backup from mariadb1011 and restore into clickhouse
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_mariadb1011}
+          export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          echo "Source (mydumper): mariadb1011 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+    - run:
+        name: Backup from mariadb1104 and restore into clickhouse
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_mariadb1104}
+          export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          echo "Source (mydumper): mariadb1104 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+    - run:
+        name: Backup from mariadb1108 and restore into clickhouse
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_mariadb1108}
+          export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          echo "Source (mydumper): mariadb1108 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+    - run:
+        name: Backup from mariadb1203 and restore into clickhouse
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_mariadb1203}
+          export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          echo "Source (mydumper): mariadb1203 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
 
   build_el7_mysql80_aarch64:
     executor: el7

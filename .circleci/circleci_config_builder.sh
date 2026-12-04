@@ -144,6 +144,125 @@ all_vendors[${vendor}_5]="mysqld"
 all_vendors[${vendor}_6]="mysqld"
 all_vendors[${vendor}_8]="(MySQL|Percona) 5[.]7[.]"
 
+# ClickHouse: only a target, of --format=CLICKHOUSE dumps imported with
+# clickhouse-client (test/test_clickhouse_format.sh). The client runs in the
+# builder container, as INSERT ... FROM INFILE reads the dump on the client
+# side; it is the single clickhouse binary of the pinned release.
+clickhouse_version=26.11.8.18
+# root without password, as for the other test servers. The images turn off
+# network access for the default user, so the entrypoint creates root instead
+# (a CLICKHOUSE_USER other than default: no password, reachable from any host)
+clickhouse_user=root
+declare -A all_clickhouse
+ch=clickhouse
+all_clickhouse[${ch}_0]="$ch"
+all_clickhouse[${ch}_1]="clickhouse/clickhouse-server:${clickhouse_version}"
+all_clickhouse[${ch}_2]=9000
+# Latest track: catches issues with the next ClickHouse release early. It runs
+# next to the pinned server, so every port it opens by default is moved.
+ch=clickhouse_latest
+all_clickhouse[${ch}_0]="$ch"
+all_clickhouse[${ch}_1]="clickhouse/clickhouse-server:latest"
+all_clickhouse[${ch}_2]=9100
+all_clickhouse[${ch}_3]="[--, --tcp_port=9100, --http_port=8223, --mysql_port=9104, --postgresql_port=9105, --interserver_http_port=9109]"
+
+#_0: name
+#_1: docker image
+#_2: native protocol port
+#_3: server command, when the image default can not be used
+
+# Test executors (<os>_<vendor>) that also have the pinned ClickHouse server,
+# so ctest runs the clickhouse_format test instead of skipping it. MariaDB
+# 10.10+ is needed for its UUID, INET4 and INET6 table.
+clickhouse_test_executors=( noble_mysql84 noble_mariadb1108 )
+
+# clickhouse_container <ch>: the docker image entry of a ClickHouse server
+# Idle, ClickHouse keeps about 10 system log tables writing and merging in the
+# background, and its caches may each grow to a share of the host memory. In
+# the all-databases job that memory is missing to the other servers (TiDB was
+# killed), so the logs are removed and the caches made small: the tests only
+# need the server to import and read a few rows.
+clickhouse_low_memory_config="<clickhouse>
+  <aggregated_zookeeper_log remove=\"1\"/>
+  <asynchronous_insert_log remove=\"1\"/>
+  <asynchronous_metric_log remove=\"1\"/>
+  <background_schedule_pool_log remove=\"1\"/>
+  <backup_log remove=\"1\"/>
+  <blob_storage_log remove=\"1\"/>
+  <crash_log remove=\"1\"/>
+  <delta_lake_metadata_log remove=\"1\"/>
+  <error_log remove=\"1\"/>
+  <iceberg_metadata_log remove=\"1\"/>
+  <instrumentation_trace_log remove=\"1\"/>
+  <metric_log remove=\"1\"/>
+  <opentelemetry_span_log remove=\"1\"/>
+  <part_log remove=\"1\"/>
+  <processors_profile_log remove=\"1\"/>
+  <query_log remove=\"1\"/>
+  <query_metric_log remove=\"1\"/>
+  <query_thread_log remove=\"1\"/>
+  <query_views_log remove=\"1\"/>
+  <session_log remove=\"1\"/>
+  <text_log remove=\"1\"/>
+  <trace_log remove=\"1\"/>
+  <zookeeper_connection_log remove=\"1\"/>
+  <zookeeper_log remove=\"1\"/>
+  <mark_cache_size>67108864</mark_cache_size>
+  <index_mark_cache_size>16777216</index_mark_cache_size>
+  <primary_index_cache_size>16777216</primary_index_cache_size>
+  <uncompressed_cache_size>0</uncompressed_cache_size>
+  <query_condition_cache_size>16777216</query_condition_cache_size>
+</clickhouse>"
+clickhouse_low_memory_file=/etc/clickhouse-server/config.d/mydumper_ci_low_memory.xml
+
+# clickhouse_container <ch>: the docker image entry of a ClickHouse server.
+# As for the keyring of the MySQL servers, the command writes the low-memory
+# configuration as root and starts the image entrypoint again, which then
+# creates the user and starts the server with the server options (_3).
+clickhouse_container() {
+    echo "    - image: ${all_clickhouse[${1}_1]}
+      command:
+      - bash
+      - -c
+      - |"
+    # No heredoc: CircleCI 2.1 reads '<<' as the start of a parameter tag.
+    # The configuration has no single quote, so it fits in a quoted echo.
+    echo "'${clickhouse_low_memory_config}' > ${clickhouse_low_memory_file}" | sed '1s/^/echo /; s/^/        /'
+    echo "        exec /entrypoint.sh \"\$@\"
+      - bash"
+    if [ -n "${all_clickhouse[${1}_3]}" ]
+    then
+        args="${all_clickhouse[${1}_3]#[}"
+        args="${args%]}"
+        echo "${args}" | sed 's/, /\n/g' | sed 's/^/      - /'
+    fi
+    echo "      environment:
+        CLICKHOUSE_USER: ${clickhouse_user}"
+}
+
+# clickhouse_client_env: builder environment to reach the ClickHouse servers
+clickhouse_client_env() {
+    echo "        CLICKHOUSE_HOST: 127.0.0.1
+        CLICKHOUSE_USER: ${clickhouse_user}"
+}
+
+# clickhouse_test_executor <os> <vendor> <part>: in the executors of
+# clickhouse_test_executors, the builder environment (part env) or the
+# ClickHouse container (part container); nothing in the others
+clickhouse_test_executor() {
+    [[ " ${clickhouse_test_executors[*]} " == *" ${1}_${2} "* ]] || return 0
+    case $3 in
+      env)
+        echo
+        clickhouse_client_env
+        echo "        CLICKHOUSE_PORT: ${all_clickhouse[clickhouse_2]}
+        CLICKHOUSE_TEST_REQUIRE_DB: 1" ;;
+      container)
+        echo
+        clickhouse_container clickhouse ;;
+    esac
+}
+
 vendor=debian_default
 all_vendors[${vendor}_0]="$vendor"
 all_vendors[${vendor}_1]="mysql:8.4"
@@ -367,7 +486,7 @@ do
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:
+        MYSQL_PASSWORD: \"\"$(clickhouse_test_executor ${os} ${vendor} env)
     - image: ${all_vendors[${vendor}_1]}
       command: ${all_vendors[${vendor}_5]:-${db_server_command}}
       environment:
@@ -377,7 +496,7 @@ do
       command: ${all_vendors[${vendor}_6]:-${replica_db_server_command}}
       environment:
         MYSQL_USER: root
-        MYSQL_ALLOW_EMPTY_PASSWORD: true
+        MYSQL_ALLOW_EMPTY_PASSWORD: true$(clickhouse_test_executor ${os} ${vendor} container)
     working_directory: /tmp/src/mydumper"
     done
 
@@ -390,7 +509,7 @@ do
       environment:
         MYSQL_HOST: 127.0.0.1
         MYSQL_DB: mate
-        MYSQL_ALLOW_EMPTY_PASSWORD: true
+        MYSQL_ALLOW_EMPTY_PASSWORD: true$(clickhouse_test_executor ${os} ${vendor} env)
     - image: ${all_vendors[${vendor}_1]}
       command: ${all_vendors[${vendor}_5]:-${db_server_command}}
       environment:
@@ -398,7 +517,7 @@ do
     - image: ${all_vendors[${vendor}_1]}
       command: ${all_vendors[${vendor}_6]:-${replica_db_server_command}}
       environment:
-        MYSQL_ALLOW_EMPTY_PASSWORD: true
+        MYSQL_ALLOW_EMPTY_PASSWORD: true$(clickhouse_test_executor ${os} ${vendor} container)
     working_directory: /tmp/src/mydumper"
     done
 done
@@ -416,6 +535,11 @@ all_databases_vendors=( percona57 percona80 percona84 mysql97 mysql_innovation t
 all_databases_target_only=( mysql_innovation mariadb_rolling )
 all_databases_first_port=3310
 all_databases_client=mysql84
+# ClickHouse servers, only targets of --format=CLICKHOUSE dumps from every
+# server that is a migration source (CLICKHOUSE_PORT_<name> in the builder).
+# clickhouse_latest is left out: with a second ClickHouse server the job ran
+# out of memory and the TiDB container was killed.
+all_databases_clickhouse=( clickhouse )
 
 port=${all_databases_first_port}
 echo "
@@ -427,11 +551,16 @@ echo "
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:"
+        MYSQL_PASSWORD: \"\""
 for vendor in ${all_databases_vendors[@]}
 do
     echo "        MYSQL_PORT_${all_vendors[${vendor}_0]}: ${port}"
     port=$(( port + 1 ))
+done
+clickhouse_client_env
+for ch in ${all_databases_clickhouse[@]}
+do
+    echo "        CLICKHOUSE_PORT_${all_clickhouse[${ch}_0]}: ${all_clickhouse[${ch}_2]}"
 done
 
 # Every server of the all_databases executor has a keyring, so tables can be
@@ -527,6 +656,10 @@ do
     echo "        MYSQL_ALLOW_EMPTY_PASSWORD: true"
     port=$(( port + 1 ))
     server_id=$(( server_id + 1 ))
+done
+for ch in ${all_databases_clickhouse[@]}
+do
+    clickhouse_container ${ch}
 done
 echo "    working_directory: /tmp/src/mydumper"
 
@@ -980,6 +1113,40 @@ cat <<EOF
     - run: percona-release enable-only ${all_vendors[percona97_2]} release
     - run: yum -y install libasan gdb screen time percona-server-devel
 
+  # Only in executors with ClickHouse servers (CLICKHOUSE_HOST is set): install
+  # the single clickhouse binary as clickhouse-client and wait for every
+  # server of the CLICKHOUSE_PORT* variables
+  prepare_clickhouse_client:
+    steps:
+    - run:
+        name: Install clickhouse-client ${clickhouse_version}
+        command: |
+          if [ -z "\${CLICKHOUSE_HOST:-}" ]
+          then
+            echo "No ClickHouse server in this executor"
+            exit 0
+          fi
+          release=clickhouse-common-static-${clickhouse_version}
+          curl -fsSL "https://github.com/ClickHouse/ClickHouse/releases/download/v${clickhouse_version}-stable/\${release}-\$(dpkg --print-architecture).tgz" |
+            sudo tar -xz -C /usr/local/bin --strip-components=3 "\${release}/usr/bin/clickhouse"
+          sudo ln -sf clickhouse /usr/local/bin/clickhouse-client
+          clickhouse-client --version
+          for port in \$(env | sed -n 's/^CLICKHOUSE_PORT[A-Za-z0-9_]*=//p' | sort -u)
+          do
+            for i in \$(seq 60)
+            do
+              version=\$(clickhouse-client --host "\${CLICKHOUSE_HOST}" --port "\${port}" --user "\${CLICKHOUSE_USER}" \${CLICKHOUSE_PASSWORD:+--password "\${CLICKHOUSE_PASSWORD}"} -q "SELECT version()" 2>/dev/null) && break
+              sleep 2
+            done
+            if [ -z "\${version}" ]
+            then
+              echo "ClickHouse is not reachable on \${CLICKHOUSE_HOST}:\${port}"
+              exit 1
+            fi
+            echo "ClickHouse \${version} on \${CLICKHOUSE_HOST}:\${port}"
+            version=
+          done
+
   compile:
     parameters:
       CMAKED:
@@ -1024,6 +1191,7 @@ cat <<EOF
         default: ""
         type: string
     steps:
+    - prepare_clickhouse_client
     - compile:
         expected_version: << parameters.expected_version >>
     - when:
@@ -1187,6 +1355,34 @@ EOF
     then
         echo "          bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port \${TARGET_PORT} --source-db '${all_vendors[${source_vendor}_9]}' --target-db '${all_vendors[${target_vendor}_9]}'"
     fi
+  done
+done
+# Migrations into ClickHouse: from every source server, a --format=CLICKHOUSE
+# dump imported with clickhouse-client (test/test_clickhouse_format.sh)
+for source_vendor in ${all_databases_vendors[@]}
+do
+  [[ " ${all_databases_target_only[*]} " == *" ${source_vendor} "* ]] && continue
+  source_db=${all_vendors[${source_vendor}_0]}
+  for ch in ${all_databases_clickhouse[@]}
+  do
+    target_db=${all_clickhouse[${ch}_0]}
+    cat <<EOF
+    - run:
+        name: Backup from ${source_db} and restore into ${target_db}
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=\${MYSQL_PORT_${source_db}}
+          export CLICKHOUSE_PORT=\${CLICKHOUSE_PORT_${target_db}}
+          echo "Source (mydumper): ${source_db} on \${MYSQL_HOST}:\${MYSQL_TCP_PORT}"
+          echo "Target (clickhouse-client): ${target_db} on \${CLICKHOUSE_HOST}:\${CLICKHOUSE_PORT}"
+EOF
+    # As in test_mydumper.sh: the standalone TiDB has no GC worker, and
+    # mydumper needs a GC safe point to read at a tidb_snapshot
+    if [ "${source_vendor}" = tidb ]
+    then
+        echo "          mysql --protocol=tcp -h \${MYSQL_HOST} -P \${MYSQL_TCP_PORT} -u root -e \"INSERT IGNORE INTO mysql.tidb VALUES ('tikv_gc_safe_point', '20000101-00:00:00.000 +0000', 'CI: standalone TiDB has no GC worker')\""
+    fi
+    echo "          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf"
   done
 done
 echo
