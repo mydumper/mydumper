@@ -153,10 +153,13 @@ run() {
 
   local diff_rows="?"
   if [[ ${load_rc} -eq 0 ]]; then
+    # stderr apart: client warnings (MariaDB's "Deprecated program name",
+    # "--ssl-verify-server-cert is disabled") are not part of the count
     diff_rows=$("${mysql_cmd[@]}" -e "
       SELECT (SELECT COUNT(*) FROM \`${src_db}\`.${table} s LEFT JOIN \`${dst_db}\`.${table} d
                 ON d.id = s.id AND d.n <=> s.n AND BINARY d.v <=> BINARY s.v WHERE d.id IS NULL)
-           + ABS((SELECT COUNT(*) FROM \`${src_db}\`.${table}) - (SELECT COUNT(*) FROM \`${dst_db}\`.${table}));" 2>&1)
+           + ABS((SELECT COUNT(*) FROM \`${src_db}\`.${table}) - (SELECT COUNT(*) FROM \`${dst_db}\`.${table}));" \
+      2> "${dir}/diff_rows.err")
   fi
 
   if [[ ${load_rc} -eq 0 && "${diff_rows}" == "0" ]]; then
@@ -171,6 +174,7 @@ run() {
     grep -iE 'error|critical' "${dir}/myloader.log" | head -3 | sed 's/^/         /'
   else
     echo "       ${diff_rows} rows differ (source -> restored):"
+    [[ -s "${dir}/diff_rows.err" ]] && sed 's/^/         /' "${dir}/diff_rows.err"
     "${mysql_cmd[@]}" -e "
       SELECT CONCAT('         id=', s.id, '  ', QUOTE(s.v), ' -> ', QUOTE(d.v))
         FROM \`${src_db}\`.${table} s JOIN \`${dst_db}\`.${table} d ON d.id = s.id
