@@ -196,8 +196,17 @@ gboolean arguments_callback(const gchar *option_name, const gchar *value, gpoint
   }
   else if (!g_strcmp0(option_name, "--enable-binlog") || !g_strcmp0(option_name, "-e"))
   {
-    m_warning("Option --enable-binlog / -e is discouraged. Use [myloader_session_variables] in the --defaults-file or --defaults-extra-file instead");
-    enable_binlog = TRUE;
+    if (value == NULL || !g_strcmp0(value, "") || !g_strcmp0(value, "1"))
+      enable_binlog = 1;
+    else if (!g_strcmp0(value, "0"))
+      enable_binlog = 0;
+    else if (!g_strcmp0(value, "2"))
+      enable_binlog = 2;
+    else
+    {
+      m_error("--enable-binlog accepts 0, 1 or 2, not: %s", value);
+      return FALSE;
+    }
     return TRUE;
   }
   else if (!g_strcmp0(option_name, "--aws-session-command"))
@@ -259,7 +268,9 @@ static GOptionEntry threads_entries[] = {
 
 static GOptionEntry execution_entries[] = {
     {"enable-binlog", 'e', G_OPTION_FLAG_OPTIONAL_ARG, G_OPTION_ARG_CALLBACK, &arguments_callback,
-        "This option is discouraged. Use [myloader_session_variables] in the --defaults-file or --defaults-extra-file instead", NULL},
+        "0: SET SQL_LOG_BIN=0, the default. 1 (or no value): keep SQL_LOG_BIN, failing if @@SESSION.SQL_LOG_BIN is 0. "
+        "2: SET SQL_LOG_BIN=1. Overrides SQL_LOG_BIN in [myloader_session_variables]",
+        NULL},
     {"aws-session-command", 0, 0, G_OPTION_ARG_CALLBACK, &arguments_callback,
         "Raw SQL executed on every myloader connection after the normal session setup. "
         "Useful for Aurora-specific calls such as CALL mysql.rds_disable_session_binlog().",
