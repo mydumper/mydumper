@@ -57,7 +57,8 @@ fi
 # mariadb first, as in test_mydumper.sh: MariaDB 11 client packages only
 # install the mysql command with mariadb-client-compat
 mysql_exe=$(command -v mariadb || command -v mysql) || skip "no mariadb or mysql client found"
-mysql_cmd=("${mysql_exe}" --protocol=tcp --host "${mysql_host}" --port "${mysql_port}" --user "${mysql_user}"
+# --no-defaults, as in test_mydumper.sh: no option file adds a password
+mysql_cmd=("${mysql_exe}" --no-defaults --protocol=tcp --host "${mysql_host}" --port "${mysql_port}" --user "${mysql_user}"
            --default-character-set=utf8mb4 --batch --skip-column-names)
 
 if [[ -n "${CLICKHOUSE_CLIENT:-}" ]]; then

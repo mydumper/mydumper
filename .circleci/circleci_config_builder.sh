@@ -430,7 +430,7 @@ do
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:$(clickhouse_test_executor ${os} ${vendor} env)
+        MYSQL_PASSWORD: \"\"$(clickhouse_test_executor ${os} ${vendor} env)
     - image: ${all_vendors[${vendor}_1]}
       command: ${all_vendors[${vendor}_5]:-${db_server_command}}
       environment:
@@ -480,8 +480,10 @@ all_databases_target_only=( mysql_innovation mariadb_rolling )
 all_databases_first_port=3310
 all_databases_client=mysql84
 # ClickHouse servers, only targets of --format=CLICKHOUSE dumps from every
-# server that is a migration source (CLICKHOUSE_PORT_<name> in the builder)
-all_databases_clickhouse=( clickhouse clickhouse_latest )
+# server that is a migration source (CLICKHOUSE_PORT_<name> in the builder).
+# clickhouse_latest is left out: with a second ClickHouse server the job ran
+# out of memory and the TiDB container was killed.
+all_databases_clickhouse=( clickhouse )
 
 port=${all_databases_first_port}
 echo "
@@ -493,7 +495,7 @@ echo "
         MYSQL_DB: mate
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
-        MYSQL_PASSWORD:"
+        MYSQL_PASSWORD: \"\""
 for vendor in ${all_databases_vendors[@]}
 do
     echo "        MYSQL_PORT_${all_vendors[${vendor}_0]}: ${port}"
