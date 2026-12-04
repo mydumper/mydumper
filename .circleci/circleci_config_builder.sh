@@ -224,11 +224,11 @@ clickhouse_container() {
       command:
       - bash
       - -c
-      - |
-        cat > ${clickhouse_low_memory_file} <<'XML'"
-    echo "${clickhouse_low_memory_config}" | sed 's/^/        /'
-    echo "        XML
-        exec /entrypoint.sh \"\$@\"
+      - |"
+    # No heredoc: CircleCI 2.1 reads '<<' as the start of a parameter tag.
+    # The configuration has no single quote, so it fits in a quoted echo.
+    echo "'${clickhouse_low_memory_config}' > ${clickhouse_low_memory_file}" | sed '1s/^/echo /; s/^/        /'
+    echo "        exec /entrypoint.sh \"\$@\"
       - bash"
     if [ -n "${all_clickhouse[${1}_3]}" ]
     then

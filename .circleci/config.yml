@@ -1156,8 +1156,7 @@ executors:
       - bash
       - -c
       - |
-        cat > /etc/clickhouse-server/config.d/mydumper_ci_low_memory.xml <<'XML'
-        <clickhouse>
+        echo '<clickhouse>
           <aggregated_zookeeper_log remove="1"/>
           <asynchronous_insert_log remove="1"/>
           <asynchronous_metric_log remove="1"/>
@@ -1187,8 +1186,7 @@ executors:
           <primary_index_cache_size>16777216</primary_index_cache_size>
           <uncompressed_cache_size>0</uncompressed_cache_size>
           <query_condition_cache_size>16777216</query_condition_cache_size>
-        </clickhouse>
-        XML
+        </clickhouse>' > /etc/clickhouse-server/config.d/mydumper_ci_low_memory.xml
         exec /entrypoint.sh "$@"
       - bash
       environment:
@@ -1383,8 +1381,7 @@ executors:
       - bash
       - -c
       - |
-        cat > /etc/clickhouse-server/config.d/mydumper_ci_low_memory.xml <<'XML'
-        <clickhouse>
+        echo '<clickhouse>
           <aggregated_zookeeper_log remove="1"/>
           <asynchronous_insert_log remove="1"/>
           <asynchronous_metric_log remove="1"/>
@@ -1414,8 +1411,7 @@ executors:
           <primary_index_cache_size>16777216</primary_index_cache_size>
           <uncompressed_cache_size>0</uncompressed_cache_size>
           <query_condition_cache_size>16777216</query_condition_cache_size>
-        </clickhouse>
-        XML
+        </clickhouse>' > /etc/clickhouse-server/config.d/mydumper_ci_low_memory.xml
         exec /entrypoint.sh "$@"
       - bash
       environment:
@@ -4404,8 +4400,7 @@ executors:
       - bash
       - -c
       - |
-        cat > /etc/clickhouse-server/config.d/mydumper_ci_low_memory.xml <<'XML'
-        <clickhouse>
+        echo '<clickhouse>
           <aggregated_zookeeper_log remove="1"/>
           <asynchronous_insert_log remove="1"/>
           <asynchronous_metric_log remove="1"/>
@@ -4435,8 +4430,7 @@ executors:
           <primary_index_cache_size>16777216</primary_index_cache_size>
           <uncompressed_cache_size>0</uncompressed_cache_size>
           <query_condition_cache_size>16777216</query_condition_cache_size>
-        </clickhouse>
-        XML
+        </clickhouse>' > /etc/clickhouse-server/config.d/mydumper_ci_low_memory.xml
         exec /entrypoint.sh "$@"
       - bash
       environment:
