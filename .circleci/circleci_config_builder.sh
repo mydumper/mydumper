@@ -177,9 +177,65 @@ all_clickhouse[${ch}_3]="[--, --tcp_port=9100, --http_port=8223, --mysql_port=91
 clickhouse_test_executors=( noble_mysql84 noble_mariadb1108 )
 
 # clickhouse_container <ch>: the docker image entry of a ClickHouse server
+# Idle, ClickHouse keeps about 10 system log tables writing and merging in the
+# background, and its caches may each grow to a share of the host memory. In
+# the all-databases job that memory is missing to the other servers (TiDB was
+# killed), so the logs are removed and the caches made small: the tests only
+# need the server to import and read a few rows.
+clickhouse_low_memory_config="<clickhouse>
+  <aggregated_zookeeper_log remove=\"1\"/>
+  <asynchronous_insert_log remove=\"1\"/>
+  <asynchronous_metric_log remove=\"1\"/>
+  <background_schedule_pool_log remove=\"1\"/>
+  <backup_log remove=\"1\"/>
+  <blob_storage_log remove=\"1\"/>
+  <crash_log remove=\"1\"/>
+  <delta_lake_metadata_log remove=\"1\"/>
+  <error_log remove=\"1\"/>
+  <iceberg_metadata_log remove=\"1\"/>
+  <instrumentation_trace_log remove=\"1\"/>
+  <metric_log remove=\"1\"/>
+  <opentelemetry_span_log remove=\"1\"/>
+  <part_log remove=\"1\"/>
+  <processors_profile_log remove=\"1\"/>
+  <query_log remove=\"1\"/>
+  <query_metric_log remove=\"1\"/>
+  <query_thread_log remove=\"1\"/>
+  <query_views_log remove=\"1\"/>
+  <session_log remove=\"1\"/>
+  <text_log remove=\"1\"/>
+  <trace_log remove=\"1\"/>
+  <zookeeper_connection_log remove=\"1\"/>
+  <zookeeper_log remove=\"1\"/>
+  <mark_cache_size>67108864</mark_cache_size>
+  <index_mark_cache_size>16777216</index_mark_cache_size>
+  <primary_index_cache_size>16777216</primary_index_cache_size>
+  <uncompressed_cache_size>0</uncompressed_cache_size>
+  <query_condition_cache_size>16777216</query_condition_cache_size>
+</clickhouse>"
+clickhouse_low_memory_file=/etc/clickhouse-server/config.d/mydumper_ci_low_memory.xml
+
+# clickhouse_container <ch>: the docker image entry of a ClickHouse server.
+# As for the keyring of the MySQL servers, the command writes the low-memory
+# configuration as root and starts the image entrypoint again, which then
+# creates the user and starts the server with the server options (_3).
 clickhouse_container() {
-    echo "    - image: ${all_clickhouse[${1}_1]}"
-    [ -n "${all_clickhouse[${1}_3]}" ] && echo "      command: ${all_clickhouse[${1}_3]}"
+    echo "    - image: ${all_clickhouse[${1}_1]}
+      command:
+      - bash
+      - -c
+      - |
+        cat > ${clickhouse_low_memory_file} <<'XML'"
+    echo "${clickhouse_low_memory_config}" | sed 's/^/        /'
+    echo "        XML
+        exec /entrypoint.sh \"\$@\"
+      - bash"
+    if [ -n "${all_clickhouse[${1}_3]}" ]
+    then
+        args="${all_clickhouse[${1}_3]#[}"
+        args="${args%]}"
+        echo "${args}" | sed 's/, /\n/g' | sed 's/^/      - /'
+    fi
     echo "      environment:
         CLICKHOUSE_USER: ${clickhouse_user}"
 }

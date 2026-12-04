@@ -1152,6 +1152,45 @@ executors:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
     - image: clickhouse/clickhouse-server:26.11.8.18
+      command:
+      - bash
+      - -c
+      - |
+        cat > /etc/clickhouse-server/config.d/mydumper_ci_low_memory.xml <<'XML'
+        <clickhouse>
+          <aggregated_zookeeper_log remove="1"/>
+          <asynchronous_insert_log remove="1"/>
+          <asynchronous_metric_log remove="1"/>
+          <background_schedule_pool_log remove="1"/>
+          <backup_log remove="1"/>
+          <blob_storage_log remove="1"/>
+          <crash_log remove="1"/>
+          <delta_lake_metadata_log remove="1"/>
+          <error_log remove="1"/>
+          <iceberg_metadata_log remove="1"/>
+          <instrumentation_trace_log remove="1"/>
+          <metric_log remove="1"/>
+          <opentelemetry_span_log remove="1"/>
+          <part_log remove="1"/>
+          <processors_profile_log remove="1"/>
+          <query_log remove="1"/>
+          <query_metric_log remove="1"/>
+          <query_thread_log remove="1"/>
+          <query_views_log remove="1"/>
+          <session_log remove="1"/>
+          <text_log remove="1"/>
+          <trace_log remove="1"/>
+          <zookeeper_connection_log remove="1"/>
+          <zookeeper_log remove="1"/>
+          <mark_cache_size>67108864</mark_cache_size>
+          <index_mark_cache_size>16777216</index_mark_cache_size>
+          <primary_index_cache_size>16777216</primary_index_cache_size>
+          <uncompressed_cache_size>0</uncompressed_cache_size>
+          <query_condition_cache_size>16777216</query_condition_cache_size>
+        </clickhouse>
+        XML
+        exec /entrypoint.sh "$@"
+      - bash
       environment:
         CLICKHOUSE_USER: root
     working_directory: /tmp/src/mydumper
@@ -1340,6 +1379,45 @@ executors:
       environment:
         MYSQL_ALLOW_EMPTY_PASSWORD: true
     - image: clickhouse/clickhouse-server:26.11.8.18
+      command:
+      - bash
+      - -c
+      - |
+        cat > /etc/clickhouse-server/config.d/mydumper_ci_low_memory.xml <<'XML'
+        <clickhouse>
+          <aggregated_zookeeper_log remove="1"/>
+          <asynchronous_insert_log remove="1"/>
+          <asynchronous_metric_log remove="1"/>
+          <background_schedule_pool_log remove="1"/>
+          <backup_log remove="1"/>
+          <blob_storage_log remove="1"/>
+          <crash_log remove="1"/>
+          <delta_lake_metadata_log remove="1"/>
+          <error_log remove="1"/>
+          <iceberg_metadata_log remove="1"/>
+          <instrumentation_trace_log remove="1"/>
+          <metric_log remove="1"/>
+          <opentelemetry_span_log remove="1"/>
+          <part_log remove="1"/>
+          <processors_profile_log remove="1"/>
+          <query_log remove="1"/>
+          <query_metric_log remove="1"/>
+          <query_thread_log remove="1"/>
+          <query_views_log remove="1"/>
+          <session_log remove="1"/>
+          <text_log remove="1"/>
+          <trace_log remove="1"/>
+          <zookeeper_connection_log remove="1"/>
+          <zookeeper_log remove="1"/>
+          <mark_cache_size>67108864</mark_cache_size>
+          <index_mark_cache_size>16777216</index_mark_cache_size>
+          <primary_index_cache_size>16777216</primary_index_cache_size>
+          <uncompressed_cache_size>0</uncompressed_cache_size>
+          <query_condition_cache_size>16777216</query_condition_cache_size>
+        </clickhouse>
+        XML
+        exec /entrypoint.sh "$@"
+      - bash
       environment:
         CLICKHOUSE_USER: root
     working_directory: /tmp/src/mydumper
@@ -4322,6 +4400,45 @@ executors:
         MYSQL_USER: root
         MYSQL_ALLOW_EMPTY_PASSWORD: true
     - image: clickhouse/clickhouse-server:26.11.8.18
+      command:
+      - bash
+      - -c
+      - |
+        cat > /etc/clickhouse-server/config.d/mydumper_ci_low_memory.xml <<'XML'
+        <clickhouse>
+          <aggregated_zookeeper_log remove="1"/>
+          <asynchronous_insert_log remove="1"/>
+          <asynchronous_metric_log remove="1"/>
+          <background_schedule_pool_log remove="1"/>
+          <backup_log remove="1"/>
+          <blob_storage_log remove="1"/>
+          <crash_log remove="1"/>
+          <delta_lake_metadata_log remove="1"/>
+          <error_log remove="1"/>
+          <iceberg_metadata_log remove="1"/>
+          <instrumentation_trace_log remove="1"/>
+          <metric_log remove="1"/>
+          <opentelemetry_span_log remove="1"/>
+          <part_log remove="1"/>
+          <processors_profile_log remove="1"/>
+          <query_log remove="1"/>
+          <query_metric_log remove="1"/>
+          <query_thread_log remove="1"/>
+          <query_views_log remove="1"/>
+          <session_log remove="1"/>
+          <text_log remove="1"/>
+          <trace_log remove="1"/>
+          <zookeeper_connection_log remove="1"/>
+          <zookeeper_log remove="1"/>
+          <mark_cache_size>67108864</mark_cache_size>
+          <index_mark_cache_size>16777216</index_mark_cache_size>
+          <primary_index_cache_size>16777216</primary_index_cache_size>
+          <uncompressed_cache_size>0</uncompressed_cache_size>
+          <query_condition_cache_size>16777216</query_condition_cache_size>
+        </clickhouse>
+        XML
+        exec /entrypoint.sh "$@"
+      - bash
       environment:
         CLICKHOUSE_USER: root
     working_directory: /tmp/src/mydumper
