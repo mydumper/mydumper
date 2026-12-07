@@ -62,7 +62,7 @@ enum encryption_option_mode encryption_option_mode = ENCRYPTION_OPTION_CONVERT;
 gboolean                    optimize_keys_per_table = TRUE;
 gboolean                    optimize_keys_all_tables = FALSE;
 gboolean                    kill_at_once = FALSE;
-gboolean                    enable_binlog = FALSE;
+gint                        enable_binlog = -1;
 gboolean                    disable_redo_log = FALSE;
 gboolean                    skip_create_table = FALSE;
 gboolean                    skip_create_database = FALSE;
@@ -124,21 +124,55 @@ GHashTable *myloader_initialize_hash_of_session_variables()
   GHashTable *_set_session_hash = initialize_hash_of_session_variables();
   if (commit_count > 1)
     set_session_hash_insert(_set_session_hash, "AUTOCOMMIT", g_strdup("0"));
-  if (!enable_binlog)
-  {
-    // TiDB has no sql_log_bin: setting it fails on every connection, and
-    // every failed SET counts as an error that makes the restore exit 1
-    if (source_control_command != AWS && get_product() != SERVER_TYPE_TIDB)
-    {
-      set_session_hash_insert(_set_session_hash, "SQL_LOG_BIN", g_strdup("0"));
-    }
-  }
   return _set_session_hash;
+}
+
+// Decides the SQL_LOG_BIN of the restore connections. --enable-binlog
+// overrides SQL_LOG_BIN in [myloader_session_variables]:
+// - not used: SQL_LOG_BIN from the defaults file, or 0 if it does not set it
+// - 0: SET SQL_LOG_BIN=0
+// - 1: leave SQL_LOG_BIN untouched, which needs no privilege; fails when
+//   @@SESSION.SQL_LOG_BIN is 0, as the binlog would not be written
+// - 2: SET SQL_LOG_BIN=1, whatever @@SESSION.SQL_LOG_BIN is
+static void set_sql_log_bin_in_session_hash(MYSQL *conn, GHashTable *set_session_hash)
+{
+  // TiDB has no sql_log_bin: setting it fails on every connection, and
+  // every failed SET counts as an error that makes the restore exit 1.
+  // On AWS, mysql.rds_disable_session_binlog() disables the binlog instead.
+  if (source_control_command == AWS || get_product() == SERVER_TYPE_TIDB)
+  {
+    g_hash_table_remove(set_session_hash, "SQL_LOG_BIN");
+    return;
+  }
+  switch (enable_binlog)
+  {
+    case -1:
+      if (!g_hash_table_contains(set_session_hash, "SQL_LOG_BIN"))
+        set_session_hash_insert(set_session_hash, "SQL_LOG_BIN", g_strdup("0"));
+      break;
+    case 0:
+      set_session_hash_insert(set_session_hash, "SQL_LOG_BIN", g_strdup("0"));
+      break;
+    case 1:
+    {
+      struct M_ROW *mr = m_store_result_single_row(conn, "SELECT @@SESSION.SQL_LOG_BIN", "Not able to read @@SESSION.SQL_LOG_BIN");
+      if (mr->row && mr->row[0] && !g_strcmp0(mr->row[0], "0"))
+        m_critical(
+            "--enable-binlog=1 keeps SQL_LOG_BIN as it is, but @@SESSION.SQL_LOG_BIN is 0 and the restore would not be written to the binlog. "
+            "Use --enable-binlog=2 to SET SQL_LOG_BIN=1, which needs privileges to change SQL_LOG_BIN");
+      m_store_result_row_free(mr);
+      g_hash_table_remove(set_session_hash, "SQL_LOG_BIN");
+      break;
+    }
+    case 2:
+      set_session_hash_insert(set_session_hash, "SQL_LOG_BIN", g_strdup("1"));
+      break;
+  }
 }
 
 void execute_aws_session_setup(MYSQL *conn)
 {
-  if (source_control_command == AWS && !enable_binlog)
+  if (source_control_command == AWS && enable_binlog <= 0)
   {
     if (!m_query_critical(conn, "CALL mysql.rds_disable_session_binlog()",
             "Failed to disable session binlog", NULL))
@@ -150,10 +184,10 @@ void execute_aws_session_setup(MYSQL *conn)
 
 static void normalize_aws_binlog_mode(void)
 {
-  if (source_control_command == AWS && enable_binlog)
+  if (source_control_command == AWS && enable_binlog > 0)
   {
     m_warning("Ignoring --enable-binlog because --source-control-command=AWS requires AWS session binlog control");
-    enable_binlog = FALSE;
+    enable_binlog = -1;
   }
 }
 
@@ -299,8 +333,8 @@ static void print_defaults_arguments()
 
   print_pmm_help();
 
-  if (enable_binlog)
-    print_bool("enable-binlog", enable_binlog);
+  if (enable_binlog >= 0)
+    print_int("enable-binlog", enable_binlog, FALSE);
   print_string("aws-session-command", aws_session_commands != NULL && aws_session_commands->len > 0 ? aws_session_commands->str : NULL);
   if (!optimize_keys)
   {
@@ -635,12 +669,8 @@ int main(int argc, char *argv[])
   {
     load_hash_of_all_variables_perproduct_from_key_file(key_file, set_global_hash, "myloader_global_variables");
     load_hash_of_all_variables_perproduct_from_key_file(key_file, set_session_hash, "myloader_session_variables");
-    // The defaults file sets SQL_LOG_BIN=0 for every product
-    if ((source_control_command == AWS && !enable_binlog) || get_product() == SERVER_TYPE_TIDB)
-    {
-      g_hash_table_remove(set_session_hash, "SQL_LOG_BIN");
-    }
   }
+  set_sql_log_bin_in_session_hash(conn, set_session_hash);
   //	initialize_conf_per_table(&conf_per_table);
   //  conf_per_table=g_hash_table_new ( g_str_hash, g_str_equal );
   load_per_table_info_from_key_file(key_file, conf_per_table, NULL);

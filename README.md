@@ -122,6 +122,14 @@ sync_binlog = 0
 innodb_flush_log_at_trx_commit = 0
 ```
 
+### Binary log during restore
+
+By default myloader runs `SET SESSION SQL_LOG_BIN = 0`, so the restore is not written to the binary log. `--enable-binlog` (or `enable-binlog` in the `[myloader]` section) changes this, and overrides any `SQL_LOG_BIN` in `[myloader_session_variables]`:
+
+- `--enable-binlog=0`: `SET SESSION SQL_LOG_BIN = 0`.
+- `--enable-binlog` or `--enable-binlog=1`: myloader leaves `SQL_LOG_BIN` as it is, so no privilege is needed to change it, as on RDS. It stops when `@@SESSION.SQL_LOG_BIN` is 0, because the restore would not be written to the binary log.
+- `--enable-binlog=2`: `SET SESSION SQL_LOG_BIN = 1`, whatever `@@SESSION.SQL_LOG_BIN` is. This needs the privilege to change `SQL_LOG_BIN`.
+
 For Aurora/MySQL 5.7 restores where `SET SESSION SQL_LOG_BIN = 0` is rejected, use:
 
 ```bash
