@@ -135,6 +135,11 @@ write_stream() {
   emit "${second[@]}" "${dump}/metadata"
 }
 
+# LOAD DATA LOCAL needs local_infile on the server, which MySQL 8.0+ disables
+# by default: myloader enables it, as in test_mydumper.sh
+myloader_cnf="${workdir}/myloader.cnf"
+printf '[myloader_global_variables]\nlocal_infile=ON\n' >"${myloader_cnf}"
+
 # restore <name> [.dat file to leave out]; sets restore_rc, its log is ${workdir}/<name>.log
 restore() {
   local name="$1"
@@ -142,7 +147,8 @@ restore() {
   "${mysql_cmd[@]}" -e "DROP DATABASE IF EXISTS \`${dst_db}\`;"
   mkdir -p "${workdir}/${name}.fifo"
   # In a subshell, so bash does not report a myloader killed by a signal
-  (write_stream "$@" | timeout -s KILL "${restore_timeout}" "${myloader_bin}" "${conn_args[@]}" \
+  (write_stream "$@" | timeout -s KILL "${restore_timeout}" "${myloader_bin}" \
+    --defaults-extra-file "${myloader_cnf}" "${conn_args[@]}" \
     --threads 4 --stream -d "${workdir}/${name}.load" --fifodir "${workdir}/${name}.fifo" \
     -B "${src_db}:${dst_db}" >"${workdir}/${name}.log" 2>&1) 2>/dev/null
   restore_rc=$?

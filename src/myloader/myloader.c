@@ -621,6 +621,9 @@ int main(int argc, char *argv[])
   MYSQL *conn;
   conn = mysql_init(NULL);
   m_connect(conn);
+  // m_critical() and m_error() restore the global variables changed by
+  // [myloader_global_variables] on it: the session that saved their values
+  main_connection = conn;
 
   set_session = g_string_new(NULL);
   set_global = g_string_new(NULL);
@@ -652,6 +655,7 @@ int main(int argc, char *argv[])
 
   if (show_config)
   {
+    main_connection = NULL;
     mysql_close(conn);
     print_defaults_arguments();
   }
@@ -1013,6 +1017,7 @@ int main(int argc, char *argv[])
   execute_gstring(conn, set_global_back);
   if (aws_session_commands != NULL)
     g_string_free(aws_session_commands, TRUE);
+  main_connection = NULL;
   mysql_close(conn);
   mysql_thread_end();
   mysql_library_end();
