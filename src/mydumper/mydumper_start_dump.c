@@ -1630,6 +1630,12 @@ void start_dump(struct configuration *conf)
     acquire_global_write_lock_function(conn);
   }
 
+  // TiDB: every thread reads at the tidb_snapshot, which makes the backup
+  // consistent without locks. AUTO takes it as its global lock; the other lock
+  // modes take it here, or the threads would set tidb_snapshot to NULL.
+  if (get_product() == SERVER_TYPE_TIDB && acquire_global_write_lock_function != &initialize_tidb_snapshot)
+    initialize_tidb_snapshot(conn);
+
   if (ddl_lock_after_global_lock)
     acquire_ddl_lock(second_conn);
 
