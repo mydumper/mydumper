@@ -244,37 +244,16 @@ void execute_use_if_needs_to(struct connection_data *cd, struct database *databa
   }
 }
 
-// @return the source database whose -schema-create file describes target_database,
-// or NULL when it cannot be determined. With -s it is that database; with a
-// single -B and no -s it is the only database found in the dump directory.
+// @return the source database whose -schema-create file describes the target,
+// or NULL when it is not known: the key of a -B source:target pair, or -s.
+// The dump directory is not listed here, as it can hold millions of files.
 static gchar *find_source_database(gchar *source_database)
 {
   if (source_database)
     return g_strdup(source_database);
   if (source_db)
     return g_strdup(source_db);
-  GDir *dir = g_dir_open(directory, 0, NULL);
-  if (!dir)
-    return NULL;
-  gchar       *found = NULL;
-  guint        count = 0;
-  const gchar *name;
-  while ((name = g_dir_read_name(dir)) != NULL)
-  {
-    const gchar *suffix = g_strrstr(name, "-schema-create.sql");
-    if (suffix == NULL || suffix == name || g_str_has_prefix(name, "mydumper_"))
-      continue;
-    count++;
-    g_free(found);
-    found = g_strndup(name, suffix - name);
-  }
-  g_dir_close(dir);
-  if (count != 1)
-  {
-    g_free(found);
-    return NULL;
-  }
-  return found;
+  return NULL;
 }
 
 // Builds `CREATE DATABASE IF NOT EXISTS target <options>` keeping the character
