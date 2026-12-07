@@ -101,6 +101,8 @@ void process_filename_queue_end()
   }
   g_free(process_filename_threads);
   process_filename_threads = NULL;
+  // Every .dat file was signalled by the filename workers just joined
+  close_load_data_list();
   file_type_push(FILENAME_ENDED, g_strdup("END"));
   message("Intermediate thread: SHUTDOWN");
   wait_file_type_to_complete();

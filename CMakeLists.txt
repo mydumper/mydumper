@@ -247,6 +247,12 @@ add_test(NAME binary_introducer
 add_test(NAME clickhouse_format
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_clickhouse_format.sh $<TARGET_FILE:mydumper> ${CMAKE_SOURCE_DIR}/mydumper.cnf)
 
+# A --stream restore of a compressed LOAD_DATA dump must not deadlock, and must
+# fail when the stream lacks a .dat file. Needs a MySQL-compatible server;
+# skipped without one.
+add_test(NAME stream_load_data_deadlock
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_stream_load_data_deadlock.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+
 add_test(NAME string_pk_chunk_validation
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_string_pk_chunk_validation.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # Unit test: myloader --stream buffer carry-over (issue #1687)

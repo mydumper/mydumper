@@ -53,6 +53,8 @@ int (*restore_data_from_file)(struct thread_data *, const char *, gboolean, stru
 gchar      *replace_definer_str = NULL;
 GMutex     *load_data_list_mutex = NULL;
 GHashTable *load_data_list = NULL;
+/* TRUE once every file has been received: a .dat file not received by then never will be */
+static gboolean load_data_list_closed = FALSE;
 
 /* Structure for synchronizing LOAD DATA file processing.
  * When .sql file (with LOAD DATA statement) arrives before .dat file,
@@ -61,7 +63,8 @@ struct load_data_sync
 {
   GMutex  *mutex;
   GCond   *cond;
-  gboolean ready; /* TRUE when .dat file has been received */
+  gboolean ready;   /* TRUE when the wait is over */
+  gboolean missing; /* TRUE when the wait ended because all files were received without this .dat file */
 };
 
 static void emit_restore_file_event(GLogLevelFlags level, const gchar *message, const gchar *event, const gchar *phase, const gchar *status, struct thread_data *td, struct connection_data *cd, const gchar *filename, guint line_from, guint line_to, gint error_code)
@@ -854,51 +857,70 @@ void *restore_thread(MYSQL *thrconn)
 /* Wait for LOAD DATA file (.dat) to be ready before processing.
  * Called when processing .sql file that contains LOAD DATA statement.
  *
- * Returns TRUE if we had to wait (new sync object created).
- * Returns FALSE if .dat file was already received (no wait needed).
+ * Returns TRUE when the .dat file has been received.
+ * Returns FALSE when every file has been received without it, as it
+ * would then be waited for forever.
  *
  * Thread-safe: Uses condition variable for proper waiting semantics.
  */
-void load_data_mutex_locate(gchar *filename)
+static gboolean load_data_mutex_locate(gchar *filename)
 {
   g_mutex_lock(load_data_list_mutex);
   struct load_data_sync *sync = g_hash_table_lookup(load_data_list, filename);
 
   if (sync == NULL)
   {
+    if (load_data_list_closed)
+    {
+      g_mutex_unlock(load_data_list_mutex);
+      return FALSE;
+    }
     /* First time seeing this filename - create sync object and wait */
     sync = g_new0(struct load_data_sync, 1);
     sync->mutex = g_mutex_new();
     sync->cond = g_cond_new();
     sync->ready = FALSE;
     g_hash_table_insert(load_data_list, g_strdup(filename), sync);
-    g_mutex_unlock(load_data_list_mutex);
-
-    /* Wait for .dat file to arrive */
-    g_mutex_lock(sync->mutex);
-    while (!sync->ready)
-    {
-      g_cond_wait(sync->cond, sync->mutex);
-    }
-    g_mutex_unlock(sync->mutex);
-    return;
   }
-
-  if (sync->ready)
-  {
-    /* .dat file already received - no need to wait */
-    g_mutex_unlock(load_data_list_mutex);
-    return;
-  }
-
-  /* Sync object exists but not ready yet - wait on existing cond */
   g_mutex_unlock(load_data_list_mutex);
+
+  /* Wait for .dat file to arrive, if it has not yet */
   g_mutex_lock(sync->mutex);
   while (!sync->ready)
   {
     g_cond_wait(sync->cond, sync->mutex);
   }
+  gboolean received = !sync->missing;
   g_mutex_unlock(sync->mutex);
+  return received;
+}
+
+/* Called once every file has been received: wakes the threads still waiting
+ * for a .dat file, which will not arrive anymore, and makes later waits for
+ * one fail at once instead of waiting forever.
+ */
+void close_load_data_list()
+{
+  GHashTableIter         iter;
+  gpointer               key, value;
+  struct load_data_sync *sync = NULL;
+
+  g_mutex_lock(load_data_list_mutex);
+  load_data_list_closed = TRUE;
+  g_hash_table_iter_init(&iter, load_data_list);
+  while (g_hash_table_iter_next(&iter, &key, &value))
+  {
+    sync = value;
+    g_mutex_lock(sync->mutex);
+    if (!sync->ready)
+    {
+      sync->missing = TRUE;
+      sync->ready = TRUE;
+      g_cond_broadcast(sync->cond);
+    }
+    g_mutex_unlock(sync->mutex);
+  }
+  g_mutex_unlock(load_data_list_mutex);
 }
 
 /* Signal that LOAD DATA file (.dat) is now available.
@@ -1186,13 +1208,12 @@ int restore_data_from_mydumper_file(struct thread_data *td, const char *filename
           if (to == NULL)
             goto STMT_IGNORED;
           load_data_filename = g_strndup(from, to - from);
-          /* Wait for .dat file to be available (in streaming mode).
-             In directory mode the .dat file is already on disk, and waiting here can
-             deadlock: this thread holds a decompressor slot and a connection while the
-             file-type workers (the only threads that can signal this condition) may be
-             blocked waiting for those same decompressor slots. */
-          if (stream)
-            load_data_mutex_locate(load_data_filename);
+          /* Wait for .dat file to be available (in streaming mode). In directory mode
+             it is already on disk. This thread holds a decompressor slot and a
+             connection while it waits, so whatever signals the .dat file must need
+             neither: file_type_push() signals it on the filename workers. */
+          if (stream && !load_data_mutex_locate(load_data_filename))
+            m_critical("%s: the stream ended without %s, which its LOAD DATA statement reads", filename, load_data_filename);
           gchar **command = NULL;
           //          int load_data_child_pid = 0;  // Issue #2075: Track subprocess for FIFO unlink
           gboolean is_fifo = get_command_and_basename(load_data_filename, &command, &load_data_fifo_filename);

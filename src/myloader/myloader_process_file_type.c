@@ -129,6 +129,17 @@ void file_type_push(enum file_type ft, gchar *filename)
   {
     note_restore_summary_file(filename);
   }
+  if (ft == LOAD_DATA)
+  {
+    // A .dat file is never executed: the LOAD DATA statement in its .sql file
+    // reads it. It is only signalled to the loader threads waiting for it, and
+    // that is done here instead of in a file-type worker. Those workers wait
+    // for decompressor slots that the waiting loaders hold, so a .dat signalled
+    // by them could deadlock the restore. This runs on the filename workers,
+    // which never block, and the stream pushes a file only once it is complete.
+    release_load_data_as_it_is_close(filename);
+    return;
+  }
   g_async_queue_push_sorted(process_file_type_queue, file_type_new(filename, ft), &file_type_cmp, NULL);
 }
 
@@ -183,9 +194,7 @@ void *process_file_type_worker(void *data)
         total_data_sql_files++;
         break;
       case LOAD_DATA:
-        // LOAD_DATA files are not processed/executed as the DATA filename has the execution statement
-        release_load_data_as_it_is_close(fti->filename);
-        // nevertheless, we need to sync DATA execution with LOAD_DATA, as DATA can not be execute if LOAD_DATA hasn't been received
+        // file_type_push() signals .dat files and never queues them
         break;
       case SCHEMA_VIEW:
         process_schema_view_filename(fti->filename);  // pushed to view_queue
