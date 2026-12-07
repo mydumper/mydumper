@@ -12340,6 +12340,13 @@ jobs:
         test: false
         expected_version: 'MySQL 8[.]4[.]'
     - run:
+        name: Limit TiDB memory
+        command: |
+          tidb_mysql="mysql --protocol=tcp -h ${MYSQL_HOST} -P ${MYSQL_PORT_tidb} -u root"
+          ${tidb_mysql} -e "SELECT @@GLOBAL.tidb_server_memory_limit AS default_limit"
+          ${tidb_mysql} -e "SET GLOBAL tidb_server_memory_limit = '2GB'"
+          ${tidb_mysql} -e "SELECT @@GLOBAL.tidb_server_memory_limit AS limit_for_ci"
+    - run:
         name: Backup from percona57 and restore into percona80
         when: always
         command: |

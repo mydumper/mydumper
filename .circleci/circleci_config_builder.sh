@@ -540,6 +540,8 @@ all_databases_client=mysql84
 # clickhouse_latest is left out: with a second ClickHouse server the job ran
 # out of memory and the TiDB container was killed.
 all_databases_clickhouse=( clickhouse )
+# tidb_server_memory_limit for TiDB in this job (see the "Limit TiDB memory" step)
+all_databases_tidb_memory_limit=2GB
 
 port=${all_databases_first_port}
 echo "
@@ -1311,6 +1313,23 @@ cat <<EOF
         test: false
         expected_version: '${all_vendors[${all_databases_client}_8]}'
 EOF
+# TiDB frees memory (Go GC) by tidb_server_memory_limit, by default 80% of the
+# memory it detects, which here may be the host's and not the job's. It then
+# grew until the kernel killed it during the migrations into it, on master
+# too. With an explicit limit it frees memory early; past it, TiDB cancels the
+# biggest query instead.
+if [[ " ${all_databases_vendors[*]} " == *" tidb "* ]]
+then
+    cat <<EOF
+    - run:
+        name: Limit TiDB memory
+        command: |
+          tidb_mysql="mysql --protocol=tcp -h \${MYSQL_HOST} -P \${MYSQL_PORT_tidb} -u root"
+          \${tidb_mysql} -e "SELECT @@GLOBAL.tidb_server_memory_limit AS default_limit"
+          \${tidb_mysql} -e "SET GLOBAL tidb_server_memory_limit = '${all_databases_tidb_memory_limit}'"
+          \${tidb_mysql} -e "SELECT @@GLOBAL.tidb_server_memory_limit AS limit_for_ci"
+EOF
+fi
 # Migration steps: never the same server; inside a family (MySQL/Percona or
 # MariaDB) only from an older to a newer version; between families (TiDB is
 # one of its own) both ways; the all_databases_target_only servers are never
