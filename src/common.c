@@ -1234,7 +1234,8 @@ void m_critical(const char *fmt, ...)
   va_start(args, fmt);
   c = g_strdup_vprintf(fmt, args);
   va_end(args);
-  execute_gstring(main_connection, set_global_back);
+  if (main_connection != NULL)
+    execute_gstring(main_connection, set_global_back);
   if (machine_log_json_enabled())
   {
     emit_runtime_log_event(G_LOG_LEVEL_CRITICAL, "process_error", "failed",
@@ -1256,7 +1257,8 @@ void m_error(const char *fmt, ...)
   va_start(args, fmt);
   c = g_strdup_vprintf(fmt, args);
   va_end(args);
-  execute_gstring(main_connection, set_global_back);
+  if (main_connection != NULL)
+    execute_gstring(main_connection, set_global_back);
   if (machine_log_json_enabled())
   {
     emit_runtime_log_event(G_LOG_LEVEL_ERROR, "process_error", "failed",
