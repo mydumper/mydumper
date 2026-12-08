@@ -357,6 +357,22 @@ guint64 get_rows_from_count(MYSQL *conn, struct db_table *dbt, GString *where)
   return rows;
 }
 
+/* The chunk builder must not wait for a lock that a worker holds while it
+   queries the server: such a query can wait for a DDL statement, which waits
+   for the workers that read the table, and these workers wait for the chunk
+   builder, which holds the list of tables that they lock to report progress
+   (issue #2420). The get_next functions skip the steps that a worker holds and
+   put them back in the queue with this, which tells the chunk builder to try
+   the table again later. */
+void requeue_busy_chunk_step_items(struct db_table *dbt, GList *busy)
+{
+  for (GList *l = busy; l != NULL; l = l->next)
+    g_async_queue_push(dbt->chunks_queue, l->data);
+  if (busy != NULL)
+    dbt->chunks_busy = TRUE;
+  g_list_free(busy);
+}
+
 void set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt)
 {
   g_mutex_lock(dbt->chunks_mutex);
@@ -413,7 +429,7 @@ void set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt)
   g_mutex_unlock(dbt->chunks_mutex);
 }
 
-static void get_next_dbt_and_chunk_step_item(struct db_table **dbt_pointer, struct chunk_step_item **csi, struct MList *dbt_list, gboolean *are_there_jobs_defining, gboolean *are_string_tables_processing, gboolean *max_threads_per_table_reached)
+static void get_next_dbt_and_chunk_step_item(struct db_table **dbt_pointer, struct chunk_step_item **csi, struct MList *dbt_list, gboolean *are_there_jobs_defining, gboolean *are_string_tables_processing, gboolean *max_threads_per_table_reached, gboolean *chunks_busy)
 {
   GList           *iter = dbt_list->list;
   struct db_table *dbt;
@@ -433,7 +449,13 @@ static void get_next_dbt_and_chunk_step_item(struct db_table **dbt_pointer, stru
     while (iter && !finish)
     {
       dbt = iter->data;
-      g_mutex_lock(dbt->chunks_mutex);
+      // A worker holds it while it plans the chunks of the table, which
+      // queries the server (see requeue_busy_chunk_step_items)
+      if (!g_mutex_trylock(dbt->chunks_mutex))
+      {
+        *chunks_busy = TRUE;
+        goto next;
+      }
       //    g_message("Checking table: %s.%s", d->database->source_database, d->table);
       if (dbt->status != DEFINING)
       {
@@ -487,6 +509,7 @@ static void get_next_dbt_and_chunk_step_item(struct db_table **dbt_pointer, stru
           goto next;
         }
 
+        dbt->chunks_busy = FALSE;
         lcs = lcs->chunk_functions.get_next(dbt);
 
         if (lcs != NULL)
@@ -496,6 +519,13 @@ static void get_next_dbt_and_chunk_step_item(struct db_table **dbt_pointer, stru
           *csi = lcs;
           g_mutex_unlock(dbt->chunks_mutex);
           finish = TRUE;
+          goto next;
+        }
+        else if (dbt->chunks_busy)
+        {
+          // Its steps are held by workers: the table may have more chunks
+          *chunks_busy = TRUE;
+          g_mutex_unlock(dbt->chunks_mutex);
           goto next;
         }
         else
@@ -545,6 +575,7 @@ static void table_job_enqueue(struct table_queuing *q)
   struct db_table        *dbt;
   struct chunk_step_item *csi;
   gboolean                are_there_jobs_defining = FALSE, are_string_tables_processing = FALSE, max_threads_per_table_reached = FALSE;
+  gboolean                chunks_busy = FALSE;
   g_message("Starting to enqueue %s tables", q->descr);
   for (;;)
   {
@@ -556,7 +587,8 @@ static void table_job_enqueue(struct table_queuing *q)
     dbt = NULL;
     csi = NULL;
     max_threads_per_table_reached = FALSE;
-    get_next_dbt_and_chunk_step_item(&dbt, &csi, q->table_list, &are_there_jobs_defining, &are_string_tables_processing, &max_threads_per_table_reached);
+    chunks_busy = FALSE;
+    get_next_dbt_and_chunk_step_item(&dbt, &csi, q->table_list, &are_there_jobs_defining, &are_string_tables_processing, &max_threads_per_table_reached, &chunks_busy);
 
     if (dbt != NULL)
     {
@@ -603,6 +635,13 @@ static void table_job_enqueue(struct table_queuing *q)
         trace("table_job_enqueue: Are jobs defining or Max threads reached, try again later?");
         g_async_queue_push(q->request_chunk, GINT_TO_POINTER(1));
         usleep(1);
+        continue;
+      }
+      if (chunks_busy)
+      {
+        trace("table_job_enqueue: Chunks held by workers, try again later");
+        g_async_queue_push(q->request_chunk, GINT_TO_POINTER(1));
+        g_usleep(1000);
         continue;
       }
       if (are_string_tables_processing)
