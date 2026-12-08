@@ -93,6 +93,9 @@ static GMutex     ftwrl_mutex;
 static GCond      ftwrl_cond;
 static void (*acquire_ddl_lock_function)(MYSQL *) = NULL;
 static void (*release_ddl_lock_function)(MYSQL *) = NULL;
+// With --sync-thread-lock-mode LOCK_ALL the DDL lock is taken when the user
+// may, as LOCK_ALL is what RDS and Aurora use and they may not grant it
+static gboolean ddl_lock_optional = FALSE;
 
 static void (*acquire_global_write_lock_function)(MYSQL *) = NULL;
 static void (*release_global_write_lock_function)(MYSQL *) = NULL;
@@ -707,15 +710,30 @@ static void send_backup_stage_on_block_commit(MYSQL *conn)
   m_query_verbose(conn, "BACKUP STAGE BLOCK_COMMIT", m_critical, "Couldn't acquire BACKUP STAGE BLOCK_COMMIT", NULL);
 }
 
+// Called when an optional DDL lock could not be acquired. The failed query
+// was logged with m_message, which does not make the dump fail
+static void ddl_lock_not_acquired(MYSQL *conn)
+{
+  g_warning(
+      "Continuing without the DDL lock (%s): a DDL statement on a table during the dump can block the dump, "
+      "the DDL and every query on the table until mydumper is stopped. Use --skip-ddl-locks to not try",
+      mysql_error(conn));
+  release_ddl_lock_function = NULL;
+}
+
 static void send_mariadb_backup_locks(MYSQL *conn)
 {
-  m_query_verbose(conn, "BACKUP STAGE START", m_critical, "Couldn't acquire BACKUP STAGE START", NULL);
-  m_query_verbose(conn, "BACKUP STAGE BLOCK_DDL", m_critical, "Couldn't acquire BACKUP STAGE BLOCK_DDL", NULL);
+  void (*log_fun)(const char *, ...) = ddl_lock_optional ? m_message : m_critical;
+  if (m_query_verbose(conn, "BACKUP STAGE START", log_fun, "Couldn't acquire BACKUP STAGE START", NULL) ||
+      m_query_verbose(conn, "BACKUP STAGE BLOCK_DDL", log_fun, "Couldn't acquire BACKUP STAGE BLOCK_DDL", NULL))
+    ddl_lock_not_acquired(conn);
 }
 
 static void send_percona57_lock_tables_for_backup(MYSQL *conn)
 {
-  m_query_verbose(conn, "LOCK TABLES FOR BACKUP", m_critical, "Couldn't acquire LOCK TABLES FOR BACKUP, snapshots will not be consistent", NULL);
+  if (m_query_verbose(conn, "LOCK TABLES FOR BACKUP", ddl_lock_optional ? m_message : m_critical,
+          "Couldn't acquire LOCK TABLES FOR BACKUP, snapshots will not be consistent", NULL))
+    ddl_lock_not_acquired(conn);
 }
 
 static void send_percona57_lock_binlog_for_backup(MYSQL *conn)
@@ -725,7 +743,9 @@ static void send_percona57_lock_binlog_for_backup(MYSQL *conn)
 
 static void send_ddl_lock_instance_backup(MYSQL *conn)
 {
-  m_query_verbose(conn, "LOCK INSTANCE FOR BACKUP", m_critical, "Couldn't acquire LOCK INSTANCE FOR BACKUP", NULL);
+  if (m_query_verbose(conn, "LOCK INSTANCE FOR BACKUP", ddl_lock_optional ? m_message : m_critical,
+          "Couldn't acquire LOCK INSTANCE FOR BACKUP", NULL))
+    ddl_lock_not_acquired(conn);
 }
 
 static void send_unlock_tables(MYSQL *conn)
@@ -839,6 +859,29 @@ static void determine_best_ddl_locking_functions(MYSQL **conn)
       }
       break;
   }
+}
+
+// LOCK_ALL: without a DDL lock, an ALTER TABLE during the dump waits for the
+// workers that hold the table and every worker that opens the table afterwards
+// waits for the ALTER, so the dump never ends (issue #2420). With the DDL lock
+// the ALTER waits for it without locking the table. UNLOCK TABLES on the main
+// connection, sent when the threads have their snapshots, would release the
+// DDL lock too, so it is taken on its own connection.
+static void determine_lock_all_ddl_locking_functions(MYSQL **conn)
+{
+  ddl_lock_optional = TRUE;
+  if (get_product() == SERVER_TYPE_RDS)
+  {
+    if (get_major() >= 8)
+    {
+      acquire_ddl_lock_function = &send_ddl_lock_instance_backup;
+      release_ddl_lock_function = &send_ddl_unlock_instance_backup;
+    }
+  }
+  else
+    determine_best_ddl_locking_functions(conn);
+  if (acquire_ddl_lock_function != NULL && *conn == main_connection)
+    *conn = create_connection();
 }
 
 static void set_default_write_lock_function()
@@ -1571,7 +1614,10 @@ void start_dump(struct configuration *conf)
       g_message("Executing in SAFE_NO_LOCK mode. This backup will fail if all threads are not in the same point in time, which ensures consistency");
       break;
     case LOCK_ALL:
-      send_lock_all_tables(conn);
+      if (!skip_ddl_locks)
+        determine_lock_all_ddl_locking_functions(&second_conn);
+      // Sent after the DDL lock, like the global lock of the other modes
+      acquire_global_write_lock_function = &send_lock_all_tables;
       release_global_write_lock_function = &send_unlock_tables;
       break;
     case AUTO:

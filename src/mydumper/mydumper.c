@@ -356,7 +356,7 @@ int main(int argc, char *argv[])
   }
 
   gboolean skip_ddl_locks_forced = FALSE;
-  if (!skip_ddl_locks && (sync_thread_lock_mode == NO_LOCK || sync_thread_lock_mode == LOCK_ALL))
+  if (!skip_ddl_locks && sync_thread_lock_mode == NO_LOCK)
   {
     skip_ddl_locks = TRUE;
     skip_ddl_locks_forced = TRUE;
