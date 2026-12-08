@@ -575,35 +575,6 @@ static gboolean is_last(struct chunk_step_item *csi)
   return r;
 }
 
-static gchar *string_lexicographic_successor(const gchar *value)
-{
-  if (value == NULL)
-  {
-    return NULL;
-  }
-
-  gsize len = strlen(value);
-  if (len == 0)
-  {
-    return NULL;
-  }
-
-  gchar *next = g_strdup(value);
-  for (gssize i = (gssize)len - 1; i >= 0; i--)
-  {
-    guchar byte = (guchar)next[i];
-    if (byte < 255)
-    {
-      next[i] = (gchar)(byte + 1);
-      next[i + 1] = '\0';
-      return next;
-    }
-  }
-
-  g_free(next);
-  return NULL;
-}
-
 static gchar *escape_string_value(const gchar *value, gboolean like_pattern)
 {
   GString *escaped = g_string_new("");
@@ -686,7 +657,8 @@ retry_split_chunk:
   struct chunk_step_item *new_csi = NULL;
   if (max_items_per_string_chunk > 0)
   {
-    csi->chunk_step->string_step.str_cur = csi->chunk_step->string_step.str_min;
+    // A copy: set_next_cur() frees the previous cursor, which must not be the lower bound
+    csi->chunk_step->string_step.str_cur = g_strdup(csi->chunk_step->string_step.str_min);
     if (!g_strcmp0(csi->chunk_step->string_step.str_min, csi->chunk_step->string_step.str_max))
     {
       goto execute_string_chunk;
@@ -1142,13 +1114,12 @@ void process_string_chunk(struct table_job *tj, struct chunk_step_item *csi)
   g_mutex_unlock(csi->mutex);
 }
 
-void update_string_where_on_gstring(GString *where, gboolean include_null, GString *prefix, gchar *field, gchar *str_min, gchar *str_max, gboolean is_last_range)
+void update_string_where_on_gstring(GString *where, gboolean include_null, GString *prefix, gchar *field, gchar *str_min, gchar *str_max)
 {
   gboolean is_single_prefix = !g_strcmp0(str_min, str_max);
-  gchar   *upper_bound = NULL;
   gchar   *escaped_min = escape_string_value(str_min, is_single_prefix);
-  gchar   *escaped_max = escape_string_value(str_max, FALSE);
-  gchar   *escaped_upper_bound = NULL;
+  gchar   *escaped_max = escape_string_value(str_max, TRUE);
+  gchar   *escaped_max_value = escape_string_value(str_max, FALSE);
   if (prefix && prefix->len > 0)
   {
     //    g_message("update_string_where_on_gstring:: Prefix: %s", prefix->str);
@@ -1166,35 +1137,25 @@ void update_string_where_on_gstring(GString *where, gboolean include_null, GStri
     g_string_append_printf(where, "%s%s%s LIKE '%s%%' ESCAPE '\\\\'", identifier_quote_character_str, field, identifier_quote_character_str, escaped_min);
   else
   {
-    upper_bound = string_lexicographic_successor(str_max);
-    escaped_upper_bound = upper_bound != NULL ? escape_string_value(upper_bound, FALSE) : NULL;
-    if (upper_bound != NULL)
-    {
-      g_string_append_printf(where, "%s%s%s >= '%s' AND %s%s%s < '%s'",
-          identifier_quote_character_str, field, identifier_quote_character_str, escaped_min,
-          identifier_quote_character_str, field, identifier_quote_character_str, escaped_upper_bound);
-    }
-    else if (is_last_range)
-    {
-      g_string_append_printf(where, "%s%s%s >= '%s'",
-          identifier_quote_character_str, field, identifier_quote_character_str, escaped_min);
-    }
-    else
-    {
-      g_string_append_printf(where, "%s%s%s >= '%s' AND %s%s%s < '%s'",
-          identifier_quote_character_str, field, identifier_quote_character_str, escaped_min,
-          identifier_quote_character_str, field, identifier_quote_character_str, escaped_max);
-    }
+    /* The prefixes str_min and str_max are ordered by the collation of the
+       column, so the range is bounded with it too: the keys from str_min to
+       str_max, and those that start with str_max. An upper bound built by
+       adding 1 to the last byte of str_max is only one in binary order: in
+       utf8mb4_0900_ai_ci, ':' sorts before '5', so k >= '5' AND k < ':' has
+       no rows (issue #2430). */
+    g_string_append_printf(where, "%s%s%s >= '%s' AND (%s%s%s < '%s' OR %s%s%s LIKE '%s%%' ESCAPE '\\\\')",
+        identifier_quote_character_str, field, identifier_quote_character_str, escaped_min,
+        identifier_quote_character_str, field, identifier_quote_character_str, escaped_max_value,
+        identifier_quote_character_str, field, identifier_quote_character_str, escaped_max);
   }
   if (include_null)
     g_string_append(where, ")");
   g_string_append(where, ")");
   if (prefix && prefix->len > 0)
     g_string_append(where, ")");
-  g_free(upper_bound);
   g_free(escaped_min);
   g_free(escaped_max);
-  g_free(escaped_upper_bound);
+  g_free(escaped_max_value);
   //  g_message("update_string_where_on_gstring:: where = |%s|", where->str);
 }
 
@@ -1207,8 +1168,7 @@ void update_where_on_string_step(struct chunk_step_item *csi)
       csi->prefix,
       csi->field,
       csi->chunk_step->string_step.str_min,
-      csi->chunk_step->string_step.str_cur,
-      g_strcmp0(csi->chunk_step->string_step.str_cur, csi->chunk_step->string_step.str_max) == 0);
+      csi->chunk_step->string_step.str_cur);
 }
 
 void determine_if_we_can_go_deeper_in_string_chunk_step_item(struct chunk_step_item *csi, guint64 rows)
