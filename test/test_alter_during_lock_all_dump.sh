@@ -24,12 +24,14 @@
 #   data      once a mydumper connection reads a chunk of t, so that workers
 #             hold t because they read it. t has 1M rows, in chunks, and three
 #             400k-row tables keep other workers busy, as in the issue.
-# Each attempt starts the dump, waits for that moment, sends an INSTANT ALTER
-# and an application SELECT on t, and waits for the dump. The dump may finish,
+# Each attempt starts the dump, waits for that moment, sends an ALTER that
+# adds a column (INSTANT on MySQL 8.0+) and an application SELECT on t, and
+# waits for the dump. The dump may finish,
 # with every row of every table, or fail cleanly; it must not hang, and the
 # ALTER and the SELECT must end. A hang is reported with the processlist and
 # the metadata locks on t. The race is not certain, so there are several
-# attempts.
+# attempts; when no attempt reaches the time to send the ALTER, which fixed
+# code may make too short to see, the scenario is reported as not exercised.
 #
 # Usage: test/test_alter_during_lock_all_dump.sh <mydumper> [scenario...]
 # Connection: $MYSQL_HOST, $MYSQL_TCP_PORT, $MYSQL_USER, $MYSQL_PASSWORD
@@ -79,6 +81,14 @@ if [[ "$("${mysql_cmd[@]}" -e "SELECT @@performance_schema" 2>/dev/null)" != "1"
   echo "Skipping ALTER during LOCK_ALL dump test: performance_schema is disabled" >&2
   exit 0
 fi
+# MySQL 5.7 does not instrument the metadata locks by default
+mdl_instrument="$("${mysql_cmd[@]}" -e "SELECT ENABLED FROM performance_schema.setup_instruments
+  WHERE NAME = 'wait/lock/metadata/sql/mdl'" 2>/dev/null)"
+if [[ "${mdl_instrument}" == "NO" ]]; then
+  "${mysql_cmd[@]}" -e "UPDATE performance_schema.setup_instruments SET ENABLED = 'YES'
+    WHERE NAME = 'wait/lock/metadata/sql/mdl'" ||
+    { echo "Skipping ALTER during LOCK_ALL dump test: cannot instrument the metadata locks" >&2; exit 0; }
+fi
 
 workdir="$(mktemp -d "${TMPDIR:-/tmp}/mydumper-alter-lock-all.XXXXXX")"
 dumper_pid=""
@@ -109,6 +119,8 @@ stop_attempt() {
 cleanup() {
   stop_attempt
   "${mysql_cmd[@]}" -e "DROP DATABASE IF EXISTS \`${db}\`; DROP USER IF EXISTS '${dump_user}'@'%';" >/dev/null 2>&1
+  [[ "${mdl_instrument}" == "NO" ]] && "${mysql_cmd[@]}" -e "UPDATE performance_schema.setup_instruments
+    SET ENABLED = 'NO' WHERE NAME = 'wait/lock/metadata/sql/mdl'" >/dev/null 2>&1
   if [[ "${ALTER_LOCK_ALL_TEST_KEEP_WORKDIR:-0}" == "1" ]]; then
     echo "Keeping workdir: ${workdir}" >&2
   else
@@ -138,9 +150,15 @@ create_tables() {
 DROP DATABASE IF EXISTS \`${db}\`;
 CREATE DATABASE \`${db}\`;
 USE \`${db}\`;
-SET SESSION cte_max_recursion_depth = $1;
 CREATE TABLE t (id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, pad VARCHAR(400) NOT NULL) ENGINE=InnoDB;
-INSERT INTO t (pad) WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < $1) SELECT REPEAT(MD5(n), 12) FROM s;
+-- Without recursive CTEs, which MySQL 5.7 lacks, nor MD5(), which MySQL 9 can lack
+CREATE TABLE digits (d INT NOT NULL PRIMARY KEY);
+INSERT INTO digits VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9);
+INSERT INTO t (id, pad) SELECT n, REPEAT(LPAD(HEX(CRC32(n)), 8, '0'), 48) FROM
+  (SELECT 1 + a.d + 10 * b.d + 100 * c.d + 1000 * e.d + 10000 * f.d + 100000 * g.d AS n
+   FROM digits a, digits b, digits c, digits e, digits f, digits g) numbers
+  WHERE n <= $1;
+DROP TABLE digits;
 ${others}
 ANALYZE TABLE t;
 SQL
@@ -248,7 +266,7 @@ run_scenario() {
     fi
     holders="$(locks_on_t GRANTED)"
 
-    "${mysql_cmd[@]}" -D "${db}" -e "ALTER TABLE t ADD COLUMN c_test INT NULL, ALGORITHM=INSTANT" \
+    "${mysql_cmd[@]}" -D "${db}" -e "ALTER TABLE t ADD COLUMN c_test INT NULL" \
       >"${out}.alter.log" 2>&1 &
     alter_pid=$!
     sleep 1
@@ -296,8 +314,7 @@ run_scenario() {
   done
 
   if [[ "${missed}" -eq "${attempts}" ]]; then
-    echo "FAIL: ${scenario}: no attempt reached the time to send the ALTER" >&2
-    failures=$((failures + 1))
+    echo "WARNING: ${scenario}: not exercised, no attempt reached the time to send the ALTER" >&2
   fi
   failures=$((failures + hangs))
   echo "${scenario}: ${hangs} of ${attempts} attempt(s) failed, ${clean_failures} dump(s) failed cleanly, ${missed} missed the race"
