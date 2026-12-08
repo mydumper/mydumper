@@ -134,17 +134,6 @@ void initialize_working_thread()
   init_mutex = g_mutex_new();
   binlog_snapshot_gtid_executed = NULL;
 
-  /* savepoints workaround to avoid metadata locking issues
-     doesnt work for chuncks
-
-     UPDATE: this is not true anymore
-   */
-  /*  if (starting_chunk_step_size && use_savepoints) {
-      use_savepoints = FALSE;
-      g_warning("--use-savepoints disabled by --rows");
-    }
-  */
-
   /* Give ourselves an array of engines to ignore */
   if (ignore_engines_str)
     ignore_engines = g_strsplit(ignore_engines_str, ",", 0);
@@ -163,7 +152,7 @@ static void initialize_thread_data(struct thread_data *td, struct configuration 
   td->thrconn = NULL;
   td->binlog_snapshot_gtid_executed = NULL;
   td->pause_resume_mutex = NULL;
-  td->table_name = NULL;
+  td->savepoint = FALSE;
   td->local_row_count = 0;
   td->local_row_count_dbt = NULL;
   td->thread_data_buffers.statement = g_string_sized_new(2 * statement_size);
@@ -470,25 +459,6 @@ void m_async_queue_push_conservative(GAsyncQueue *queue, struct job *element)
 void thd_JOB_DUMP(struct thread_data *td, struct job *job)
 {
   struct table_job *tj = (struct table_job *)job->job_data;
-
-  // Non-transactional threads have no transaction to hold a savepoint
-  if (use_savepoints && !td->is_non_transactional)
-  {
-    if (td->table_name != NULL)
-    {
-      if (tj->dbt->table != td->table_name)
-      {
-        m_query_critical(td->thrconn, "ROLLBACK TO SAVEPOINT mydumper", "Rollback to savepoint failed", NULL);
-        m_query_critical(td->thrconn, "SAVEPOINT mydumper", "Savepoint failed", NULL);
-        td->table_name = tj->dbt->table;
-      }
-    }
-    else
-    {
-      m_query_critical(td->thrconn, "SAVEPOINT mydumper", "Savepoint failed", NULL);
-      td->table_name = tj->dbt->table;
-    }
-  }
   tj->td = td;
 
   tj->chunk_step_item->chunk_functions.process(tj, tj->chunk_step_item);
@@ -938,6 +908,42 @@ void check_pause_resume(struct thread_data *td)
   }
 }
 
+/* A worker transaction keeps the metadata lock of every table it opened until
+   it ends. A DDL statement on a table waits for the idle workers that hold it,
+   and the workers that open the table afterwards wait for the DDL, so the dump
+   never ends (issue #2420). Every job of a worker that holds a consistent
+   snapshot is followed by ROLLBACK TO SAVEPOINT, which releases the locks taken
+   by the job and keeps the snapshot. A DDL statement then makes the next read
+   of the table fail, as the snapshot can not read the new definition, unless
+   the DDL lock makes it wait for the dump.
+
+   A transaction with a SAVEPOINT is written to the binary log when it commits.
+   The workers never commit: their connection is closed at the end, which rolls
+   the transaction back, so the savepoint needs no SET SQL_LOG_BIN = 0. */
+static void set_savepoint(struct thread_data *td)
+{
+  static gint warned = FALSE;
+  // NO_LOCK workers do not start a transaction
+  if (sync_thread_lock_mode == NO_LOCK)
+    return;
+  if (m_query(td->thrconn, "SAVEPOINT mydumper", m_message, "Thread %d: Failed to set the savepoint", td->thread_id))
+  {
+    if (g_atomic_int_compare_and_exchange(&warned, FALSE, TRUE))
+      g_warning(
+          "Savepoints are not available (%s): the threads keep the metadata locks of the tables they dump until "
+          "they end, and a DDL statement on a table during the dump can block the dump, the DDL and every query on the table",
+          mysql_error(td->thrconn));
+    return;
+  }
+  td->savepoint = TRUE;
+}
+
+static void release_metadata_locks(struct thread_data *td)
+{
+  if (td->savepoint)
+    m_query_critical(td->thrconn, "ROLLBACK TO SAVEPOINT mydumper", "Thread %d: Failed to release the metadata locks", td->thread_id);
+}
+
 static void process_queue(GAsyncQueue *queue, struct thread_data *td, gboolean do_builder, GAsyncQueue *chunk_step_queue)
 {
   struct job *job = NULL;
@@ -963,20 +969,10 @@ static void process_queue(GAsyncQueue *queue, struct thread_data *td, gboolean d
       }
       return;
     }
-    if (do_builder)
-    {
-      if (!process_job_builder_job(td, job))
-      {
-        break;
-      }
-    }
-    else
-    {
-      if (!process_job(td, job))
-      {
-        break;
-      }
-    }
+    gboolean more = do_builder ? process_job_builder_job(td, job) : process_job(td, job);
+    release_metadata_locks(td);
+    if (!more)
+      break;
   }
 }
 
@@ -1105,11 +1101,10 @@ gboolean start_non_transactional_threads(struct configuration *conf)
 static void *working_thread(struct thread_data *td)
 {
   connect_thread(td);
-  if (use_savepoints)
-    m_query_critical(td->thrconn, "SET SQL_LOG_BIN = 0", "Failed to disable binlog for the thread", NULL);
 
   initialize_consistent_snapshot(td);
   check_connection_status(td);
+  set_savepoint(td);
 
   g_async_queue_push(td->conf->ready, GINT_TO_POINTER(1));
   // Thread Ready to process jobs
@@ -1216,9 +1211,6 @@ static void *working_thread(struct thread_data *td)
   {
     g_async_queue_push(td->conf->unlock_tables, GINT_TO_POINTER(1));
   }
-
-  if (use_savepoints && td->table_name != NULL)
-    m_query_critical(td->thrconn, "ROLLBACK TO SAVEPOINT mydumper", "Rollback to savepoint failed", NULL);
 
   if (machine_log_json)
   {

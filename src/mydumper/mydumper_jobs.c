@@ -1149,13 +1149,7 @@ void do_JOB_CHECKSUM(struct thread_data *td, struct job *job)
         identifier_quote_character_str, masquerade_filename ? tj->dbt->database->database_name_in_filename : tj->dbt->database->source_database, identifier_quote_character_str,
         identifier_quote_character_str, masquerade_filename ? tj->dbt->table_filename : tj->dbt->table, identifier_quote_character_str);
   }
-  if (use_savepoints)
-    m_query_critical(td->thrconn, "SAVEPOINT mydumper", "Savepoint failed");
-
   tj->dbt->checksum.data = get_checksum(td->thrconn, tj->dbt->database, tj->dbt->table, checksum_table);
-
-  if (use_savepoints)
-    m_query_critical(td->thrconn, "ROLLBACK TO SAVEPOINT mydumper", "Rollback to savepoint failed");
 
   free_table_checksum_job(tj);
   g_free(job);

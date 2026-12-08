@@ -388,6 +388,9 @@ int main(int argc, char *argv[])
   if (skip_ddl_locks_forced)
     g_message("DDL locks are not used with --sync-thread-lock-mode=%s, setting --skip-ddl-locks", syncthreadlockmode2str(sync_thread_lock_mode));
 
+  if (use_savepoints)
+    g_warning("--use-savepoints is deprecated and has no effect: savepoints are always used");
+
   if (machine_log_json)
   {
     gchar *threads_text = g_strdup_printf("%u", num_threads);

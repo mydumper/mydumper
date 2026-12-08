@@ -22,6 +22,7 @@
 #include <errno.h>
 #include <glib/gstdio.h>
 #include <math.h>
+#include <mysqld_error.h>
 
 #include "mydumper/mydumper_write.h"
 
@@ -1397,6 +1398,17 @@ void write_result_into_file(MYSQL *conn, MYSQL_RES *result, struct table_job *tj
   g_free(native_text);
 }
 
+// The workers release the metadata locks after each job, so a DDL statement
+// that the DDL lock did not block can change the table during the dump
+static void explain_table_definition_changed(MYSQL *conn, struct table_job *tj)
+{
+  if (mysql_errno(conn) == ER_TABLE_DEF_CHANGED)
+    g_warning(
+        "Thread %d: %s.%s was changed by a DDL statement during the dump, after the consistent snapshot was taken. "
+        "Dump it again; the DDL lock, unless --skip-ddl-locks is used or it can not be taken, makes DDL statements wait for the dump",
+        tj->td->thread_id, tj->dbt->database->source_database, tj->dbt->table);
+}
+
 /* Do actual data chunk reading/writing magic */
 void write_table_job_into_file(struct table_job *tj)
 {
@@ -1425,6 +1437,8 @@ void write_table_job_into_file(struct table_job *tj)
       if (mysql_ping(tj->td->thrconn))
       {
         m_connect(tj->td->thrconn);
+        // The new connection has no transaction, nor its savepoint
+        tj->td->savepoint = FALSE;
         execute_gstring(tj->td->thrconn, set_session);
       }
       dump_summary_note_retry();
@@ -1434,10 +1448,16 @@ void write_table_job_into_file(struct table_job *tj)
 
       result = m_use_result(conn, query, NULL, "Failed to execute query on second try", NULL);
       if (!result)
+      {
+        explain_table_definition_changed(conn, tj);
         goto cleanup;
+      }
     }
     else
+    {
+      explain_table_definition_changed(conn, tj);
       goto cleanup;
+    }
   }
 
   /* Poor man's data dump code */
@@ -1450,6 +1470,7 @@ void write_table_job_into_file(struct table_job *tj)
     g_critical("Thread %d: Could not read data from %s.%s to write on %s at byte %.0f: %s", tj->td->thread_id, tj->dbt->database->source_database, tj->dbt->table, tj->rows->filename, tj->filesize,
         mysql_error(conn));
     errors++;
+    explain_table_definition_changed(conn, tj);
     if (mysql_ping(tj->td->thrconn))
     {
       if (!it_is_a_consistent_backup)
@@ -1458,6 +1479,8 @@ void write_table_job_into_file(struct table_job *tj)
             "progress", tj, tj->rows->filename, 0);
         g_warning("Thread %d: Reconnecting due errors", tj->td->thread_id);
         m_connect(tj->td->thrconn);
+        // The new connection has no transaction, nor its savepoint
+        tj->td->savepoint = FALSE;
         execute_gstring(tj->td->thrconn, set_session);
       }
     }
