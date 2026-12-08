@@ -26,9 +26,10 @@
 #             400k-row tables keep other workers busy, as in the issue.
 # Each attempt starts the dump, waits for that moment, sends an INSTANT ALTER
 # and an application SELECT on t, and waits for the dump. The dump may finish,
-# or fail cleanly; it must not hang, and the ALTER and the SELECT must end. A
-# hang is reported with the processlist and the metadata locks on t. The race
-# is not certain, so there are several attempts.
+# with every row of every table, or fail cleanly; it must not hang, and the
+# ALTER and the SELECT must end. A hang is reported with the processlist and
+# the metadata locks on t. The race is not certain, so there are several
+# attempts.
 #
 # Usage: test/test_alter_during_lock_all_dump.sh <mydumper> [scenario...]
 # Connection: $MYSQL_HOST, $MYSQL_TCP_PORT, $MYSQL_USER, $MYSQL_PASSWORD
@@ -122,11 +123,16 @@ CREATE USER '${dump_user}'@'%' IDENTIFIED BY '${dump_password}';
 GRANT ALL ON *.* TO '${dump_user}'@'%';
 SQL
 
+# The rows of each table, which the dumps must have
+declare -A expected_rows
+
 # create_tables <rows of t> <rows of each other table> <other tables>
 create_tables() {
   local i others=""
+  expected_rows=([t]="$1")
   for i in $(seq 1 "$3"); do
     others+="CREATE TABLE a${i} LIKE t; INSERT INTO a${i} SELECT * FROM t WHERE id <= $2;"
+    expected_rows[a${i}]="$2"
   done
   "${mysql_cmd[@]}" <<SQL >/dev/null
 DROP DATABASE IF EXISTS \`${db}\`;
@@ -168,6 +174,23 @@ alter_time() {
   esac
 }
 
+# check_rows <dump directory>: whether the dump has every row of every table,
+# according to the rows that mydumper wrote in its metadata file
+check_rows() {
+  local table rows ok=0
+  for table in "${!expected_rows[@]}"; do
+    rows="$(awk -v section="[\`${db}\`.\`${table}\`]" '
+      $0 == section { in_section = 1; next }
+      /^\[/ { in_section = 0 }
+      in_section && $1 == "rows" { print $3 }' "$1/metadata" 2>/dev/null)"
+    if [[ "${rows}" != "${expected_rows[${table}]}" ]]; then
+      echo "the dump in $1 has ${rows:-no} rows of ${table}, expected ${expected_rows[${table}]}" >&2
+      ok=1
+    fi
+  done
+  return "${ok}"
+}
+
 show_state() {
   "${mysql_cmd[@]}" --column-names --table -e "SELECT id, user, command, time, state, LEFT(info, 60) AS info
     FROM information_schema.processlist WHERE user = '${dump_user}' OR db = '${db}' ORDER BY id" 2>/dev/null
@@ -193,6 +216,11 @@ run_scenario() {
     return
   fi
   baseline=$(( $(date +%s) - start ))
+  if ! check_rows "${workdir}/${scenario}.baseline"; then
+    echo "FAIL: ${scenario}: the baseline dump is incomplete" >&2
+    failures=$((failures + 1))
+    return
+  fi
   # Seconds the dump may take, after the ALTER, before it is considered hung
   dump_timeout=$(( baseline * 5 > 30 ? baseline * 5 : 30 ))
   echo "${scenario}: baseline dump ${baseline}s; an attempt is considered hung after ${dump_timeout}s"
@@ -251,8 +279,11 @@ run_scenario() {
         clean_failures=$((clean_failures + 1))
         echo "${scenario}: attempt ${attempt}: mydumper failed cleanly (exit code ${rc}):"
         grep -m 1 CRITICAL "${out}.log" || tail -3 "${out}.log"
-      else
+      elif check_rows "${out}"; then
         echo "${scenario}: attempt ${attempt}: mydumper finished (${holders} mydumper connection(s) held t when the ALTER was sent)"
+      else
+        echo "FAIL: ${scenario}: attempt ${attempt}: mydumper succeeded, but its dump is incomplete" >&2
+        hangs=$((hangs + 1))
       fi
       if [[ "${alter_rc}" -ne 0 || "${select_rc}" -ne 0 ]]; then
         echo "FAIL: ${scenario}: attempt ${attempt}: the ALTER (exit code ${alter_rc}) or the SELECT (exit code ${select_rc}) failed:" >&2

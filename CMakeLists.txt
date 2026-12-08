@@ -255,9 +255,14 @@ add_test(NAME stream_load_data_deadlock
 
 # An ALTER TABLE during a --sync-thread-lock-mode LOCK_ALL --trx-tables dump
 # must not hang the dump, the ALTER and the queries on the table (issue #2420).
+# With the DDL lock the ALTER waits for the dump; without it the dump fails.
 # Needs a MySQL-compatible server with performance_schema; skipped without one.
 add_test(NAME alter_during_lock_all_dump
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_alter_during_lock_all_dump.sh $<TARGET_FILE:mydumper>)
+add_test(NAME alter_during_lock_all_dump_skip_ddl_locks
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_alter_during_lock_all_dump.sh $<TARGET_FILE:mydumper>)
+set_tests_properties(alter_during_lock_all_dump_skip_ddl_locks PROPERTIES
+  ENVIRONMENT "ALTER_LOCK_ALL_TEST_EXTRA_ARGS=--skip-ddl-locks")
 
 add_test(NAME string_pk_chunk_validation
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_string_pk_chunk_validation.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
