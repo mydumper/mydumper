@@ -166,9 +166,12 @@ elif [[ "${restore_rc}" -ne 0 ]]; then
   failures=$((failures + 1))
 else
   for i in $(seq 1 "${tables}"); do
-    count="$("${mysql_cmd[@]}" -e "SELECT COUNT(*) FROM \`${dst_db}\`.t${i}" 2>&1)"
+    # Keep stderr out of the count: the MariaDB 11+ client warns there
+    # ("Deprecated program name", "--ssl-verify-server-cert is disabled")
+    count="$("${mysql_cmd[@]}" -e "SELECT COUNT(*) FROM \`${dst_db}\`.t${i}" 2>"${workdir}/count.err")"
     if [[ "${count}" != "${rows}" ]]; then
       echo "FAIL: ${dst_db}.t${i} has ${count} rows, expected ${rows}" >&2
+      cat "${workdir}/count.err" >&2
       failures=$((failures + 1))
     fi
   done
