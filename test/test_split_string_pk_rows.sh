@@ -57,11 +57,13 @@ if ! "${mysql_cmd[@]}" -e "SELECT 1" >/dev/null 2>&1; then
   [[ "${SPLIT_STRING_PK_TEST_REQUIRE_DB:-0}" == "1" ]] && exit 1
   exit 0
 fi
-# utf8mb4_0900_* collations need MySQL 8.0 or later
-if ! "${mysql_cmd[@]}" -e "SELECT 'a' COLLATE utf8mb4_0900_ai_ci" >/dev/null 2>&1; then
-  echo "Skipping split string PK rows test: the server has no utf8mb4_0900_ai_ci collation" >&2
-  exit 0
-fi
+# MySQL 8.0+ and MariaDB 11.4+ have these collations
+for collation in utf8mb4_0900_ai_ci utf8mb4_0900_as_cs; do
+  if ! "${mysql_cmd[@]}" -e "SELECT _utf8mb4 'a' COLLATE ${collation}" >/dev/null 2>&1; then
+    echo "Skipping split string PK rows test: the server has no ${collation} collation" >&2
+    exit 0
+  fi
+done
 
 workdir="$(mktemp -d "${TMPDIR:-/tmp}/mydumper-split-string-pk.XXXXXX")"
 cleanup() {
@@ -78,9 +80,16 @@ trap cleanup EXIT
 DROP DATABASE IF EXISTS \`${src_db}\`;
 CREATE DATABASE \`${src_db}\`;
 USE \`${src_db}\`;
-SET SESSION cte_max_recursion_depth = ${rows};
+-- Numbered from a table of digits: the depth of a recursive CTE is a variable
+-- of MySQL that MariaDB names differently
+CREATE TABLE digits (d INT NOT NULL PRIMARY KEY);
+INSERT INTO digits VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9);
 CREATE TABLE n (n INT PRIMARY KEY);
-INSERT INTO n WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < ${rows}) SELECT n FROM s;
+INSERT INTO n SELECT n FROM
+  (SELECT 1 + a.d + 10 * b.d + 100 * c.d + 1000 * e.d + 10000 * f.d AS n
+   FROM digits a, digits b, digits c, digits e, digits f) numbers
+  WHERE n <= ${rows};
+DROP TABLE digits;
 CREATE TABLE hex_ai (k VARCHAR(40) NOT NULL PRIMARY KEY, v INT) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 -- Not MD5(), which MySQL 9 can lack
 INSERT INTO hex_ai SELECT CONCAT(LOWER(LPAD(HEX(CRC32(n)), 8, '0')), n), n FROM n;
