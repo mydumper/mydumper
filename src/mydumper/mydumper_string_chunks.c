@@ -344,13 +344,42 @@ struct chunk_step_item *get_next_string_chunk(struct db_table *dbt)
   return csi;
 }
 
+static gchar *escape_string_value(const gchar *value, gboolean like_pattern)
+{
+  GString *escaped = g_string_new("");
+  for (const gchar *character = value; character != NULL && *character != '\0'; character++)
+  {
+    if (*character == '\\')
+    {
+      /* A literal backslash: '\\' in the SQL string, and '\\\\' in a LIKE
+         pattern, where the backslash escapes too. */
+      g_string_append(escaped, like_pattern ? "\\\\\\\\" : "\\\\");
+    }
+    else if (like_pattern && (*character == '%' || *character == '_'))
+    {
+      /* Escape LIKE wildcards so a key prefix is a literal prefix. */
+      g_string_append(escaped, "\\\\");
+      g_string_append_c(escaped, *character);
+    }
+    else if (*character == '\'')
+    {
+      g_string_append(escaped, "''");
+    }
+    else
+    {
+      g_string_append_c(escaped, *character);
+    }
+  }
+  return g_string_free(escaped, FALSE);
+}
+
 gboolean refresh_string_min_max(MYSQL *conn, struct db_table *dbt, struct chunk_step_item *csi)
 {
   //  struct string_step * ics = &(csi->chunk_step->string_step);
   gchar *query = NULL;
   // Get minimum/maximum
 
-  MYSQL_RES *minmax = m_store_result(conn, query = g_strdup_printf("SELECT %s MIN(%s%s%s),MAX(%s%s%s) FROM %s%s%s.%s%s%s%s%s", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, csi->prefix ? " WHERE " : "", csi->prefix ? csi->prefix->str : ""), NULL, "Query to get a new min and max failed", NULL);
+  MYSQL_RES *minmax = m_store_result(conn, query = g_strdup_printf("SELECT %s MIN(%s%s%s),MAX(%s%s%s) FROM %s%s%s.%s%s%s%s%s", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, csi->prefix ? " WHERE " : "", csi->prefix ? csi->prefix->str : ""), m_critical, "Query to get a new min and max failed", NULL);
   trace("refresh_string_min_max: %s", query);
   g_free(query);
 
@@ -388,7 +417,7 @@ gboolean update_string_min(MYSQL *conn, struct db_table *dbt, struct chunk_step_
                         identifier_quote_character_str, csi->field, identifier_quote_character_str,
                         identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str,
                         csi->where->str,
-                        identifier_quote_character_str, csi->field, identifier_quote_character_str), NULL, "Query to get a new max failed", NULL);
+                        identifier_quote_character_str, csi->field, identifier_quote_character_str), m_critical, "Query to get a new max failed", NULL);
 
   g_string_free(where,TRUE);
   g_free(query);
@@ -415,7 +444,13 @@ static gboolean set_next_min(MYSQL *conn, struct db_table *dbt, struct chunk_ste
 {
   gchar *query = NULL;
 
-  MYSQL_RES *max = m_store_result(conn, query = g_strdup_printf("SELECT %s LEFT(%s%s%s,%d) FROM %s%s%s.%s%s%s WHERE %s%s%s > '%s' AND %s%s%s NOT LIKE '%s%%' AND  %s%s%s < '%s' ORDER BY %s%s%s ASC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_min, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_min, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_max, identifier_quote_character_str, csi->field, identifier_quote_character_str), NULL, "Query to get a new min failed", NULL);
+  gchar     *escaped_0 = escape_string_value(csi->chunk_step->string_step.str_min, FALSE);
+  gchar     *escaped_1 = escape_string_value(csi->chunk_step->string_step.str_min, TRUE);
+  gchar     *escaped_2 = escape_string_value(csi->chunk_step->string_step.str_max, FALSE);
+  MYSQL_RES *max = m_store_result(conn, query = g_strdup_printf("SELECT %s LEFT(%s%s%s,%d) FROM %s%s%s.%s%s%s WHERE %s%s%s > '%s' AND %s%s%s NOT LIKE '%s%%' AND  %s%s%s < '%s' ORDER BY %s%s%s ASC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, escaped_0, identifier_quote_character_str, csi->field, identifier_quote_character_str, escaped_1, identifier_quote_character_str, csi->field, identifier_quote_character_str, escaped_2, identifier_quote_character_str, csi->field, identifier_quote_character_str), m_critical, "Query to get a new min failed", NULL);
+  g_free(escaped_0);
+  g_free(escaped_1);
+  g_free(escaped_2);
   trace("set_next_min: %s", query);
   g_free(query);
 
@@ -442,7 +477,13 @@ static gboolean set_next_cur(MYSQL *conn, struct db_table *dbt, struct chunk_ste
 {
   gchar *query = NULL;
 
-  MYSQL_RES *max = m_store_result(conn, query = g_strdup_printf("SELECT %s LEFT(%s%s%s,%d) FROM %s%s%s.%s%s%s WHERE %s%s%s > '%s' AND %s%s%s NOT LIKE '%s%%' AND  %s%s%s < '%s' ORDER BY %s%s%s ASC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_cur, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_cur, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_max, identifier_quote_character_str, csi->field, identifier_quote_character_str), NULL, "Query to get a new min failed", NULL);
+  gchar     *escaped_0 = escape_string_value(csi->chunk_step->string_step.str_cur, FALSE);
+  gchar     *escaped_1 = escape_string_value(csi->chunk_step->string_step.str_cur, TRUE);
+  gchar     *escaped_2 = escape_string_value(csi->chunk_step->string_step.str_max, FALSE);
+  MYSQL_RES *max = m_store_result(conn, query = g_strdup_printf("SELECT %s LEFT(%s%s%s,%d) FROM %s%s%s.%s%s%s WHERE %s%s%s > '%s' AND %s%s%s NOT LIKE '%s%%' AND  %s%s%s < '%s' ORDER BY %s%s%s ASC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, escaped_0, identifier_quote_character_str, csi->field, identifier_quote_character_str, escaped_1, identifier_quote_character_str, csi->field, identifier_quote_character_str, escaped_2, identifier_quote_character_str, csi->field, identifier_quote_character_str), m_critical, "Query to get a new min failed", NULL);
+  g_free(escaped_0);
+  g_free(escaped_1);
+  g_free(escaped_2);
   trace("set_next_cur: %s", query);
   g_free(query);
 
@@ -472,7 +513,13 @@ gboolean set_prev_max(MYSQL *conn, struct db_table *dbt, struct chunk_step_item 
 {
   gchar *query = NULL;
 
-  MYSQL_RES *max = m_store_result(conn, query = g_strdup_printf("SELECT %s LEFT(%s%s%s,1) FROM %s%s%s.%s%s%s WHERE %s%s%s < '%s' AND %s%s%s NOT LIKE '%s%%' AND  %s%s%s > '%s' ORDER BY %s%s%s DESC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_max, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_max, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_min, identifier_quote_character_str, csi->field, identifier_quote_character_str), NULL, "Query to get a new min failed", NULL);
+  gchar     *escaped_0 = escape_string_value(csi->chunk_step->string_step.str_max, FALSE);
+  gchar     *escaped_1 = escape_string_value(csi->chunk_step->string_step.str_max, TRUE);
+  gchar     *escaped_2 = escape_string_value(csi->chunk_step->string_step.str_min, FALSE);
+  MYSQL_RES *max = m_store_result(conn, query = g_strdup_printf("SELECT %s LEFT(%s%s%s,1) FROM %s%s%s.%s%s%s WHERE %s%s%s < '%s' AND %s%s%s NOT LIKE '%s%%' AND  %s%s%s > '%s' ORDER BY %s%s%s DESC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, escaped_0, identifier_quote_character_str, csi->field, identifier_quote_character_str, escaped_1, identifier_quote_character_str, csi->field, identifier_quote_character_str, escaped_2, identifier_quote_character_str, csi->field, identifier_quote_character_str), m_critical, "Query to get a new min failed", NULL);
+  g_free(escaped_0);
+  g_free(escaped_1);
+  g_free(escaped_2);
   trace("set_prev_max: %s", query);
   g_free(query);
 
@@ -502,7 +549,9 @@ gboolean set_prev_max(MYSQL *conn, struct db_table *dbt, struct chunk_step_item 
 
 static gboolean renew_min_and_max(MYSQL *conn, struct db_table *dbt, struct chunk_step_item *csi)
 {
-  MYSQL_RES *max = m_store_result_free_query(conn, g_strdup_printf("SELECT %s LEFT(MIN(%s%s%s),%d), LEFT(MAX(%s%s%s),%d) FROM %s%s%s.%s%s%s WHERE  %s%s%s LIKE '%s%%'", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_min), NULL, "Query to get a new min failed", NULL);
+  gchar     *escaped_0 = escape_string_value(csi->chunk_step->string_step.str_min, TRUE);
+  MYSQL_RES *max = m_store_result_free_query(conn, g_strdup_printf("SELECT %s LEFT(MIN(%s%s%s),%d), LEFT(MAX(%s%s%s),%d) FROM %s%s%s.%s%s%s WHERE  %s%s%s LIKE '%s%%'", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, escaped_0), m_critical, "Query to get a new min failed", NULL);
+  g_free(escaped_0);
 
   if (!max)
     goto cleanup;
@@ -542,7 +591,7 @@ gboolean update_string_max(MYSQL *conn,struct db_table *dbt, struct chunk_step_i
                         identifier_quote_character_str, csi->field, identifier_quote_character_str,
                         identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str,
                         where->str,
-                        identifier_quote_character_str, csi->field, identifier_quote_character_str), NULL, "Query to get a new max failed", NULL);
+                        identifier_quote_character_str, csi->field, identifier_quote_character_str), m_critical, "Query to get a new max failed", NULL);
   g_string_free(where,TRUE);
   g_free(query);
 
@@ -573,34 +622,6 @@ static gboolean is_last(struct chunk_step_item *csi)
   gboolean r = g_strcmp0(csi->chunk_step->string_step.str_cur, csi->chunk_step->string_step.str_max) == 0;
   g_mutex_unlock(csi->mutex);
   return r;
-}
-
-static gchar *escape_string_value(const gchar *value, gboolean like_pattern)
-{
-  GString *escaped = g_string_new("");
-  for (const gchar *character = value; character != NULL && *character != '\0'; character++)
-  {
-    if (*character == '\\')
-    {
-      /* Preserve a literal backslash when MySQL parses the SQL string. */
-      g_string_append(escaped, "\\\\\\\\");
-    }
-    else if (like_pattern && (*character == '%' || *character == '_'))
-    {
-      /* Escape LIKE wildcards so a key prefix is a literal prefix. */
-      g_string_append(escaped, "\\\\");
-      g_string_append_c(escaped, *character);
-    }
-    else if (*character == '\'')
-    {
-      g_string_append(escaped, "''");
-    }
-    else
-    {
-      g_string_append_c(escaped, *character);
-    }
-  }
-  return g_string_free(escaped, FALSE);
 }
 
 guint process_string_chunk_step(struct table_job *tj, struct chunk_step_item *csi)

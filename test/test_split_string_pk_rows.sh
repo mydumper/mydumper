@@ -3,13 +3,16 @@
 # --split-string-pk must dump every row of the tables whose string primary key
 # it splits (issue #2430).
 #
-# Two bugs lost rows, and the dump ended successfully:
+# Three bugs lost rows, and the dump ended successfully:
 #   - the lower bound of a chunk was freed while the chunk still used it, so
 #     the chunk started at whatever reused that memory, or the server could
 #     not convert it
 #   - the upper bound of a chunk was its last prefix with 1 added to its last
 #     byte, which is one in binary order only: with utf8mb4_0900_ai_ci, ':'
 #     sorts before '5', so the chunk from '5' to '9' had no rows
+#   - the queries that find the prefixes did not escape them, so a prefix
+#     with a backslash or a quote made them fail, which was taken as no more
+#     prefixes
 # The tables have keys that are split on their first character, in several
 # collations: MD5 hex digits, mixed case, punctuation, LIKE wildcards, the
 # escape character, quotes and accents, and a string and integer key. Each
@@ -143,6 +146,7 @@ run() {
 
 run default
 run small-chunks --threads 16 --rows 500:1000:2000
+run no-items-limit --threads 8 --max-items-per-string-chunk 0
 
 if [[ "${failures}" -ne 0 ]]; then
   echo "split string PK rows test: ${failures} failure(s)" >&2
