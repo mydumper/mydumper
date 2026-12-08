@@ -14,7 +14,7 @@
 #     with a backslash or a quote made them fail, which was taken as no more
 #     prefixes
 # The tables have keys that are split on their first character, in several
-# collations: MD5 hex digits, mixed case, punctuation, LIKE wildcards, the
+# collations: hexadecimal digits, mixed case, punctuation, LIKE wildcards, the
 # escape character, quotes and accents, and a string and integer key. Each
 # dump must succeed, have the rows of the source in its metadata, and restore
 # to tables with the checksums of the source.
@@ -46,7 +46,7 @@ mysql_cmd=(mysql --protocol=tcp --host "${mysql_host}" --port "${mysql_port}" --
 src_db="split_string_pk_src"
 dst_db="split_string_pk_dst"
 rows=20000
-tables=(md5_ai md5_bin mixed_ai mixed_cs punct_l1 special comp)
+tables=(hex_ai hex_bin mixed_ai mixed_cs punct_l1 special comp)
 
 for f in "${mydumper_bin}" "${myloader_bin}"; do
   [[ -x "${f}" ]] || { echo "not executable: ${f}" >&2; exit 1; }
@@ -81,10 +81,11 @@ USE \`${src_db}\`;
 SET SESSION cte_max_recursion_depth = ${rows};
 CREATE TABLE n (n INT PRIMARY KEY);
 INSERT INTO n WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < ${rows}) SELECT n FROM s;
-CREATE TABLE md5_ai (k VARCHAR(40) NOT NULL PRIMARY KEY, v INT) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-INSERT INTO md5_ai SELECT MD5(n), n FROM n;
-CREATE TABLE md5_bin (k VARCHAR(40) NOT NULL PRIMARY KEY, v INT) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
-INSERT INTO md5_bin SELECT MD5(n), n FROM n;
+CREATE TABLE hex_ai (k VARCHAR(40) NOT NULL PRIMARY KEY, v INT) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+-- Not MD5(), which MySQL 9 can lack
+INSERT INTO hex_ai SELECT CONCAT(LOWER(LPAD(HEX(CRC32(n)), 8, '0')), n), n FROM n;
+CREATE TABLE hex_bin (k VARCHAR(40) NOT NULL PRIMARY KEY, v INT) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+INSERT INTO hex_bin SELECT k, v FROM hex_ai;
 -- With a case-insensitive collation 'A1' and 'a2' share the prefix 'a'
 CREATE TABLE mixed_ai (k VARCHAR(40) NOT NULL PRIMARY KEY, v INT) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 INSERT INTO mixed_ai SELECT CONCAT(IF(n % 2, UPPER(CHAR(97 + n % 26)), CHAR(97 + n % 26)), IF(n % 3, UPPER(CHAR(97 + (n DIV 26) % 26)), CHAR(97 + (n DIV 26) % 26)), n), n FROM n;
@@ -92,13 +93,13 @@ CREATE TABLE mixed_cs (k VARCHAR(40) NOT NULL PRIMARY KEY, v INT) CHARACTER SET 
 INSERT INTO mixed_cs SELECT k, v FROM mixed_ai;
 -- First characters from '0' to 'z', with ':', '@', '[', '\\\\', '_' and '\`'
 CREATE TABLE punct_l1 (k VARCHAR(40) NOT NULL PRIMARY KEY, v INT) CHARACTER SET latin1 COLLATE latin1_swedish_ci;
-INSERT INTO punct_l1 SELECT CONCAT(CHAR(48 + n % 75), MD5(n)), n FROM n;
+INSERT INTO punct_l1 SELECT CONCAT(CHAR(48 + n % 75), LOWER(HEX(CRC32(n))), n), n FROM n;
 CREATE TABLE special (k VARCHAR(40) NOT NULL PRIMARY KEY, v INT) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 INSERT INTO special SELECT CONCAT(ELT(1 + n % 10, '%', '_', '\\\\', '''', 'é', 'E', 'f', '9', 'Z', 'z'), ELT(1 + (n DIV 10) % 4, '%', '_', 'a', '9'), n), n FROM n;
 CREATE TABLE comp (s VARCHAR(40) NOT NULL, i INT NOT NULL, v INT, PRIMARY KEY (s, i)) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-INSERT INTO comp SELECT LEFT(MD5(n DIV 4), 12), n % 4, n FROM n;
+INSERT INTO comp SELECT CONCAT(LOWER(HEX(CRC32(n DIV 4))), n DIV 4), n % 4, n FROM n;
 DROP TABLE n;
-ANALYZE TABLE md5_ai, md5_bin, mixed_ai, mixed_cs, punct_l1, special, comp;
+ANALYZE TABLE hex_ai, hex_bin, mixed_ai, mixed_cs, punct_l1, special, comp;
 SQL
 
 declare -A src_count src_sum
