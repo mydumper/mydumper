@@ -350,7 +350,7 @@ gboolean refresh_string_min_max(MYSQL *conn, struct db_table *dbt, struct chunk_
   gchar *query = NULL;
   // Get minimum/maximum
 
-  MYSQL_RES *minmax = m_store_result(conn, query = g_strdup_printf("SELECT %s MIN(%s%s%s),MAX(%s%s%s) FROM %s%s%s.%s%s%s%s%s", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, csi->prefix ? " WHERE " : "", csi->prefix ? csi->prefix->str : ""), NULL, "Query to get a new min and max failed", NULL);
+  MYSQL_RES *minmax = m_store_result(conn, query = g_strdup_printf("SELECT %s MIN(%s%s%s),MAX(%s%s%s) FROM %s%s%s.%s%s%s%s%s", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, csi->prefix ? " WHERE " : "", csi->prefix ? csi->prefix->str : ""), m_critical, "Query to get a new min and max failed", NULL);
   trace("refresh_string_min_max: %s", query);
   g_free(query);
 
@@ -388,7 +388,7 @@ gboolean update_string_min(MYSQL *conn, struct db_table *dbt, struct chunk_step_
                         identifier_quote_character_str, csi->field, identifier_quote_character_str,
                         identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str,
                         csi->where->str,
-                        identifier_quote_character_str, csi->field, identifier_quote_character_str), NULL, "Query to get a new max failed", NULL);
+                        identifier_quote_character_str, csi->field, identifier_quote_character_str), m_critical, "Query to get a new max failed", NULL);
 
   g_string_free(where,TRUE);
   g_free(query);
@@ -415,7 +415,7 @@ static gboolean set_next_min(MYSQL *conn, struct db_table *dbt, struct chunk_ste
 {
   gchar *query = NULL;
 
-  MYSQL_RES *max = m_store_result(conn, query = g_strdup_printf("SELECT %s LEFT(%s%s%s,%d) FROM %s%s%s.%s%s%s WHERE %s%s%s > '%s' AND %s%s%s NOT LIKE '%s%%' AND  %s%s%s < '%s' ORDER BY %s%s%s ASC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_min, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_min, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_max, identifier_quote_character_str, csi->field, identifier_quote_character_str), NULL, "Query to get a new min failed", NULL);
+  MYSQL_RES *max = m_store_result(conn, query = g_strdup_printf("SELECT %s LEFT(%s%s%s,%d) FROM %s%s%s.%s%s%s WHERE %s%s%s > '%s' AND %s%s%s NOT LIKE '%s%%' AND  %s%s%s < '%s' ORDER BY %s%s%s ASC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_min, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_min, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_max, identifier_quote_character_str, csi->field, identifier_quote_character_str), m_critical, "Query to get a new min failed", NULL);
   trace("set_next_min: %s", query);
   g_free(query);
 
@@ -442,7 +442,7 @@ static gboolean set_next_cur(MYSQL *conn, struct db_table *dbt, struct chunk_ste
 {
   gchar *query = NULL;
 
-  MYSQL_RES *max = m_store_result(conn, query = g_strdup_printf("SELECT %s LEFT(%s%s%s,%d) FROM %s%s%s.%s%s%s WHERE %s%s%s > '%s' AND %s%s%s NOT LIKE '%s%%' AND  %s%s%s < '%s' ORDER BY %s%s%s ASC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_cur, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_cur, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_max, identifier_quote_character_str, csi->field, identifier_quote_character_str), NULL, "Query to get a new min failed", NULL);
+  MYSQL_RES *max = m_store_result(conn, query = g_strdup_printf("SELECT %s LEFT(%s%s%s,%d) FROM %s%s%s.%s%s%s WHERE %s%s%s > '%s' AND %s%s%s NOT LIKE '%s%%' AND  %s%s%s < '%s' ORDER BY %s%s%s ASC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_cur, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_cur, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_max, identifier_quote_character_str, csi->field, identifier_quote_character_str), m_critical, "Query to get a new min failed", NULL);
   trace("set_next_cur: %s", query);
   g_free(query);
 
@@ -472,7 +472,7 @@ gboolean set_prev_max(MYSQL *conn, struct db_table *dbt, struct chunk_step_item 
 {
   gchar *query = NULL;
 
-  MYSQL_RES *max = m_store_result(conn, query = g_strdup_printf("SELECT %s LEFT(%s%s%s,1) FROM %s%s%s.%s%s%s WHERE %s%s%s < '%s' AND %s%s%s NOT LIKE '%s%%' AND  %s%s%s > '%s' ORDER BY %s%s%s DESC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_max, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_max, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_min, identifier_quote_character_str, csi->field, identifier_quote_character_str), NULL, "Query to get a new min failed", NULL);
+  MYSQL_RES *max = m_store_result(conn, query = g_strdup_printf("SELECT %s LEFT(%s%s%s,1) FROM %s%s%s.%s%s%s WHERE %s%s%s < '%s' AND %s%s%s NOT LIKE '%s%%' AND  %s%s%s > '%s' ORDER BY %s%s%s DESC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_max, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_max, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_min, identifier_quote_character_str, csi->field, identifier_quote_character_str), m_critical, "Query to get a new min failed", NULL);
   trace("set_prev_max: %s", query);
   g_free(query);
 
@@ -502,7 +502,7 @@ gboolean set_prev_max(MYSQL *conn, struct db_table *dbt, struct chunk_step_item 
 
 static gboolean renew_min_and_max(MYSQL *conn, struct db_table *dbt, struct chunk_step_item *csi)
 {
-  MYSQL_RES *max = m_store_result_free_query(conn, g_strdup_printf("SELECT %s LEFT(MIN(%s%s%s),%d), LEFT(MAX(%s%s%s),%d) FROM %s%s%s.%s%s%s WHERE  %s%s%s LIKE '%s%%'", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_min), NULL, "Query to get a new min failed", NULL);
+  MYSQL_RES *max = m_store_result_free_query(conn, g_strdup_printf("SELECT %s LEFT(MIN(%s%s%s),%d), LEFT(MAX(%s%s%s),%d) FROM %s%s%s.%s%s%s WHERE  %s%s%s LIKE '%s%%'", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.str_min), m_critical, "Query to get a new min failed", NULL);
 
   if (!max)
     goto cleanup;
@@ -542,7 +542,7 @@ gboolean update_string_max(MYSQL *conn,struct db_table *dbt, struct chunk_step_i
                         identifier_quote_character_str, csi->field, identifier_quote_character_str,
                         identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str,
                         where->str,
-                        identifier_quote_character_str, csi->field, identifier_quote_character_str), NULL, "Query to get a new max failed", NULL);
+                        identifier_quote_character_str, csi->field, identifier_quote_character_str), m_critical, "Query to get a new max failed", NULL);
   g_string_free(where,TRUE);
   g_free(query);
 

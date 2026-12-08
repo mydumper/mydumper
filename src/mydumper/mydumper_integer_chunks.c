@@ -442,7 +442,7 @@ gboolean refresh_integer_min_max(MYSQL *conn, struct db_table *dbt, struct chunk
   gchar               *query = NULL;
   /* Get minimum/maximum */
 
-  MYSQL_RES *minmax = m_store_result(conn, query = g_strdup_printf("SELECT %s MIN(%s%s%s),MAX(%s%s%s) FROM %s%s%s.%s%s%s%s%s", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, csi->prefix ? " WHERE " : "", csi->prefix ? csi->prefix->str : ""), NULL, "Query to get a new min and max failed", NULL);
+  MYSQL_RES *minmax = m_store_result(conn, query = g_strdup_printf("SELECT %s MIN(%s%s%s),MAX(%s%s%s) FROM %s%s%s.%s%s%s%s%s", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, csi->prefix ? " WHERE " : "", csi->prefix ? csi->prefix->str : ""), m_critical, "Query to get a new min and max failed", NULL);
   trace("refresh_integer_min_max: %s", query);
   g_free(query);
 
@@ -484,7 +484,7 @@ static gboolean update_integer_min(MYSQL *conn, struct db_table *dbt, struct chu
 
   GString *where = get_where_from_csi(csi);
 
-  MYSQL_RES *min = m_store_result(conn, query = g_strdup_printf("SELECT %s %s%s%s FROM %s%s%s.%s%s%s WHERE %s ORDER BY %s%s%s ASC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, where->str, identifier_quote_character_str, csi->field, identifier_quote_character_str), NULL, "Query to get a new min failed", NULL);
+  MYSQL_RES *min = m_store_result(conn, query = g_strdup_printf("SELECT %s %s%s%s FROM %s%s%s.%s%s%s WHERE %s ORDER BY %s%s%s ASC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, where->str, identifier_quote_character_str, csi->field, identifier_quote_character_str), m_critical, "Query to get a new min failed", NULL);
   g_string_free(where, TRUE);
   g_free(query);
 
@@ -521,7 +521,7 @@ static gboolean update_integer_max(MYSQL *conn, struct db_table *dbt, struct chu
 
   GString *where = get_where_from_csi(csi);
 
-  MYSQL_RES *max = m_store_result(conn, query = g_strdup_printf("SELECT %s %s%s%s FROM %s%s%s.%s%s%s WHERE %s ORDER BY %s%s%s DESC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, where->str, identifier_quote_character_str, csi->field, identifier_quote_character_str), NULL, "Query to get a new max failed", NULL);
+  MYSQL_RES *max = m_store_result(conn, query = g_strdup_printf("SELECT %s %s%s%s FROM %s%s%s.%s%s%s WHERE %s ORDER BY %s%s%s DESC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, where->str, identifier_quote_character_str, csi->field, identifier_quote_character_str), m_critical, "Query to get a new max failed", NULL);
   g_string_free(where, TRUE);
   g_free(query);
 
