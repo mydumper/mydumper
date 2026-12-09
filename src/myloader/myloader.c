@@ -677,7 +677,8 @@ int main(int argc, char *argv[])
   set_sql_log_bin_in_session_hash(conn, set_session_hash);
   //	initialize_conf_per_table(&conf_per_table);
   //  conf_per_table=g_hash_table_new ( g_str_hash, g_str_equal );
-  load_per_table_info_from_key_file(key_file, conf_per_table, NULL);
+  if (key_file != NULL)
+    load_per_table_info_from_key_file(key_file, conf_per_table, NULL);
   if (max_transaction_size == 0)
     m_critical("--max-transaction-size must be at least 1 (MB)");
   cap_transaction_size_to_server_limit(conn);
