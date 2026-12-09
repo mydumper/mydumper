@@ -347,7 +347,7 @@ static GOptionEntry lock_entries[] = {
         "Default: AUTO which uses the best option depending on the database vendor",
         NULL},
     {"use-savepoints", 0, 0, G_OPTION_ARG_NONE, &use_savepoints,
-        "Use savepoints to reduce metadata locking issues, needs SUPER privilege", NULL},
+        "Deprecated: savepoints are always used to release the metadata locks of the tables after each job", NULL},
     {"no-backup-locks", 0, 0, G_OPTION_ARG_NONE, &no_backup_locks,
         "Do not use Percona backup locks", NULL},
     {"trx-tables", 0, G_OPTION_FLAG_OPTIONAL_ARG, G_OPTION_ARG_CALLBACK, &arguments_callback,

@@ -287,7 +287,8 @@ struct chunk_step_item *clone_string_chunk_step_item(struct chunk_step_item *csi
 // dbt->chunks_mutex is LOCKED
 struct chunk_step_item *get_next_string_chunk(struct db_table *dbt)
 {
-  struct chunk_step_item *csi = NULL;
+  struct chunk_step_item *csi = NULL, *found = NULL;
+  GList                  *busy = NULL;
 
   //  if (dbt->chunks!=NULL){
 
@@ -295,14 +296,20 @@ struct chunk_step_item *get_next_string_chunk(struct db_table *dbt)
   trace("get_next_string_chunk");
   while (csi != NULL)
   {
-    g_mutex_lock(csi->mutex);
+    // Held by the worker that dumps it, while it queries the server
+    if (!g_mutex_trylock(csi->mutex))
+    {
+      busy = g_list_prepend(busy, csi);
+      goto next_csi;
+    }
     if (csi->status == UNASSIGNED)
     {
       trace("get_next_string_chunk ASSIGNED");
       csi->status = ASSIGNED;
       g_async_queue_push(dbt->chunks_queue, csi);
       g_mutex_unlock(csi->mutex);
-      return csi;
+      found = csi;
+      goto done;
     }
     if (csi->status == UNSPLITTABLE)
     {
@@ -315,33 +322,24 @@ struct chunk_step_item *get_next_string_chunk(struct db_table *dbt)
       goto end;
     }
 
-    g_mutex_lock(csi->chunk_step->string_step.cond_mutex);
-    // g_mutex_unlock(dbt->chunks_mutex);
-    trace("Waiting cond");
-    while (csi->status == ASSIGNED)
+    if (csi->status == ASSIGNED)
     {
+      // Its worker is splitting it, which queries the server: try it again
+      // later instead of waiting for the worker
       g_mutex_unlock(csi->mutex);
-      g_cond_wait(csi->chunk_step->string_step.cond, csi->chunk_step->string_step.cond_mutex);
-      g_mutex_lock(csi->mutex);
+      busy = g_list_prepend(busy, csi);
+      goto next_csi;
     }
-    trace("Waiting cond ended");
-    // g_mutex_lock(dbt->chunks_mutex);
-    g_mutex_unlock(csi->chunk_step->string_step.cond_mutex);
-    //
-    // csi->status == ASSIGNED
-    //
-
-    //      if (g_strcmp0(csi->chunk_step->string_step.str_min,csi->chunk_step->string_step.str_max)){
-    //        g_async_queue_push(dbt->chunks_queue, csi);
-    //       }
 
   end:
     g_mutex_unlock(csi->mutex);
+  next_csi:
     csi = (struct chunk_step_item *)g_async_queue_try_pop(dbt->chunks_queue);
   }
 
-  //  }
-  return csi;
+done:
+  requeue_busy_chunk_step_items(dbt, busy);
+  return found;
 }
 
 static gchar *escape_string_value(const gchar *value, gboolean like_pattern)

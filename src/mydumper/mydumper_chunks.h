@@ -92,6 +92,7 @@ void start_chunk_builder(struct configuration *conf);
 void                    load_chunks_entries(GOptionContext *context);
 GList                  *get_chunks_for_table(MYSQL *conn, struct db_table *dbt, struct configuration *conf);
 void                    set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt);
+void                    requeue_busy_chunk_step_items(struct db_table *dbt, GList *busy);
 union chunk_step       *get_next_chunk(struct db_table *dbt);
 void                   *chunk_builder_thread(struct configuration *conf);
 void                    finalize_chunk();

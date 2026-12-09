@@ -41,7 +41,7 @@ struct thread_data
 {
   struct configuration      *conf;
   guint                      thread_id;
-  char                      *table_name;
+  gboolean                   savepoint;
   MYSQL                     *thrconn;
   gchar                     *binlog_snapshot_gtid_executed;
   gboolean                   is_non_transactional;

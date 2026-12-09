@@ -332,19 +332,26 @@ struct chunk_step_item *clone_chunk_step_item(struct chunk_step_item *csi)
 struct chunk_step_item *get_next_integer_chunk(struct db_table *dbt)
 {
   trace("Evaluating if chunk is available on `%s`.`%s`", dbt->database->source_database, dbt->table);
-  struct chunk_step_item *csi = NULL, *new_csi = NULL, *new_csi_next = NULL;
+  struct chunk_step_item *csi = NULL, *new_csi = NULL, *new_csi_next = NULL, *found = NULL;
+  GList                  *busy = NULL;
   if (dbt->chunks != NULL)
   {
     csi = (struct chunk_step_item *)g_async_queue_try_pop(dbt->chunks_queue);
     while (csi != NULL)
     {
-      g_mutex_lock(csi->mutex);
+      // Held by the worker that dumps it, while it queries the server
+      if (!g_mutex_trylock(csi->mutex))
+      {
+        busy = g_list_prepend(busy, csi);
+        goto next_csi;
+      }
       if (csi->status == UNASSIGNED)
       {
         csi->status = ASSIGNED;
         g_async_queue_push(dbt->chunks_queue, csi);
         g_mutex_unlock(csi->mutex);
-        return csi;
+        found = csi;
+        goto done;
       }
       if (csi->status == UNSPLITTABLE)
       {
@@ -363,7 +370,12 @@ struct chunk_step_item *get_next_integer_chunk(struct db_table *dbt)
         {
           trace("Multicolumn table checking next");
 
-          g_mutex_lock(csi->next->mutex);
+          if (!g_mutex_trylock(csi->next->mutex))
+          {
+            g_mutex_unlock(csi->mutex);
+            busy = g_list_prepend(busy, csi);
+            goto next_csi;
+          }
           if (csi->next->status == UNSPLITTABLE || csi->next->status == COMPLETED)
           {
             trace("Multicolumn table is not splittable: %d Ref: COMPLETED=%d", csi->next->status, COMPLETED);
@@ -400,7 +412,8 @@ struct chunk_step_item *get_next_integer_chunk(struct db_table *dbt)
             g_async_queue_push(dbt->chunks_queue, new_csi);
             g_mutex_unlock(csi->next->mutex);
             g_mutex_unlock(csi->mutex);
-            return new_csi;
+            found = new_csi;
+            goto done;
           }
           else
           {
@@ -425,15 +438,19 @@ struct chunk_step_item *get_next_integer_chunk(struct db_table *dbt)
         g_async_queue_push(dbt->chunks_queue, csi);
         g_async_queue_push(dbt->chunks_queue, new_csi);
         g_mutex_unlock(csi->mutex);
-        return new_csi;
+        found = new_csi;
+        goto done;
       }
 
     end:
       g_mutex_unlock(csi->mutex);
+    next_csi:
       csi = (struct chunk_step_item *)g_async_queue_try_pop(dbt->chunks_queue);
     }
   }
-  return NULL;
+done:
+  requeue_busy_chunk_step_items(dbt, busy);
+  return found;
 }
 
 gboolean refresh_integer_min_max(MYSQL *conn, struct db_table *dbt, struct chunk_step_item *csi)
@@ -442,7 +459,7 @@ gboolean refresh_integer_min_max(MYSQL *conn, struct db_table *dbt, struct chunk
   gchar               *query = NULL;
   /* Get minimum/maximum */
 
-  MYSQL_RES *minmax = m_store_result(conn, query = g_strdup_printf("SELECT %s MIN(%s%s%s),MAX(%s%s%s) FROM %s%s%s.%s%s%s%s%s", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, csi->prefix ? " WHERE " : "", csi->prefix ? csi->prefix->str : ""), NULL, "Query to get a new min and max failed", NULL);
+  MYSQL_RES *minmax = m_store_result(conn, query = g_strdup_printf("SELECT %s MIN(%s%s%s),MAX(%s%s%s) FROM %s%s%s.%s%s%s%s%s", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, csi->prefix ? " WHERE " : "", csi->prefix ? csi->prefix->str : ""), m_critical, "Query to get a new min and max failed", NULL);
   trace("refresh_integer_min_max: %s", query);
   g_free(query);
 
@@ -484,7 +501,7 @@ static gboolean update_integer_min(MYSQL *conn, struct db_table *dbt, struct chu
 
   GString *where = get_where_from_csi(csi);
 
-  MYSQL_RES *min = m_store_result(conn, query = g_strdup_printf("SELECT %s %s%s%s FROM %s%s%s.%s%s%s WHERE %s ORDER BY %s%s%s ASC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, where->str, identifier_quote_character_str, csi->field, identifier_quote_character_str), NULL, "Query to get a new min failed", NULL);
+  MYSQL_RES *min = m_store_result(conn, query = g_strdup_printf("SELECT %s %s%s%s FROM %s%s%s.%s%s%s WHERE %s ORDER BY %s%s%s ASC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, where->str, identifier_quote_character_str, csi->field, identifier_quote_character_str), m_critical, "Query to get a new min failed", NULL);
   g_string_free(where, TRUE);
   g_free(query);
 
@@ -521,7 +538,7 @@ static gboolean update_integer_max(MYSQL *conn, struct db_table *dbt, struct chu
 
   GString *where = get_where_from_csi(csi);
 
-  MYSQL_RES *max = m_store_result(conn, query = g_strdup_printf("SELECT %s %s%s%s FROM %s%s%s.%s%s%s WHERE %s ORDER BY %s%s%s DESC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, where->str, identifier_quote_character_str, csi->field, identifier_quote_character_str), NULL, "Query to get a new max failed", NULL);
+  MYSQL_RES *max = m_store_result(conn, query = g_strdup_printf("SELECT %s %s%s%s FROM %s%s%s.%s%s%s WHERE %s ORDER BY %s%s%s DESC LIMIT 1", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, where->str, identifier_quote_character_str, csi->field, identifier_quote_character_str), m_critical, "Query to get a new max failed", NULL);
   g_string_free(where, TRUE);
   g_free(query);
 

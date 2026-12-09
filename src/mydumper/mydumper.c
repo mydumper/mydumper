@@ -356,7 +356,7 @@ int main(int argc, char *argv[])
   }
 
   gboolean skip_ddl_locks_forced = FALSE;
-  if (!skip_ddl_locks && (sync_thread_lock_mode == NO_LOCK || sync_thread_lock_mode == LOCK_ALL))
+  if (!skip_ddl_locks && sync_thread_lock_mode == NO_LOCK)
   {
     skip_ddl_locks = TRUE;
     skip_ddl_locks_forced = TRUE;
@@ -387,6 +387,9 @@ int main(int argc, char *argv[])
 
   if (skip_ddl_locks_forced)
     g_message("DDL locks are not used with --sync-thread-lock-mode=%s, setting --skip-ddl-locks", syncthreadlockmode2str(sync_thread_lock_mode));
+
+  if (use_savepoints)
+    g_warning("--use-savepoints is deprecated and has no effect: savepoints are always used");
 
   if (machine_log_json)
   {

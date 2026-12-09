@@ -253,6 +253,16 @@ add_test(NAME clickhouse_format
 add_test(NAME stream_load_data_deadlock
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_stream_load_data_deadlock.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 
+# An ALTER TABLE during a --sync-thread-lock-mode LOCK_ALL --trx-tables dump
+# must not hang the dump, the ALTER and the queries on the table (issue #2420).
+# With the DDL lock the ALTER waits for the dump; without it the dump fails.
+# Needs a MySQL-compatible server with performance_schema; skipped without one.
+add_test(NAME alter_during_lock_all_dump
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_alter_during_lock_all_dump.sh $<TARGET_FILE:mydumper>)
+add_test(NAME alter_during_lock_all_dump_skip_ddl_locks
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_alter_during_lock_all_dump.sh $<TARGET_FILE:mydumper>)
+set_tests_properties(alter_during_lock_all_dump_skip_ddl_locks PROPERTIES
+  ENVIRONMENT "ALTER_LOCK_ALL_TEST_EXTRA_ARGS=--skip-ddl-locks")
 # --split-string-pk must dump every row of the tables whose string primary key
 # it splits, whatever their collation (issue #2430). Needs a MySQL 8.0+
 # compatible server; skipped without one.
