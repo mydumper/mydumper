@@ -30,6 +30,7 @@
 #include "myloader/myloader_restore.h"
 
 #include "myloader/myloader.h"
+#include "myloader/myloader_checkpoint.h"
 #include "myloader/myloader_common.h"
 #include "myloader/myloader_database.h"
 #include "myloader/myloader_global.h"
@@ -227,12 +228,14 @@ struct connection_data *new_connection_data(MYSQL *thrconn)
   }
   cd->current_database = NULL;
   cd->connection_id = mysql_thread_id(cd->thrconn);
+  checkpoint_register_connection(cd->connection_id);
   cd->ready = g_async_queue_new();
   cd->queue = NULL;
   cd->in_use = g_mutex_new();
   cd->transaction = FALSE;
   cd->replay = g_ptr_array_new_with_free_func(free_replay_statement);
   cd->replay_size = 0;
+  cd->checkpoint_pending = g_string_new("");
   trace("Executing set session");
   execute_gstring(cd->thrconn, set_session);
   execute_aws_session_setup(cd->thrconn);
@@ -305,6 +308,7 @@ void reconnect_connection_data(struct connection_data *cd)
   cd->thrconn = mysql_init(NULL);
   m_connect(cd->thrconn);
   cd->connection_id = mysql_thread_id(cd->thrconn);
+  checkpoint_register_connection(cd->connection_id);
   execute_use(cd);
   execute_gstring(cd->thrconn, set_session);
   execute_aws_session_setup(cd->thrconn);
@@ -347,6 +351,39 @@ static void reset_transaction_replay(struct connection_data *cd)
 {
   g_ptr_array_set_size(cd->replay, 0);
   cd->replay_size = 0;
+  // The lines of a transaction that is not committed must not be recorded.
+  if (cd->checkpoint_pending)
+    g_string_set_size(cd->checkpoint_pending, 0);
+}
+
+static gboolean replay_transaction(struct connection_data *cd, GString *pending, gboolean commit);
+
+/* --checkpoint: the lines loaded by the transaction are recorded in it, just
+ * before its COMMIT. Kept with the statements to replay after a failed COMMIT. */
+static int write_checkpoint(struct connection_data *cd)
+{
+  if (cd->checkpoint_pending == NULL || cd->checkpoint_pending->len == 0)
+    return 0;
+  GString *insert = checkpoint_build_insert(cd->checkpoint_pending);
+  g_string_set_size(cd->checkpoint_pending, 0);
+  int r = 0;
+  if (mysql_real_query(cd->thrconn, insert->str, insert->len))
+  {
+    guint en = mysql_errno(cd->thrconn);
+    g_warning("Thread %ld using connection %ld - ERROR %u: checkpoint write failed: %s", cd->thread_id, cd->connection_id, en, mysql_error(cd->thrconn));
+    if (!transaction_rolled_back(en) || !replay_transaction(cd, insert, FALSE))
+    {
+      g_critical("Thread %ld using connection %ld: the checkpoint could not be written, its %u statements were not restored",
+          cd->thread_id, cd->connection_id, cd->replay->len);
+      errors++;
+      r = 2;
+    }
+  }
+  if (r == 0 && retry_count > 0)
+    g_ptr_array_add(cd->replay, insert);
+  else
+    g_string_free(insert, TRUE);
+  return r;
 }
 
 /* Re-executes the rolled back transaction: START TRANSACTION, every statement
@@ -389,7 +426,13 @@ static gboolean replay_transaction(struct connection_data *cd, GString *pending,
 
 int m_commit(struct connection_data *cd)
 {
-  int r = 0;
+  int r = write_checkpoint(cd);
+  if (r)
+  {
+    mysql_query(cd->thrconn, "ROLLBACK");
+    reset_transaction_replay(cd);
+    return r;
+  }
   if (mysql_query(cd->thrconn, "COMMIT"))
   {
     guint en = mysql_errno(cd->thrconn);
@@ -451,7 +494,7 @@ static void commit_if_transaction_too_big(struct connection_data *cd, GString *d
     m_commit_and_start_transaction(cd, query_counter);
 }
 
-static int restore_data_in_gstring_by_statement(struct connection_data *cd, GString *data, gboolean is_schema, guint *query_counter, guint offset_line, guint current_offset_line)
+static int restore_data_in_gstring_by_statement(struct connection_data *cd, GString *data, gboolean is_schema, guint *query_counter, guint offset_line, guint current_offset_line, const gchar *checkpoint_filename)
 {
   if (!dry_run)
   {
@@ -581,6 +624,9 @@ static int restore_data_in_gstring_by_statement(struct connection_data *cd, GStr
   }
   if (query_counter)
     *query_counter = *query_counter + 1;
+  // Before add_to_transaction_replay(): a LOAD DATA commits there, and its lines must be in that transaction.
+  if (checkpoint && checkpoint_filename && cd->transaction && !dry_run)
+    checkpoint_append_lines(cd->thrconn, cd->checkpoint_pending, checkpoint_filename, offset_line, current_offset_line > offset_line ? current_offset_line : offset_line);
   if (!dry_run)
     add_to_transaction_replay(cd, data, query_counter);
   g_string_set_size(data, 0);
@@ -594,6 +640,7 @@ void setup_connection(struct connection_data *cd, struct thread_data *td, struct
     cd->thrconn = mysql_init(NULL);
     m_connect(cd->thrconn);
     cd->connection_id = mysql_thread_id(cd->thrconn);
+    checkpoint_register_connection(cd->connection_id);
     cd->current_database = NULL;
     execute_gstring(cd->thrconn, set_session);
     execute_aws_session_setup(cd->thrconn);
@@ -681,7 +728,9 @@ gboolean        request_another_connection(struct thread_data *td, struct io_res
   return FALSE;
 }
 
-static int restore_insert(struct connection_data *cd, struct thread_data *td, GString *data, guint *query_counter, guint offset_line, struct db_table *dbt)
+/* Every row is on its own line: "VALUES(...)\n,(...)\n;\n". When resuming,
+ * the rows on lines committed by a previous run are skipped. */
+static int restore_insert(struct connection_data *cd, struct thread_data *td, GString *data, guint *query_counter, guint offset_line, struct db_table *dbt, const gchar *checkpoint_filename)
 {
   // Perf: Find "VALUES" using strstr (only once, not in hot loop)
   char *next_line = strstr(data->str, "VALUES");
@@ -689,11 +738,12 @@ static int restore_insert(struct connection_data *cd, struct thread_data *td, GS
     return 0;
   next_line += 6;  // Skip past "VALUES"
 
-  guint  prefix_len = next_line - data->str;
-  char  *insert_statement_prefix = g_strndup(data->str, prefix_len);
-  int    r = 0;
-  guint  tr = 0, current_offset_line = offset_line - 1;
-  gchar *current_line = next_line;
+  guint    prefix_len = next_line - data->str;
+  char    *insert_statement_prefix = g_strndup(data->str, prefix_len);
+  int      r = 0;
+  guint    tr = 0, current_offset_line = offset_line - 1;
+  gchar   *current_line = next_line;
+  gboolean skip_committed = !dbt->checkpoint_reset && checkpoint_file_has_lines(checkpoint_filename);
 
   // Perf: Calculate remaining length for bounded searches
   gchar *data_end = data->str + data->len;
@@ -703,35 +753,53 @@ static int restore_insert(struct connection_data *cd, struct thread_data *td, GS
   next_line = (remaining > 0) ? memchr(current_line, '\n', remaining) : NULL;
 
   GString *new_insert = g_string_sized_new(prefix_len + 4096);  // Larger initial size
-  guint    current_rows = 0;
+  guint    current_rows = 0, value_rows = 0, first_row_line = 0;
   do
   {
     current_rows = 0;
+    value_rows = 0;
     g_string_set_size(new_insert, 0);
     g_string_printf(new_insert, "/* Completed: %" G_GUINT64_FORMAT "%% */ ", dbt->rows > 0 ? dbt->rows_inserted * 100 / dbt->rows : 0);
     // Perf: Use append_len with known prefix length
     g_string_append_len(new_insert, insert_statement_prefix, prefix_len);
-    guint line_len = 0;
     do
     {
+      gchar *row = current_line;
       // Perf: Direct append without g_strndup + strlen + g_free
       // The length is already known: next_line - current_line
-      line_len = next_line - current_line;
-      g_string_append_len(new_insert, current_line, line_len);
-      current_rows++;
+      guint row_len = next_line - current_line;
+      current_offset_line++;
+      // The statement ends with a line holding only ";"
+      gboolean is_end = row_len > 0 && row[0] == ';';
+      if (is_end || !skip_committed || !checkpoint_line_committed(checkpoint_filename, current_offset_line))
+      {
+        if (value_rows == 0 && row_len > 0 && row[0] == ',')
+        {
+          // The first row of a statement must not start with ","
+          row++;
+          row_len--;
+        }
+        if (!is_end && row_len > 0)
+        {
+          if (value_rows == 0)
+            first_row_line = current_offset_line;
+          value_rows++;
+        }
+        g_string_append_len(new_insert, row, row_len);
+        current_rows++;
+      }
       current_line = next_line + 1;
       // Perf: Update remaining length and use memchr (16-32x faster than g_strstr_len)
       remaining = data_end - current_line;
       next_line = (remaining > 0) ? memchr(current_line, '\n', remaining) : NULL;
-      current_offset_line++;
     } while ((rows == 0 || current_rows < rows) && next_line != NULL);
-    if (current_rows > 1 || (current_rows == 1 && line_len > 0))
+    if (value_rows > 0)
     {
       // --max-transaction-size is checked for every statement in restore_data_in_gstring_by_statement.
-      tr += restore_data_in_gstring_by_statement(cd, new_insert, FALSE, query_counter, offset_line, current_offset_line);
+      tr += restore_data_in_gstring_by_statement(cd, new_insert, FALSE, query_counter, first_row_line, current_offset_line, checkpoint_filename);
       g_usleep(throttle_time);
       table_lock(dbt);
-      dbt->rows_inserted += current_rows;
+      dbt->rows_inserted += value_rows;
       table_unlock(dbt);
       if (cd->transaction && *query_counter >= commit_count)
       {
@@ -762,7 +830,6 @@ static int restore_insert(struct connection_data *cd, struct thread_data *td, GS
       tr = 0;
     r += tr;
     offset_line = current_offset_line + 1;
-    current_line++;  // remove trailing ,
   } while (next_line != NULL);
   cd = NULL;
   g_string_free(new_insert, TRUE);
@@ -798,7 +865,7 @@ void *restore_thread(MYSQL *thrconn)
       }
       if (ir->kind_of_statement == INSERT)
       {
-        ir->result = restore_insert(cd, ir->td, ir->buffer, &query_counter, ir->preline, ir->dbt);
+        ir->result = restore_insert(cd, ir->td, ir->buffer, &query_counter, ir->preline, ir->dbt, ir->filename);
         if (ir->result > 0)
         {
           ir->error = g_strdup(mysql_error(cd->thrconn));
@@ -838,7 +905,8 @@ void *restore_thread(MYSQL *thrconn)
       else
       {
         // Only INSERTs count towards --queries-per-transaction; SET headers and other statements do not.
-        ir->result = restore_data_in_gstring_by_statement(cd, ir->buffer, ir->is_schema, NULL, ir->preline, 0);  // current_offset_line);
+        ir->result = restore_data_in_gstring_by_statement(cd, ir->buffer, ir->is_schema, NULL, ir->preline, 0,
+            !ir->is_schema && is_load_data_statement(ir->buffer) ? ir->filename : NULL);
         if (ir->result > 0)
         {
           ir->error = g_strdup(mysql_error(cd->thrconn));
@@ -990,6 +1058,7 @@ void assign_statement(struct statement *ir, struct thread_data *td, struct db_ta
   ir->kind_of_statement = kind_of_statement;
   ir->dbt = dbt;
   ir->td = td;
+  ir->filename = NULL;
 }
 
 guint process_result_vstatement_pop(GAsyncQueue *get_insert_result_queue, struct statement **ir, void log_fun(const char *, ...), const char *fmt, va_list args, void *g_async_queue_pop_fun(GAsyncQueue *))
@@ -1192,6 +1261,8 @@ int restore_data_from_mydumper_file(struct thread_data *td, const char *filename
             }
           }
           assign_statement(ir, td, td->dbt, data->str, preline, FALSE, INSERT);
+          if (checkpoint && !is_schema)
+            ir->filename = filename;
           g_async_queue_push(cd->queue->restore, ir);
           ir = NULL;
           process_result_statement(cd->queue->result, &ir, m_critical, "(2)Error occurs processing file %s", filename);
@@ -1199,6 +1270,11 @@ int restore_data_from_mydumper_file(struct thread_data *td, const char *filename
         else if (g_strrstr_len(data->str, 10, "LOAD DATA "))
         {
           GString *new_data = NULL;
+          if (!is_schema && !td->dbt->checkpoint_reset && checkpoint_file_has_lines(filename) && checkpoint_line_committed(filename, preline))
+          {
+            trace("Skipping LOAD DATA at line %u of %s: restored by a previous run", preline, filename);
+            goto STMT_IGNORED;
+          }
           // Perf: Use strchr instead of g_strstr_len for single-char search
           gchar *from = strchr(data->str, '\'');
           if (from == NULL)
@@ -1264,6 +1340,8 @@ int restore_data_from_mydumper_file(struct thread_data *td, const char *filename
           }
 
           assign_statement(ir, td, td->dbt, data->str, preline, FALSE, OTHER);
+          if (checkpoint && !is_schema)
+            ir->filename = filename;
           g_async_queue_push(cd->queue->restore, ir);
 
           /*

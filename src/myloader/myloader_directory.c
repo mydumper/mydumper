@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "myloader/myloader.h"
+#include "myloader/myloader_checkpoint.h"
 #include "myloader/myloader_common.h"
 #include "myloader/myloader_control_job.h"
 #include "myloader/myloader_global.h"
@@ -95,7 +96,7 @@ void *process_directory(struct configuration *conf)
     }
     g_error("metadata file was not found");
   }
-  if (resume)
+  if (resume && !checkpoint)
   {
     if (machine_log_json_enabled())
     {

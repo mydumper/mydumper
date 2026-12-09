@@ -81,6 +81,7 @@ struct connection_data
   // rolls the whole transaction back (deadlock, failed COMMIT). Issue #1925.
   GPtrArray *replay;
   guint64    replay_size;
+  GString   *checkpoint_pending;  // --checkpoint: lines loaded by the open transaction
 };
 
 struct replication_statements

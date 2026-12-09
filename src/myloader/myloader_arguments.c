@@ -23,6 +23,7 @@
 
 #include "myloader/myloader_arguments.h"
 
+#include "myloader/myloader_checkpoint.h"
 #include "myloader/myloader_deps.h"
 #include "myloader/myloader_global.h"
 
@@ -232,7 +233,11 @@ static GOptionEntry entries[] = {
     {"show-warnings", 0, 0, G_OPTION_ARG_NONE, &show_warnings,
         "If enabled, during INSERT IGNORE the warnings will be printed", NULL},
     {"resume", 0, 0, G_OPTION_ARG_NONE, &resume,
-        "Expect to find resume file in backup dir and will only process those files", NULL},
+        "Expect to find resume file in backup dir and will only process those files. With --checkpoint, continue from the checkpoint instead", NULL},
+    {"checkpoint", 0, 0, G_OPTION_ARG_NONE, &checkpoint,
+        "Record the restore progress on the target server, in the transactions that load the data, so --resume can continue after a crash or a lost connection", NULL},
+    {"checkpoint-database", 0, 0, G_OPTION_ARG_STRING, &checkpoint_database,
+        "Database where --checkpoint keeps the progress. Default: myloader_checkpoint", NULL},
     {"kill-at-once", 'k', 0, G_OPTION_ARG_NONE, &kill_at_once,
         "When Ctrl+c is pressed it immediately terminates the process", NULL},
     {"mysqldump", 0, 0, G_OPTION_ARG_NONE, &mysqldump,

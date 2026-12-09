@@ -25,6 +25,7 @@
 #include "myloader/myloader_restore_job.h"
 
 #include "myloader/myloader.h"
+#include "myloader/myloader_checkpoint.h"
 #include "myloader/myloader_common.h"
 #include "myloader/myloader_control_job.h"
 #include "myloader/myloader_database.h"
@@ -302,8 +303,15 @@ int process_restore_job(struct thread_data *td, struct restore_job *rj)
       // CONSTRAINTS
       if (!source_db || g_strcmp0(dbt->database->source_database, source_db) == 0)
       {
-        if (!no_schemas && ((rj->data.srj->object == INDEXES && !dbt->object_to_import.no_index) ||
-                               (rj->data.srj->object == CONSTRAINTS && !dbt->object_to_import.no_constraint)))
+        gchar checkpoint_kind = rj->data.srj->object == INDEXES ? CHECKPOINT_INDEXES : CHECKPOINT_CONSTRAINTS;
+        if (!no_schemas && ((rj->data.srj->object == INDEXES && !dbt->object_to_import.no_index) || (rj->data.srj->object == CONSTRAINTS && !dbt->object_to_import.no_constraint)) &&
+            checkpoint_object_done(checkpoint_kind, dbt->database->target_database, dbt->source_table_name))
+        {
+          message("Thread %d: skipping %s of %s.%s: created by a previous run", td->thread_id,
+              rjstmtype2str(rj->data.srj->object), dbt->database->target_database, dbt->source_table_name);
+        }
+        else if (!no_schemas && ((rj->data.srj->object == INDEXES && !dbt->object_to_import.no_index) ||
+                                    (rj->data.srj->object == CONSTRAINTS && !dbt->object_to_import.no_constraint)))
         {
           get_total_done(td->conf, &total);
           if (machine_log_json)
@@ -333,7 +341,10 @@ int process_restore_job(struct thread_data *td, struct restore_job *rj)
             message("Thread %d: restoring %s %s.%s from %s. Tables %d of %d completed", td->thread_id,
                 rjstmtype2str(rj->data.srj->object), dbt->database->target_database, dbt->source_table_name, rj->filename, total, g_hash_table_size(td->conf->table_hash));
           }
-          if (restore_data_in_gstring(td, rj->data.srj->statement, FALSE, rj->data.srj->database))
+          gboolean object_failed = checkpoint_resuming()
+                                       ? !checkpoint_resume_ddl(dbt->database->target_database, rj->data.srj->statement)
+                                       : restore_data_in_gstring(td, rj->data.srj->statement, FALSE, rj->data.srj->database) != 0;
+          if (object_failed)
           {
             increse_object_error(rj->data.srj->object);
             if (machine_log_json)
@@ -356,7 +367,9 @@ int process_restore_job(struct thread_data *td, struct restore_job *rj)
             }
             message("Failed %s: %s", rjstmtype2str(rj->data.srj->object), rj->data.srj->statement->str);
           }
-          else if (machine_log_json)
+          else
+            checkpoint_mark_object_done(checkpoint_kind, dbt->database->target_database, dbt->source_table_name);
+          if (machine_log_json && !object_failed)
           {
             gchar *thread_id = g_strdup_printf("%u", td->thread_id);
             machine_log_event(G_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE,
@@ -379,7 +392,39 @@ int process_restore_job(struct thread_data *td, struct restore_job *rj)
     case JOB_TO_CREATE_TABLE:
 
       dbt->schema_state = CREATING;
-      if ((!source_db || g_strcmp0(dbt->database->source_database, source_db) == 0) && !no_schemas && !skip_create_table && !dbt->object_to_import.no_schema)
+      gboolean create_table = (!source_db || g_strcmp0(dbt->database->source_database, source_db) == 0) && !no_schemas && !skip_create_table && !dbt->object_to_import.no_schema;
+      gboolean created_by_previous_run = create_table && checkpoint_object_done(CHECKPOINT_TABLE, dbt->database->target_database, dbt->source_table_name);
+      if (created_by_previous_run && !dbt->is_view)
+      {
+        enum checkpoint_table_state state = checkpoint_table_state(dbt->database->target_database, dbt->source_table_name);
+        if (state == CHECKPOINT_TABLE_MISSING)
+        {
+          message("Thread %d: table %s.%s was created by a previous run but does not exist: restoring it again", td->thread_id,
+              dbt->database->target_database, dbt->source_table_name);
+        }
+        else if (state == CHECKPOINT_TABLE_NOT_TRANSACTIONAL && !checkpoint_object_done(CHECKPOINT_DATA, dbt->database->target_database, dbt->source_table_name))
+        {
+          message("Thread %d: table %s.%s is not transactional and was partially restored: restoring it again", td->thread_id,
+              dbt->database->target_database, dbt->source_table_name);
+        }
+        else
+          state = CHECKPOINT_TABLE_TRANSACTIONAL;
+        if (state != CHECKPOINT_TABLE_TRANSACTIONAL)
+        {
+          dbt->checkpoint_reset = TRUE;
+          created_by_previous_run = FALSE;
+          checkpoint_unmark_object(CHECKPOINT_TABLE, dbt->database->target_database, dbt->source_table_name);
+          checkpoint_unmark_object(CHECKPOINT_DATA, dbt->database->target_database, dbt->source_table_name);
+          checkpoint_unmark_object(CHECKPOINT_INDEXES, dbt->database->target_database, dbt->source_table_name);
+          checkpoint_unmark_object(CHECKPOINT_CONSTRAINTS, dbt->database->target_database, dbt->source_table_name);
+        }
+      }
+      if (created_by_previous_run)
+      {
+        message("Thread %d: skipping creation of table %s.%s: created by a previous run", td->thread_id,
+            dbt->database->target_database, dbt->source_table_name);
+      }
+      else if (create_table)
       {
         if (max_threads_for_schema_creation == 1)
           g_mutex_lock(single_threaded_create_table);
@@ -405,6 +450,19 @@ int process_restore_job(struct thread_data *td, struct restore_job *rj)
               dbt->database->target_database, dbt->source_table_name, rj->filename);
         }
         int overwrite_error = 0;
+        // Created or emptied by this run: its lines in the checkpoint are not in it
+        if (checkpoint_resuming())
+          dbt->checkpoint_reset = TRUE;
+        if (checkpoint_resuming() && !overwrite_tables)
+        {
+          // Not in the checkpoint: if it exists, the previous run died right after creating it
+          GString *drop = g_string_new("");
+          g_string_printf(drop, "DROP TABLE IF EXISTS %c%s%c.%c%s%c", identifier_quote_character, dbt->database->target_database, identifier_quote_character,
+              identifier_quote_character, dbt->source_table_name, identifier_quote_character);
+          if (restore_data_in_gstring(td, drop, TRUE, dbt->database))
+            m_critical("Drop table %s.%s failed", dbt->database->target_database, dbt->source_table_name);
+          g_string_free(drop, TRUE);
+        }
         if (overwrite_tables)
         {
           overwrite_error = overwrite_table(td, dbt);
@@ -431,6 +489,7 @@ int process_restore_job(struct thread_data *td, struct restore_job *rj)
         if ((purge_mode == TRUNCATE || purge_mode == DELETE) && !overwrite_error)
         {
           message("Skipping table creation %s.%s from %s", dbt->database->target_database, dbt->source_table_name, rj->filename);
+          checkpoint_mark_object_done(CHECKPOINT_TABLE, dbt->database->target_database, dbt->source_table_name);
         }
         else
         {
@@ -475,6 +534,7 @@ int process_restore_job(struct thread_data *td, struct restore_job *rj)
           }
           else
           {
+            checkpoint_mark_object_done(CHECKPOINT_TABLE, dbt->database->target_database, dbt->source_table_name);
             get_total_created(td->conf, &total);
             if (machine_log_json)
             {
@@ -560,7 +620,12 @@ int process_restore_job(struct thread_data *td, struct restore_job *rj)
               dbt->database->target_database, dbt->source_table_name, rj->data.drj->index, dbt->count, rj->filename, progress, total_data_sql_files, total, g_hash_table_size(td->conf->table_hash));
         }
         g_mutex_unlock(progress_mutex);
-        if (restore_data_from_file(td, rj->filename, FALSE, dbt->database, DATA_STMT) > 0)
+        guint errors_before = errors;
+        if (!dbt->checkpoint_reset && checkpoint_file_done(rj->filename))
+        {
+          trace("Thread %d: skipping %s: restored by a previous run", td->thread_id, rj->filename);
+        }
+        else if (restore_data_from_file(td, rj->filename, FALSE, dbt->database, DATA_STMT) > 0)
         {
           g_atomic_int_inc(&(detailed_errors.data_errors));
           if (machine_log_json)
@@ -584,6 +649,11 @@ int process_restore_job(struct thread_data *td, struct restore_job *rj)
             g_free(part_index);
           }
           g_critical("Thread : issue restoring %s", rj->filename);
+        }
+        else if (errors == errors_before)
+        {
+          // A failed COMMIT only counts an error: the file must not be marked then
+          checkpoint_mark_file_done(rj->filename);
         }
       }
       g_atomic_int_dec_and_test(&(dbt->remaining_jobs));
@@ -764,8 +834,18 @@ static void write_resume_file()
   inform_restore_job_running();
   create_index_shutdown_job();
   restore_job_finish();
-  message("Writing resume.partial file");
   gchar *filename;
+  if (checkpoint)
+  {
+    filename = g_async_queue_pop(file_list_to_do);
+    while (g_strcmp0(filename, "NO_MORE_FILES") != 0)
+      filename = g_async_queue_pop(file_list_to_do);
+    message("Progress kept in the checkpoint: use --checkpoint --resume to continue");
+    message("Shutting down gracefully completed.");
+    release_shutdown_mutex();
+    return;
+  }
+  message("Writing resume.partial file");
   gchar *p = g_strdup("resume.partial"), *p2 = g_strdup("resume");
 
   void *outfile = g_fopen(p, "w");

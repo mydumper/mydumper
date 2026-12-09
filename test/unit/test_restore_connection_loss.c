@@ -11,6 +11,14 @@ gboolean              dry_run = FALSE;
 guint                 commit_count = 500, errors;
 guint                 retry_count = 10, retry_wait = 0;
 struct restore_errors detailed_errors;
+// --checkpoint is not used: myloader_checkpoint.c is not linked
+gboolean checkpoint = FALSE;
+void     checkpoint_register_connection(gulong connection_id) { (void)connection_id; }
+GString *checkpoint_build_insert(GString *pending) { return g_string_new(pending->str); }
+void     checkpoint_append_lines(MYSQL *conn, GString *pending, const gchar *filename, guint line_from, guint line_to)
+{
+  (void)conn, (void)pending, (void)filename, (void)line_from, (void)line_to;
+}
 GString              *set_session, *aws_session_commands;
 static guint          error_number, connects, queries;
 static gboolean       json_mode;
@@ -150,7 +158,7 @@ static void lost_connection(gconstpointer mode)
     cd.transaction = TRUE;
     GString *data = g_string_new("INSERT INTO t VALUES(1)");
     guint    counter = 4;
-    restore_data_in_gstring_by_statement(&cd, data, FALSE, &counter, 12, 14);
+    restore_data_in_gstring_by_statement(&cd, data, FALSE, &counter, 12, 14, NULL);
     _Exit(0);
   }
   g_test_trap_subprocess(NULL, 2000000, 0);
@@ -168,7 +176,7 @@ static void autocommit_retry(void)
   GString *data = g_string_new("INSERT INTO t VALUES(1)");
   guint    counter = 0;
   g_test_expect_message(NULL, G_LOG_LEVEL_WARNING, "*ERROR 2013*");
-  g_assert_cmpint(restore_data_in_gstring_by_statement(&cd, data, FALSE, &counter, 1, 1), ==, 0);
+  g_assert_cmpint(restore_data_in_gstring_by_statement(&cd, data, FALSE, &counter, 1, 1, NULL), ==, 0);
   g_test_assert_expected_messages();
   g_assert_cmpuint(queries, ==, 2);
   g_assert_cmpuint(connects, ==, 1);

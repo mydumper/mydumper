@@ -56,6 +56,7 @@ struct db_table
   gint                        remaining_jobs;
   struct table_level_checksum checksum;
   gboolean                    is_view;
+  gboolean                    checkpoint_reset;  // --checkpoint: restored again, ignoring the checkpoint
   gboolean                    is_sequence;
   // O(1) ready queue flag: prevents duplicate enqueuing
   gboolean in_ready_queue;
