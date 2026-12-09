@@ -63,4 +63,9 @@ void     wait_restore_threads_to_close();
 gboolean release_idle_connection_if_possible();
 void     set_connection_pool_idle_release(gboolean release);
 
+guint    count_idle_connections(gint64 now, gint64 threshold_us);
+gboolean check_idle_connections(gint64 now);
+void     start_idle_connection_monitor();
+void     stop_idle_connection_monitor();
+
 #endif

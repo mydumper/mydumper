@@ -367,6 +367,7 @@ static void print_defaults_arguments()
   print_int("num-sequences", num_sequences, num_sequences == 0);
 
   print_int("max-threads-per-table", max_threads_per_table, FALSE);
+  print_int("idle-connection-log-threshold", idle_connection_log_threshold, FALSE);
   print_int("max-threads-for-index-creation", max_threads_for_index_creation, FALSE);
   print_int("max-threads-for-post-actions", max_threads_for_post_creation, FALSE);
   print_int("max-threads-for-schema-creation", max_threads_for_schema_creation, FALSE);
@@ -858,6 +859,8 @@ int main(int argc, char *argv[])
   initialize_post_loding_threads(&conf);
   create_post_shutdown_job(&conf);
   wait_post_worker_to_finish();
+  // Every restore job is done: the connections are expected to be idle from now on.
+  stop_idle_connection_monitor();
   //  wait_control_job();
   g_async_queue_unref(conf.ready);
   conf.ready = NULL;
