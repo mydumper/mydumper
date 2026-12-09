@@ -263,6 +263,11 @@ add_test(NAME alter_during_lock_all_dump_skip_ddl_locks
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_alter_during_lock_all_dump.sh $<TARGET_FILE:mydumper>)
 set_tests_properties(alter_during_lock_all_dump_skip_ddl_locks PROPERTIES
   ENVIRONMENT "ALTER_LOCK_ALL_TEST_EXTRA_ARGS=--skip-ddl-locks")
+# --split-string-pk must dump every row of the tables whose string primary key
+# it splits, whatever their collation (issue #2430). Needs a MySQL 8.0+
+# compatible server; skipped without one.
+add_test(NAME split_string_pk_rows
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_split_string_pk_rows.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 
 add_test(NAME string_pk_chunk_validation
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_string_pk_chunk_validation.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)

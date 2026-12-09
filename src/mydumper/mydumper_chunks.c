@@ -60,8 +60,7 @@ GString *get_where_from_csi(struct chunk_step_item *csi)
           csi->prefix,
           csi->field,
           csi->chunk_step->string_step.str_min,
-          csi->chunk_step->string_step.str_cur,
-          g_strcmp0(csi->chunk_step->string_step.str_cur, csi->chunk_step->string_step.str_max) == 0);
+          csi->chunk_step->string_step.str_cur);
       break;
     default:
       break;
