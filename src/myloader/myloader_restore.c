@@ -188,6 +188,7 @@ static void close_idle_connection(struct connection_data *cd)
 static void return_connection_to_pool(struct connection_data *cd)
 {
   g_async_queue_lock(connection_pool);
+  cd->idle_since = g_get_monotonic_time();
   if (release_idle_connections)
     close_idle_connection(cd);
   g_async_queue_push_unlocked(connection_pool, cd);
@@ -209,6 +210,104 @@ void set_connection_pool_idle_release(gboolean release)
     }
   }
   g_async_queue_unlock(connection_pool);
+}
+
+/* Issue #2356: connections are shared by the schema, loader and index workers,
+ * and one stage often waits for another, leaving connections in the pool with
+ * nothing to do. Log every change in the number of connections that have been
+ * idle for longer than --idle-connection-log-threshold seconds, so the user can
+ * see it and tune the thread options. */
+guint           idle_connection_log_threshold = 30;
+static guint    idle_connections_reported = 0;
+static GMutex   idle_monitor_mutex;
+static GCond    idle_monitor_cond;
+static gboolean idle_monitor_stop = FALSE;
+static GThread *idle_monitor_thread = NULL;
+
+guint count_idle_connections(gint64 now, gint64 threshold_us)
+{
+  guint idle = 0;
+  g_async_queue_lock(connection_pool);
+  gint available = g_async_queue_length_unlocked(connection_pool);
+  for (gint i = 0; i < available; i++)
+  {
+    struct connection_data *cd = g_async_queue_try_pop_unlocked(connection_pool);
+    // A connection closed by set_connection_pool_idle_release() is not open on the server anymore.
+    if (cd->thrconn != NULL && now - cd->idle_since >= threshold_us)
+      idle++;
+    g_async_queue_push_unlocked(connection_pool, cd);
+  }
+  g_async_queue_unlock(connection_pool);
+  return idle;
+}
+
+gboolean check_idle_connections(gint64 now)
+{
+  guint idle = count_idle_connections(now, (gint64)idle_connection_log_threshold * G_USEC_PER_SEC);
+  if (idle == idle_connections_reported)
+    return FALSE;
+  idle_connections_reported = idle;
+  if (machine_log_json_enabled())
+  {
+    gchar *idle_text = g_strdup_printf("%u", idle);
+    gchar *total_text = g_strdup_printf("%u", num_threads);
+    gchar *threshold_text = g_strdup_printf("%u", idle_connection_log_threshold);
+    machine_log_event(G_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE,
+        "MESSAGE", "idle connections changed",
+        "EVENT", "idle_connections",
+        "PHASE", "restore",
+        "STATUS", idle > 0 ? "idle" : "busy",
+        "IDLE_CONNECTIONS", idle_text,
+        "TOTAL_CONNECTIONS", total_text,
+        "IDLE_THRESHOLD_SECONDS", threshold_text,
+        NULL);
+    g_free(idle_text);
+    g_free(total_text);
+    g_free(threshold_text);
+  }
+  else
+  {
+    g_message("Idle connections: %u of %u connections have been waiting for work for more than %u seconds", idle, num_threads, idle_connection_log_threshold);
+  }
+  return TRUE;
+}
+
+static void *idle_connection_monitor(void *data)
+{
+  (void)data;
+  g_mutex_lock(&idle_monitor_mutex);
+  while (!idle_monitor_stop)
+  {
+    gint64 wake = g_get_monotonic_time() + G_USEC_PER_SEC;
+    if (g_cond_wait_until(&idle_monitor_cond, &idle_monitor_mutex, wake))
+      continue;
+    g_mutex_unlock(&idle_monitor_mutex);
+    check_idle_connections(g_get_monotonic_time());
+    g_mutex_lock(&idle_monitor_mutex);
+  }
+  g_mutex_unlock(&idle_monitor_mutex);
+  return NULL;
+}
+
+void start_idle_connection_monitor()
+{
+  if (idle_connection_log_threshold == 0 || idle_monitor_thread != NULL)
+    return;
+  idle_monitor_stop = FALSE;
+  idle_connections_reported = 0;
+  idle_monitor_thread = m_thread_new("mon_idle", idle_connection_monitor, NULL, "Idle connection monitor thread could not be created");
+}
+
+void stop_idle_connection_monitor()
+{
+  if (idle_monitor_thread == NULL)
+    return;
+  g_mutex_lock(&idle_monitor_mutex);
+  idle_monitor_stop = TRUE;
+  g_cond_signal(&idle_monitor_cond);
+  g_mutex_unlock(&idle_monitor_mutex);
+  g_thread_join(idle_monitor_thread);
+  idle_monitor_thread = NULL;
 }
 
 static void free_replay_statement(gpointer data)
@@ -286,12 +385,14 @@ void start_connection_pool()
   {
     restore_threads[n] = m_thread_new("myloader_conn", (GThreadFunc)restore_thread, NULL, "Restore thread could not be created");
   }
+  start_idle_connection_monitor();
 }
 
 void wait_restore_threads_to_close()
 {
   guint                   n = 0;
   struct connection_data *cd = NULL;
+  stop_idle_connection_monitor();
   for (n = 0; n < num_threads; n++)
   {
     cd = g_async_queue_pop(connection_pool);

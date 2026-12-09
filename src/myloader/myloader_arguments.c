@@ -269,6 +269,10 @@ static GOptionEntry threads_entries[] = {
         "Set the command that will receive by STDIN from the input file and write in the STDOUT", NULL},
     {"exec-per-thread-extension", 0, 0, G_OPTION_ARG_STRING, &exec_per_thread_extension,
         "Set the input file extension when --exec-per-thread is used. Otherwise it will be ignored", NULL},
+    {"idle-connection-log-threshold", 0, 0, G_OPTION_ARG_INT, &idle_connection_log_threshold,
+        "Log how many connections have been waiting for work for more than this amount of seconds, every time that amount changes. "
+        "0 disables it. Default: 30",
+        NULL},
     {NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL}};
 
 static GOptionEntry execution_entries[] = {

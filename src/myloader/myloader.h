@@ -82,6 +82,8 @@ struct connection_data
   GPtrArray *replay;
   guint64    replay_size;
   GString   *checkpoint_pending;  // --checkpoint: lines loaded by the open transaction
+  // Monotonic time the connection was last returned to the pool. Issue #2356.
+  gint64 idle_since;
 };
 
 struct replication_statements
