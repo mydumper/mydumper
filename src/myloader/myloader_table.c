@@ -167,6 +167,7 @@ gboolean append_new_db_table(struct db_table **p_dbt, struct database *_database
       dbt->checksum.skip_data = c ? c : (data_checksums ? skip_data_checksums : TRUE);
 
       dbt->is_view = FALSE;
+      dbt->checkpoint_reset = FALSE;
       dbt->is_sequence = FALSE;
       dbt->in_ready_queue = FALSE;
     }

@@ -13,6 +13,14 @@ gboolean              dry_run = FALSE;
 guint                 commit_count = 1000, errors;
 guint                 retry_count = 10, retry_wait = 0;
 struct restore_errors detailed_errors;
+// --checkpoint is not used: myloader_checkpoint.c is not linked
+gboolean checkpoint = FALSE;
+void     checkpoint_register_connection(gulong connection_id) { (void)connection_id; }
+GString *checkpoint_build_insert(GString *pending) { return g_string_new(pending->str); }
+void     checkpoint_append_lines(MYSQL *conn, GString *pending, const gchar *filename, guint line_from, guint line_to)
+{
+  (void)conn, (void)pending, (void)filename, (void)line_from, (void)line_to;
+}
 GString              *set_session, *aws_session_commands;
 
 static GPtrArray     *executed;     // every statement sent to the fake server
@@ -134,7 +142,7 @@ static struct connection_data *new_transaction(void)
 static int insert(struct connection_data *cd, const gchar *statement, guint *counter)
 {
   GString *data = g_string_new(statement);
-  int      r = restore_data_in_gstring_by_statement(cd, data, FALSE, counter, 1, 1);
+  int      r = restore_data_in_gstring_by_statement(cd, data, FALSE, counter, 1, 1, NULL);
   g_string_free(data, TRUE);
   return r;
 }
