@@ -274,6 +274,11 @@ set_tests_properties(alter_during_lock_all_dump_skip_ddl_locks PROPERTIES
 # compatible server; skipped without one.
 add_test(NAME split_string_pk_rows
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_split_string_pk_rows.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# myloader --insert-ignore restores a dump again into a table that already
+# holds some of its rows: the missing rows come back, the others are kept.
+# Needs a MySQL-compatible server; skipped without one.
+add_test(NAME myloader_insert_ignore
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_insert_ignore.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 
 add_test(NAME string_pk_chunk_validation
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_string_pk_chunk_validation.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)

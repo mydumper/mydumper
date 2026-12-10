@@ -42,6 +42,7 @@ extern gboolean overwrite_unsafe;
 extern gboolean resume;
 extern gboolean shutdown_triggered;
 extern gboolean skip_definer;
+extern gboolean insert_ignore;
 extern gboolean skip_post;
 extern gboolean skip_routines;
 extern gboolean skip_events;
