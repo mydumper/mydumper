@@ -1563,7 +1563,7 @@ echo -n '
           export YUM_PATH="yum"
           git config --global user.name "David Ducos"
           git config --global user.email "david.ducos@gmail.com"
-          git checkout HEAD~ yum/rpmmacros
+          git checkout HEAD yum/rpmmacros
           cp yum/rpmmacros ~/.rpmmacros
           git remote set-url origin https://x-access-token:${GITHUB_TOKEN}@github.com/mydumper/mydumper_repo.git
           git reset HEAD
@@ -1579,6 +1579,7 @@ echo -n '
 done
 echo -n '
           git add $(find -type f)
+          git ls-files pool | { grep -vxF -f <(grep -h ^Filename: $(find dists -name Packages) | cut -d" " -f2) || true; } | xargs -r git rm -q --cached
           cd ${BASE_PATH}
           cd ${DEBIAN_PATH}
           git checkout conf dists db'
@@ -1589,6 +1590,7 @@ echo -n '
 done
 echo -n '
           git add $(find -type f)
+          git ls-files pool | { grep -vxF -f <(grep -h ^Filename: $(find dists -name Packages) | cut -d" " -f2) || true; } | xargs -r git rm -q --cached
           cd ${BASE_PATH}
           cd ${YUM_PATH}'
 echo -n '
@@ -1607,6 +1609,7 @@ echo -n '${DIR_SUFFIX}/'
 echo -n "
           cd ${i}/"
 echo -n '${DIR_SUFFIX}/
+          git rm -q --cached --ignore-unmatch -- ":(glob)*.rpm"
           rpm --addsign  *.rpm
           git add *.rpm'
 echo -n '
