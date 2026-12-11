@@ -67,6 +67,7 @@
 #define LIMIT "limit"
 #define WHERE "where"
 #define ROWS "rows"
+#define ENGINE "engine"
 #define NUM_THREADS "num_threads"
 #define COLUMNS_ON_SELECT "columns_on_select"
 #define COLUMNS_ON_SELECT_REPLACE "columns_on_select_replace"
@@ -228,9 +229,10 @@ extern guint g_string_replace(GString *string, const gchar *find, const gchar *r
 #if !GLIB_CHECK_VERSION(2, 36, 0)
 extern guint g_get_num_processors(void);
 #endif
-char *show_warnings_if_possible(MYSQL *conn);
-int   global_process_create_table_statement(
-    gchar *statement, GString *create_table_statement, GString *alter_table_statement, GString *alter_table_constraint_statement, gchar *real_table, gboolean split_indexes, gboolean table_option_modifier(GString *));
+char         *show_warnings_if_possible(MYSQL *conn);
+gboolean      is_engine_in_list(GList *engines, const gchar *engine);
+void          set_create_table_engine(GString *statement, const gchar *engine);
+int           global_process_create_table_statement(gchar *statement, GString *create_table_statement, GString *alter_table_statement, GString *alter_table_constraint_statement, gchar *real_table, gboolean split_indexes, gboolean table_option_modifier(GString *), const gchar *default_engine);
 void          parse_object_scope(struct object_scope *object_to_export, gchar *val);
 gchar        *build_dbt_key(gchar *a, gchar *b);
 gchar        *build_config_file_dbt_key(const gchar *a, const gchar *b);

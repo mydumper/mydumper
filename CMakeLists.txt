@@ -146,6 +146,14 @@ set_property(TARGET test_alter_table_termination APPEND_STRING PROPERTY LINK_FLA
 target_link_libraries(test_alter_table_termination ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY})
 add_test(NAME alter_table_termination COMMAND test_alter_table_termination)
 
+# Issue #2301: the engine of a CREATE TABLE without ENGINE= (ANSI mode) and the
+# engine= per-table option.
+add_executable(test_create_table_engine test/unit/test_create_table_engine.c src/common.c)
+target_compile_options(test_create_table_engine PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)
+set_property(TARGET test_create_table_engine APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
+target_link_libraries(test_create_table_engine ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY})
+add_test(NAME create_table_engine COMMAND test_create_table_engine)
+
 # Issue #2302: a failed config file section parse must not revert options set
 # by earlier parses.
 add_executable(test_config_section_parse test/unit/test_config_section_parse.c src/common.c src/common_options.c src/logging.c)
