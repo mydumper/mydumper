@@ -44,6 +44,7 @@ extern gboolean dry_run;
 struct statement *new_statement();
 guint             max_transaction_size = DEFAULT_MAX_TRANSACTION_SIZE;
 gboolean          skip_definer = FALSE;
+gboolean          insert_ignore = FALSE;
 gchar            *replace_definer = NULL;
 GAsyncQueue      *connection_pool = NULL;
 static gboolean   release_idle_connections = FALSE;  // Protected by the connection_pool lock.
@@ -796,6 +797,14 @@ static int restore_insert(struct connection_data *cd, struct thread_data *td, GS
   guint  tr = 0, current_offset_line = offset_line - 1;
   gchar *current_line = next_line;
 
+  if (insert_ignore && g_str_has_prefix(insert_statement_prefix, "INSERT INTO "))
+  {
+    gchar *ignore_prefix = g_strconcat("INSERT IGNORE", insert_statement_prefix + strlen("INSERT"), NULL);
+    g_free(insert_statement_prefix);
+    insert_statement_prefix = ignore_prefix;
+    prefix_len = strlen(insert_statement_prefix);
+  }
+
   // Perf: Calculate remaining length for bounded searches
   gchar *data_end = data->str + data->len;
   gssize remaining = data_end - current_line;
@@ -1364,6 +1373,13 @@ int restore_data_from_mydumper_file(struct thread_data *td, const char *filename
             //              g_free(fifo_name);
           }
 
+          if (insert_ignore)
+          {
+            // mydumper writes INTO TABLE right after the file name, so neither REPLACE nor IGNORE is there yet
+            gchar *into = strstr(data->str, " INTO TABLE ");
+            if (into)
+              g_string_insert(data, into - data->str + 1, "IGNORE ");
+          }
           assign_statement(ir, td, td->dbt, data->str, preline, FALSE, OTHER);
           g_async_queue_push(cd->queue->restore, ir);
 

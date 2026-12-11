@@ -355,6 +355,8 @@ static GOptionEntry filter_entries[] = {
 static GOptionEntry statement_entries[] = {
     {"rows", 'r', 0, G_OPTION_ARG_INT, &rows,
         "Split the INSERT statement into this many rows.", NULL},
+    {"insert-ignore", 0, 0, G_OPTION_ARG_NONE, &insert_ignore,
+        "Restore rows with INSERT IGNORE and LOAD DATA ... IGNORE, so rows whose key is already in the table are skipped. Statements dumped with REPLACE or INSERT IGNORE are not changed", NULL},
     {"queries-per-transaction", 'q', 0, G_OPTION_ARG_INT, &commit_count,
         "Number of queries per transaction, default 1000. 0 or 1 restores in autocommit mode, so --max-transaction-size and the transaction replay of --retry-count do not apply", NULL},
     {"max-statement-size", 0, 0, G_OPTION_ARG_INT, &max_statement_size,

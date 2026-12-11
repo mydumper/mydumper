@@ -375,6 +375,7 @@ static void print_defaults_arguments()
   print_string("exec-per-thread-extension", exec_per_thread_extension);
 
   print_int("rows", rows, rows == 0);
+  print_bool("insert-ignore", insert_ignore);
   print_int("queries-per-transaction", commit_count, FALSE);
   print_int("max-statement-size", max_statement_size, max_statement_size == 0);
   print_int("max-transaction-size", max_transaction_size, FALSE);
