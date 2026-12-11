@@ -57,6 +57,55 @@ static guint   max_decompressors = 0;
 
 GHashTable *local_set_session_hash = NULL;
 
+// The engine a CREATE TABLE without ENGINE= is created with: in ANSI mode
+// SHOW CREATE TABLE omits it (#2301). It decides whether the table is
+// transactional, for --optimize-keys, --skip-indexes and --skip-constraints.
+gchar        *default_storage_engine = NULL;
+static gchar *global_default_storage_engine = NULL;
+
+// A value from [myloader_session_variables] or [myloader_global_variables],
+// which can be quoted.
+static gchar *engine_from_variable_value(const gchar *value)
+{
+  if (value == NULL)
+    return NULL;
+  gchar *engine = g_strstrip(g_strdup(value));
+  gsize  len = strlen(engine);
+  if (len >= 2 && (engine[0] == '\'' || engine[0] == '"') && engine[len - 1] == engine[0])
+  {
+    memmove(engine, engine + 1, len - 2);
+    engine[len - 2] = '\0';
+  }
+  if (!strlen(engine))
+  {
+    g_free(engine);
+    return NULL;
+  }
+  return engine;
+}
+
+void initialize_default_storage_engine(MYSQL *conn, GHashTable *set_global_hash)
+{
+  global_default_storage_engine = engine_from_variable_value(g_hash_table_lookup(set_global_hash, "DEFAULT_STORAGE_ENGINE"));
+  if (global_default_storage_engine == NULL)
+  {
+    struct M_ROW *mr = m_store_result_row(conn, "SELECT @@GLOBAL.default_storage_engine", m_warning, m_warning, "Not able to get default_storage_engine", NULL);
+    if (mr->row && mr->row[0])
+      global_default_storage_engine = g_strdup(mr->row[0]);
+    m_store_result_row_free(mr);
+  }
+  default_storage_engine = global_default_storage_engine;
+}
+
+// The session value wins: it is the one CREATE TABLE uses. It can come from the
+// configuration file or from the metadata of the backup.
+static void resolve_default_storage_engine()
+{
+  gchar *session_engine = engine_from_variable_value(g_hash_table_lookup(local_set_session_hash, "DEFAULT_STORAGE_ENGINE"));
+  default_storage_engine = session_engine ? session_engine : global_default_storage_engine;
+  trace("Tables without ENGINE= will be created with the %s engine", default_storage_engine ? default_storage_engine : "default");
+}
+
 void initialize_process(struct configuration *c, GHashTable *set_session_hash)
 {
   local_set_session_hash = set_session_hash;
@@ -319,6 +368,8 @@ static gboolean parse_create_table_from_file(struct db_table *dbt, gchar *filena
               data = tmp_data;
             }
           }
+          if (dbt->engine)
+            set_create_table_engine(data, dbt->engine);
         }
         if (optimize_keys || skip_constraints || skip_indexes)
         {
@@ -338,7 +389,7 @@ static gboolean parse_create_table_from_file(struct db_table *dbt, gchar *filena
           {
             // Processing CREATE TABLE statement
             int flag =  // process_create_table_statement(data->str, create_table_statement, alter_table_statement, alter_table_constraint_statement, dbt, (dbt->rows == 0 || dbt->rows >= 1000000 || skip_constraints || skip_indexes));
-                global_process_create_table_statement(data->str, create_table_statement, alter_table_statement, alter_table_constraint_statement, dbt->source_table_name ? dbt->source_table_name : dbt->create_table_name, TRUE, table_option_modifier);
+                global_process_create_table_statement(data->str, create_table_statement, alter_table_statement, alter_table_constraint_statement, dbt->source_table_name ? dbt->source_table_name : dbt->create_table_name, TRUE, table_option_modifier, default_storage_engine);
             if (flag & IS_TRX_TABLE)
             {
               trace("IS_TRX_TABLE: %s.%s", dbt->database->target_database, dbt->source_table_name);
@@ -909,6 +960,10 @@ void process_metadata_global_filename(gchar *file, GOptionContext *local_context
     }
     g_free(group);
   }
+
+  // Before the schema files are released to be parsed
+  if (is_global)
+    resolve_default_storage_engine();
 
   if (stream)
     metadata_has_been_processed();

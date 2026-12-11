@@ -34,6 +34,7 @@ struct db_table
   gchar                      *source_table_name;
   gchar                      *table_filename;
   gchar                      *create_table_name;
+  gchar                      *engine;  // engine= of the table in the configuration file
   struct object_scope         object_to_import;
   guint64                     rows;
   guint64                     rows_inserted;

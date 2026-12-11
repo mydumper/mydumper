@@ -280,6 +280,7 @@ void load_per_table_info_from_key_file(GKeyFile *kf, GHashTable *cpt, struct fun
               (g_strcmp0(keys[j], COLUMNS_ON_INSERT) == 0) ||
               (g_strcmp0(keys[j], OBJECT_TO_EXPORT) == 0) ||
               (g_strcmp0(keys[j], OBJECT_TO_IMPORT) == 0) ||
+              (g_strcmp0(keys[j], ENGINE) == 0) ||
               (g_strcmp0(keys[j], ROWS) == 0))
           {
             value = g_key_file_get_value(kf, groups[i], keys[j], &error);
@@ -1689,17 +1690,86 @@ void finish_alter_table(GString *alter_table_statement)
   g_string_append(alter_table_statement, ";\n");
 }
 
-int global_process_create_table_statement(gchar *statement, GString *create_table_statement, GString *alter_table_statement, GString *alter_table_constraint_statement, gchar *real_table, gboolean split_indexes, gboolean table_option_modifier(GString *))
+// Engine names are compared case-insensitively: the server reports them in its
+// own case (InnoDB, ROCKSDB) and users can write them in any case.
+gboolean is_engine_in_list(GList *engines, const gchar *engine)
+{
+  if (engine == NULL)
+    return FALSE;
+  for (GList *l = engines; l; l = l->next)
+    if (!g_ascii_strcasecmp(l->data, engine))
+      return TRUE;
+  return FALSE;
+}
+
+// Sets the ENGINE of a SHOW CREATE TABLE statement: on its table options line,
+// the first line that starts with ')', adding ENGINE= when it is missing (as in
+// ANSI mode), and on the partition definitions that follow it.
+void set_create_table_engine(GString *statement, const gchar *engine)
+{
+  GRegex *regex = g_regex_new("\\bENGINE\\s*=\\s*\\w+", G_REGEX_CASELESS | G_REGEX_RAW, 0, NULL);
+  gchar  *options_line = g_str_has_prefix(statement->str, ")") ? statement->str : g_strstr_len(statement->str, -1, "\n)");
+  if (options_line == NULL || regex == NULL)
+  {
+    if (regex)
+      g_regex_unref(regex);
+    return;
+  }
+  if (options_line[0] == '\n')
+    options_line++;
+  gsize    offset = options_line - statement->str;
+  gchar   *line_end = g_strstr_len(options_line, -1, "\n");
+  gsize    options_len = line_end ? (gsize)(line_end - options_line) : strlen(options_line);
+  gchar   *options = g_strndup(options_line, options_len);
+  gchar   *engine_option = g_strdup_printf("ENGINE=%s", engine);
+  GString *tail = g_string_new(NULL);
+  if (g_regex_match(regex, options, 0, NULL))
+  {
+    gchar *replaced = g_regex_replace_literal(regex, options, -1, 0, engine_option, 0, NULL);
+    g_string_append(tail, replaced);
+    g_free(replaced);
+  }
+  else
+  {
+    g_string_append_c(tail, ')');
+    g_string_append_c(tail, ' ');
+    g_string_append(tail, engine_option);
+    // keep a space before the options that were already there
+    if (options[1] != '\0' && options[1] != ' ' && options[1] != ';')
+      g_string_append_c(tail, ' ');
+    g_string_append(tail, options + 1);
+  }
+  if (line_end)
+  {
+    gchar *partition_option = g_strdup_printf("ENGINE = %s", engine);
+    gchar *replaced = g_regex_replace_literal(regex, line_end, -1, 0, partition_option, 0, NULL);
+    g_string_append(tail, replaced);
+    g_free(replaced);
+    g_free(partition_option);
+  }
+  g_string_truncate(statement, offset);
+  g_string_append(statement, tail->str);
+  g_string_free(tail, TRUE);
+  g_free(engine_option);
+  g_free(options);
+  g_regex_unref(regex);
+}
+
+// default_engine is the engine the table is created with when the statement
+// has no ENGINE= (SHOW CREATE TABLE omits it in ANSI mode, #2301): the target's
+// default_storage_engine. NULL when unknown.
+int global_process_create_table_statement(gchar *statement, GString *create_table_statement, GString *alter_table_statement, GString *alter_table_constraint_statement, gchar *real_table, gboolean split_indexes, gboolean table_option_modifier(GString *), const gchar *default_engine)
 {
   int     flag = 0;
   gchar **split_file = g_strsplit(statement, "\n", -1);
   gchar  *autoinc_column = NULL;
   append_alter_table(alter_table_statement, real_table);
   append_alter_table(alter_table_constraint_statement, real_table);
-  int    fulltext_counter = 0;
-  int    i = 0;
-  gchar *engine_pos = NULL;
-  guint  index_in_alter_counter = 0;
+  int      fulltext_counter = 0;
+  int      i = 0;
+  gchar   *engine_pos = NULL;
+  gboolean engine_found = FALSE;
+  guint    index_in_alter_counter = 0;
   while (!g_strstr_len(split_file[i], -1, "("))
   {
     i++;
@@ -1760,15 +1830,15 @@ int global_process_create_table_statement(gchar *statement, GString *create_tabl
     if (engine_pos)
     {
       engine_pos += 7;
-      gchar *end_engine_pos = g_strstr_len(engine_pos, -1, " ");
-      if (end_engine_pos)
-        end_engine_pos[0] = '\0';
-      if (g_list_find_custom(optimize_key_engines, engine_pos, (GCompareFunc)g_strcmp0))
+      engine_found = TRUE;
+      gchar *engine = g_strndup(engine_pos, strcspn(engine_pos, " ;,)"));
+      if (is_engine_in_list(optimize_key_engines, engine))
         flag |= IS_TRX_TABLE;
-      if (end_engine_pos)
-        end_engine_pos[0] = ' ';
+      g_free(engine);
     }
   }
+  if (!engine_found && is_engine_in_list(optimize_key_engines, default_engine))
+    flag |= IS_TRX_TABLE;
   if (table_option_modifier)
     table_option_modifier(create_table_statement);
   g_string_replace(create_table_statement, ",\n)", "\n)", 0);
