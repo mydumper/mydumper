@@ -26732,7 +26732,7 @@ jobs:
           export YUM_PATH="yum"
           git config --global user.name "David Ducos"
           git config --global user.email "david.ducos@gmail.com"
-          git checkout HEAD~ yum/rpmmacros
+          git checkout HEAD yum/rpmmacros
           cp yum/rpmmacros ~/.rpmmacros
           git remote set-url origin https://x-access-token:${GITHUB_TOKEN}@github.com/mydumper/mydumper_repo.git
           git reset HEAD
@@ -26746,6 +26746,7 @@ jobs:
           reprepro ${REPREPRO_OPTIONS} includedeb noble /tmp/package/mydumper*noble*deb
           reprepro ${REPREPRO_OPTIONS} includedeb resolute /tmp/package/mydumper*resolute*deb
           git add $(find -type f)
+          git ls-files pool | { grep -vxF -f <(grep -h ^Filename: $(find dists -name Packages) | cut -d" " -f2) || true; } | xargs -r git rm -q --cached
           cd ${BASE_PATH}
           cd ${DEBIAN_PATH}
           git checkout conf dists db 
@@ -26753,6 +26754,7 @@ jobs:
           reprepro ${REPREPRO_OPTIONS} includedeb bookworm /tmp/package/mydumper*bookworm*deb 
           reprepro ${REPREPRO_OPTIONS} includedeb trixie /tmp/package/mydumper*trixie*deb
           git add $(find -type f)
+          git ls-files pool | { grep -vxF -f <(grep -h ^Filename: $(find dists -name Packages) | cut -d" " -f2) || true; } | xargs -r git rm -q --cached
           cd ${BASE_PATH}
           cd ${YUM_PATH}
           gpg --export -a 79EA15C0E82E34BA > key.asc
@@ -26761,6 +26763,7 @@ jobs:
           mkdir -p 7/${DIR_SUFFIX}/
           cp /tmp/package/mydumper*el7*rpm 7/${DIR_SUFFIX}/
           cd 7/${DIR_SUFFIX}/
+          git rm -q --cached --ignore-unmatch -- ":(glob)*.rpm"
           rpm --addsign  *.rpm
           git add *.rpm
           createrepo_c --update . 
@@ -26770,6 +26773,7 @@ jobs:
           mkdir -p 8/${DIR_SUFFIX}/
           cp /tmp/package/mydumper*el8*rpm 8/${DIR_SUFFIX}/
           cd 8/${DIR_SUFFIX}/
+          git rm -q --cached --ignore-unmatch -- ":(glob)*.rpm"
           rpm --addsign  *.rpm
           git add *.rpm
           createrepo_c --update . 
@@ -26779,6 +26783,7 @@ jobs:
           mkdir -p 9/${DIR_SUFFIX}/
           cp /tmp/package/mydumper*el9*rpm 9/${DIR_SUFFIX}/
           cd 9/${DIR_SUFFIX}/
+          git rm -q --cached --ignore-unmatch -- ":(glob)*.rpm"
           rpm --addsign  *.rpm
           git add *.rpm
           createrepo_c --update . 
@@ -26788,6 +26793,7 @@ jobs:
           mkdir -p 10/${DIR_SUFFIX}/
           cp /tmp/package/mydumper*el10*rpm 10/${DIR_SUFFIX}/
           cd 10/${DIR_SUFFIX}/
+          git rm -q --cached --ignore-unmatch -- ":(glob)*.rpm"
           rpm --addsign  *.rpm
           git add *.rpm
           createrepo_c --update . 
