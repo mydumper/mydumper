@@ -191,6 +191,12 @@ set_property(TARGET test_index_tail_connections APPEND_STRING PROPERTY LINK_FLAG
 target_link_libraries(test_index_tail_connections ${GLIB2_LIBRARIES} ${GTHREAD2_LIBRARIES})
 add_test(NAME index_tail_connections COMMAND test_index_tail_connections)
 
+add_executable(test_idle_connections test/unit/test_idle_connections.c)
+target_compile_options(test_idle_connections PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)
+set_property(TARGET test_idle_connections APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
+target_link_libraries(test_idle_connections ${GLIB2_LIBRARIES} ${GTHREAD2_LIBRARIES})
+add_test(NAME idle_connections COMMAND test_idle_connections)
+
 add_executable(test_trigger_checksum_flags test/unit/test_trigger_checksum_flags.c src/myloader/myloader_table.c)
 target_link_libraries(test_trigger_checksum_flags ${GLIB2_LIBRARIES} ${GTHREAD2_LIBRARIES})
 add_test(NAME trigger_checksum_flags COMMAND test_trigger_checksum_flags)
@@ -276,6 +282,11 @@ set_tests_properties(alter_during_lock_all_dump_skip_ddl_locks PROPERTIES
 # compatible server; skipped without one.
 add_test(NAME split_string_pk_rows
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_split_string_pk_rows.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# myloader --insert-ignore restores a dump again into a table that already
+# holds some of its rows: the missing rows come back, the others are kept.
+# Needs a MySQL-compatible server; skipped without one.
+add_test(NAME myloader_insert_ignore
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_insert_ignore.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 
 add_test(NAME string_pk_chunk_validation
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_string_pk_chunk_validation.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)

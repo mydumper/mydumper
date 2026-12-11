@@ -264,6 +264,10 @@ static GOptionEntry threads_entries[] = {
         "Set the command that will receive by STDIN from the input file and write in the STDOUT", NULL},
     {"exec-per-thread-extension", 0, 0, G_OPTION_ARG_STRING, &exec_per_thread_extension,
         "Set the input file extension when --exec-per-thread is used. Otherwise it will be ignored", NULL},
+    {"idle-connection-log-threshold", 0, 0, G_OPTION_ARG_INT, &idle_connection_log_threshold,
+        "Log how many connections have been waiting for work for more than this amount of seconds, every time that amount changes. "
+        "0 disables it. Default: 30",
+        NULL},
     {NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL}};
 
 static GOptionEntry execution_entries[] = {
@@ -351,6 +355,8 @@ static GOptionEntry filter_entries[] = {
 static GOptionEntry statement_entries[] = {
     {"rows", 'r', 0, G_OPTION_ARG_INT, &rows,
         "Split the INSERT statement into this many rows.", NULL},
+    {"insert-ignore", 0, 0, G_OPTION_ARG_NONE, &insert_ignore,
+        "Restore rows with INSERT IGNORE and LOAD DATA ... IGNORE, so rows whose key is already in the table are skipped. Statements dumped with REPLACE or INSERT IGNORE are not changed", NULL},
     {"queries-per-transaction", 'q', 0, G_OPTION_ARG_INT, &commit_count,
         "Number of queries per transaction, default 1000. 0 or 1 restores in autocommit mode, so --max-transaction-size and the transaction replay of --retry-count do not apply", NULL},
     {"max-statement-size", 0, 0, G_OPTION_ARG_INT, &max_statement_size,

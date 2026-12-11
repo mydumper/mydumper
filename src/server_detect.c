@@ -192,7 +192,16 @@ static void detect_server_version(MYSQL *conn)
       sver = g_strsplit(_version, ".", 3);
     }
     else
-      sver = g_strsplit("0.0.0", ".", 3);
+    {
+      // A MySQL fork whose name we do not know, such as GreatSQL: its
+      // @@version still tells which statements it accepts. Issue #2288.
+      sver = _version ? g_strsplit(_version, ".", 3) : NULL;
+      if (sver == NULL || g_strv_length(sver) != 3)
+      {
+        g_strfreev(sver);
+        sver = g_strsplit("0.0.0", ".", 3);
+      }
+    }
   }
   else
     sver = g_strsplit(mr->row[1], ".", 3);

@@ -81,6 +81,8 @@ struct connection_data
   // rolls the whole transaction back (deadlock, failed COMMIT). Issue #1925.
   GPtrArray *replay;
   guint64    replay_size;
+  // Monotonic time the connection was last returned to the pool. Issue #2356.
+  gint64 idle_since;
 };
 
 struct replication_statements
