@@ -797,7 +797,7 @@ static int restore_insert(struct connection_data *cd, struct thread_data *td, GS
   guint  tr = 0, current_offset_line = offset_line - 1;
   gchar *current_line = next_line;
 
-  if (insert_ignore && g_str_has_prefix(insert_statement_prefix, "INSERT INTO "))
+  if ((insert_ignore || dbt->checkpoint_ignore) && g_str_has_prefix(insert_statement_prefix, "INSERT INTO "))
   {
     gchar *ignore_prefix = g_strconcat("INSERT IGNORE", insert_statement_prefix + strlen("INSERT"), NULL);
     g_free(insert_statement_prefix);
@@ -1373,7 +1373,7 @@ int restore_data_from_mydumper_file(struct thread_data *td, const char *filename
             //              g_free(fifo_name);
           }
 
-          if (insert_ignore)
+          if (insert_ignore || (td->dbt && td->dbt->checkpoint_ignore))
           {
             // mydumper writes INTO TABLE right after the file name, so neither REPLACE nor IGNORE is there yet
             gchar *into = strstr(data->str, " INTO TABLE ");

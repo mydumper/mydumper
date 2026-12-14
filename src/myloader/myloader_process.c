@@ -29,6 +29,7 @@
 
 #include "myloader/myloader.h"
 #include "myloader/myloader_arguments.h"
+#include "myloader/myloader_checkpoint.h"
 #include "myloader/myloader_common.h"
 #include "myloader/myloader_control_job.h"
 #include "myloader/myloader_database.h"
@@ -740,6 +741,9 @@ void process_metadata_global_filename(gchar *file, GOptionContext *local_context
   gchar *path = g_build_filename(directory, file, NULL);
   trace("Reading metadata: %s", path);
   GKeyFile *kf = load_config_file(path);
+  // Before it is removed in --stream
+  if (is_global)
+    checkpoint_set_backup_id(path);
   g_free(path);
   if (kf == NULL)
   {
