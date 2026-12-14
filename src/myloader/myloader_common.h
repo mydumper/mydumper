@@ -51,4 +51,5 @@ gboolean is_in_ignore_set_list(gchar *haystack);
 void     remove_ignore_set_session_from_hash(GHashTable *set_session_hash);
 void     execute_replication_commands(MYSQL *conn, gchar *statement, const gchar *message);
 gboolean should_ignore_set_statement(GString *data);
+gboolean target_supports_insert_history();
 #endif

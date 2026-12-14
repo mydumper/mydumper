@@ -51,6 +51,7 @@ struct db_table
   struct object_scope object_to_export;
   GString            *select_fields;
   gboolean            complete_insert;
+  gboolean            dump_history;  // #932: FOR SYSTEM_TIME ALL, with ROW START and ROW END
   GString            *insert_statement;
   GString            *load_data_header;
   GString            *load_data_suffix;

@@ -53,6 +53,7 @@ guint        statement_size = STATEMENT_BUFFER_INITIAL_SIZE;
 guint64      max_statement_size = 0;
 GMutex      *max_statement_size_mutex = NULL;
 guint        complete_insert = 0;
+gboolean     system_versioning_history = FALSE;
 guint        chunk_filesize = 0;
 gboolean     load_data = FALSE;
 gboolean     csv = FALSE;
@@ -1423,7 +1424,7 @@ void write_table_job_into_file(struct table_job *tj)
   /* Ghm, not sure if this should be statement_size - but default isn't too big
    * for now */
   /* Poor man's database code */
-  MYSQL_RES *result = m_use_result(conn, query = g_strdup_printf("SELECT %s %s FROM %s%s%s.%s%s%s %s %s %s %s %s %s %s %s %s %s %s", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", tj->dbt->select_fields ? tj->dbt->select_fields->str : "*", identifier_quote_character_str, tj->dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, tj->dbt->table, identifier_quote_character_str, tj->partition ? tj->partition : "", (tj->where->len || where_option || tj->dbt->where) ? "WHERE" : "", tj->where->len ? tj->where->str : "", (tj->where->len && where_option) ? "AND" : "", where_option ? where_option : "", ((tj->where->len || where_option) && tj->dbt->where) ? "AND" : "", tj->dbt->where ? tj->dbt->where : "", order_by_primary_key && tj->dbt->primary_key_separated_by_comma ? " ORDER BY " : "", order_by_primary_key && tj->dbt->primary_key_separated_by_comma ? tj->dbt->primary_key_separated_by_comma : "", tj->dbt->limit ? "LIMIT" : "", tj->dbt->limit ? tj->dbt->limit : ""), m_warning, "Failed to execute query", NULL);
+  MYSQL_RES *result = m_use_result(conn, query = g_strdup_printf("SELECT %s %s FROM %s%s%s.%s%s%s %s %s %s %s %s %s %s %s %s %s %s %s", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", tj->dbt->select_fields ? tj->dbt->select_fields->str : "*", identifier_quote_character_str, tj->dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, tj->dbt->table, identifier_quote_character_str, tj->partition ? tj->partition : "", tj->dbt->dump_history ? "FOR SYSTEM_TIME ALL" : "", (tj->where->len || where_option || tj->dbt->where) ? "WHERE" : "", tj->where->len ? tj->where->str : "", (tj->where->len && where_option) ? "AND" : "", where_option ? where_option : "", ((tj->where->len || where_option) && tj->dbt->where) ? "AND" : "", tj->dbt->where ? tj->dbt->where : "", order_by_primary_key && tj->dbt->primary_key_separated_by_comma ? " ORDER BY " : "", order_by_primary_key && tj->dbt->primary_key_separated_by_comma ? tj->dbt->primary_key_separated_by_comma : "", tj->dbt->limit ? "LIMIT" : "", tj->dbt->limit ? tj->dbt->limit : ""), m_warning, "Failed to execute query", NULL);
 
   if (!result)
   {

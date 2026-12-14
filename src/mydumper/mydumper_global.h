@@ -127,6 +127,7 @@ extern GString      *set_session;
 extern gchar        *sql_mode;
 extern guint         char_chunk;
 extern guint         complete_insert;
+extern gboolean      system_versioning_history;
 extern guint         dump_number;
 extern guint         errors;
 extern guint         num_threads;

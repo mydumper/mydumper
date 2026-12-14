@@ -805,3 +805,10 @@ char *show_warnings_if_possible(MYSQL *conn)
   }
   return g_string_free(_error, FALSE);
 }
+
+// #932: system_versioning_insert_history, which allows to restore the
+// history of the system-versioned tables, exists since MariaDB 10.11
+gboolean target_supports_insert_history()
+{
+  return get_product() == SERVER_TYPE_MARIADB && (get_major() > 10 || (get_major() == 10 && get_secondary() >= 11));
+}
