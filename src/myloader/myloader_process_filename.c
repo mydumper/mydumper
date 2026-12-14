@@ -21,6 +21,7 @@
 #include "myloader/myloader_process_filename.h"
 
 #include "myloader/myloader.h"
+#include "myloader/myloader_checkpoint.h"
 #include "myloader/myloader_common.h"
 #include "myloader/myloader_control_job.h"
 #include "myloader/myloader_database.h"
@@ -158,6 +159,9 @@ static enum file_type get_file_type(const char *filename)
 
   if (strcmp(filename, "all-schema-create-tablespace.sql") == 0)
     return SCHEMA_TABLESPACE;
+
+  if (strcmp(filename, CHECKPOINT_DEFAULT_FILENAME) == 0)
+    return IGNORED;
 
   if (strcmp(filename, "resume") == 0)
   {

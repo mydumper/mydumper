@@ -21,6 +21,7 @@
 
 #include "myloader/myloader_worker_loader_main.h"
 
+#include "myloader/myloader_checkpoint.h"
 #include "myloader/myloader_common.h"
 #include "myloader/myloader_control_job.h"
 #include "myloader/myloader_database.h"
@@ -248,6 +249,7 @@ gboolean give_me_next_data_job_conf(struct configuration *conf, struct restore_j
       if (all_jobs_are_enqueued && dbt->current_threads == 0 && (g_atomic_int_get(&(dbt->remaining_jobs)) == 0))
       {
         dbt->schema_state = DATA_DONE;
+        checkpoint_mark_object_done(CHECKPOINT_DATA, dbt->database->target_database, dbt->source_table_name);
         enqueue_index_for_dbt_if_possible(dbt);
         trace("%s.%s queuing indexes, voting for finish", dbt->database->target_database, dbt->source_table_name);
       }

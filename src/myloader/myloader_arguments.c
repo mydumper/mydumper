@@ -23,6 +23,7 @@
 
 #include "myloader/myloader_arguments.h"
 
+#include "myloader/myloader_checkpoint.h"
 #include "myloader/myloader_deps.h"
 #include "myloader/myloader_global.h"
 
@@ -145,6 +146,10 @@ gboolean arguments_callback(const gchar *option_name, const gchar *value, gpoint
       return TRUE;
     g_critical("--encryption-option accepts: convert (default), remove, keep");
   }
+  else if (!g_strcmp0(option_name, "--checkpoint-file"))
+  {
+    return checkpoint_set_file(value);
+  }
   else if (!g_strcmp0(option_name, "--ignore-set"))
   {
     gchar **ignore_set_items = g_strsplit(value, ",", 0);
@@ -232,7 +237,9 @@ static GOptionEntry entries[] = {
     {"show-warnings", 0, 0, G_OPTION_ARG_NONE, &show_warnings,
         "If enabled, during INSERT IGNORE the warnings will be printed", NULL},
     {"resume", 0, 0, G_OPTION_ARG_NONE, &resume,
-        "Expect to find resume file in backup dir and will only process those files", NULL},
+        "Expect to find resume file in backup dir and will only process those files. With --checkpoint-file, continue from the checkpoint file instead", NULL},
+    {"checkpoint-file", 0, G_OPTION_FLAG_OPTIONAL_ARG, G_OPTION_ARG_CALLBACK, &arguments_callback,
+        "Append the restore progress to this file, so --resume can continue after a crash. Default: " CHECKPOINT_DEFAULT_FILENAME " in the backup directory. A file name is needed with --stream", NULL},
     {"kill-at-once", 'k', 0, G_OPTION_ARG_NONE, &kill_at_once,
         "When Ctrl+c is pressed it immediately terminates the process", NULL},
     {"mysqldump", 0, 0, G_OPTION_ARG_NONE, &mysqldump,

@@ -31,6 +31,7 @@
 #include "myloader/myloader.h"
 
 #include "myloader/myloader_arguments.h"
+#include "myloader/myloader_checkpoint.h"
 #include "myloader/myloader_common.h"
 #include "myloader/myloader_control_job.h"
 #include "myloader/myloader_database.h"
@@ -398,6 +399,7 @@ static void print_defaults_arguments()
   print_string("database", target_db);
   print_bool("show-warnings", show_warnings);
   print_bool("resume", resume);
+  print_bool("checkpoint-file", checkpoint);
   print_bool("kill-at-once", kill_at_once);
   print_bool("mysqldump", mysqldump);
   GList *source_data_list = NULL;
@@ -709,7 +711,12 @@ int main(int argc, char *argv[])
   conf.table_hash = g_hash_table_new(g_str_hash, g_str_equal);
   conf.table_hash_mutex = g_mutex_new();
 
-  if (g_file_test("resume", G_FILE_TEST_EXISTS))
+  if (checkpoint)
+  {
+    if (g_file_test("resume", G_FILE_TEST_EXISTS))
+      m_critical("A resume file was found: it can not be used with --checkpoint-file. Remove it to continue from the checkpoint file");
+  }
+  else if (g_file_test("resume", G_FILE_TEST_EXISTS))
   {
     if (!resume)
     {
@@ -739,7 +746,7 @@ int main(int argc, char *argv[])
 
   if (stream)
   {
-    if (resume)
+    if (resume && !checkpoint)
     {
       m_critical("We don't expect to find resume files in a stream scenario");
     }
@@ -789,6 +796,7 @@ int main(int argc, char *argv[])
     execute_replication_commands(conn, replication_statements->start_replica_until->str, "start replica until");
   }
 
+  checkpoint_initialize();
   start_connection_pool();
   if (disable_redo_log)
   {
@@ -863,6 +871,7 @@ int main(int argc, char *argv[])
   wait_post_worker_to_finish();
   // Every restore job is done: the connections are expected to be idle from now on.
   stop_idle_connection_monitor();
+  checkpoint_finish(errors == 0);
   //  wait_control_job();
   g_async_queue_unref(conf.ready);
   conf.ready = NULL;
