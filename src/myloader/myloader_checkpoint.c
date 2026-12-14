@@ -41,6 +41,8 @@ static GMutex      checkpoint_mutex;
 static GHashTable *done_objects = NULL;  // "<kind>\t<database>\t<table>" -> TRUE
 static GHashTable *done_files = NULL;    // data file -> "<database>\t<table>"
 static MYSQL      *checkpoint_conn = NULL;
+// The server is queried under its own lock, so a query never delays a record
+static GMutex checkpoint_conn_mutex;
 
 gboolean checkpoint_set_file(const gchar *value)
 {
@@ -216,11 +218,12 @@ void checkpoint_initialize(void)
   {
     load_checkpoint();
     resuming = TRUE;
-    checkpoint_conn = mysql_init(NULL);
-    m_connect(checkpoint_conn);
-    execute_gstring(checkpoint_conn, set_session);
     g_message("Resuming the restore from %s: %u data files were restored", checkpoint_path, g_hash_table_size(done_files));
   }
+  // To know whether a table was already in the target before it is created
+  checkpoint_conn = mysql_init(NULL);
+  m_connect(checkpoint_conn);
+  execute_gstring(checkpoint_conn, set_session);
   checkpoint_fd = g_open(checkpoint_path, O_WRONLY | O_APPEND | O_CREAT, 0644);
   if (checkpoint_fd < 0)
     m_critical("Checkpoint file %s could not be opened: %s", checkpoint_path, g_strerror(errno));
@@ -320,7 +323,7 @@ enum checkpoint_table_state checkpoint_table_state(const gchar *database, const 
 {
   gchar *escaped_database = g_new(gchar, strlen(database) * 2 + 1);
   gchar *escaped_table = g_new(gchar, strlen(table) * 2 + 1);
-  g_mutex_lock(&checkpoint_mutex);
+  g_mutex_lock(&checkpoint_conn_mutex);
   mysql_ping(checkpoint_conn);
   mysql_real_escape_string(checkpoint_conn, escaped_database, database, strlen(database));
   mysql_real_escape_string(checkpoint_conn, escaped_table, table, strlen(table));
@@ -343,7 +346,7 @@ enum checkpoint_table_state checkpoint_table_state(const gchar *database, const 
   }
   if (result)
     mysql_free_result(result);
-  g_mutex_unlock(&checkpoint_mutex);
+  g_mutex_unlock(&checkpoint_conn_mutex);
   g_free(query);
   g_free(escaped_database);
   g_free(escaped_table);
@@ -352,27 +355,30 @@ enum checkpoint_table_state checkpoint_table_state(const gchar *database, const 
 
 /* An ALTER TABLE running when the previous run died is completed by the server
  * without its record. DDL is atomic (MySQL 8.0, MariaDB 10.6), so an error
- * because what it adds already exists means it was completed. */
+ * because what it adds already exists means it was completed. Each call has its
+ * own connection, so the indexes of several tables are still created at once. */
 gboolean checkpoint_resume_ddl(const gchar *database, GString *statements)
 {
   gboolean ok = TRUE;
   gchar  **statement = g_strsplit(statements->str, ";\n", -1);
-  g_mutex_lock(&checkpoint_mutex);
-  if (mysql_ping(checkpoint_conn) == 0 && mysql_select_db(checkpoint_conn, database) == 0)
+  MYSQL   *conn = mysql_init(NULL);
+  m_connect(conn);
+  execute_gstring(conn, set_session);
+  if (mysql_select_db(conn, database) == 0)
   {
     guint i;
     for (i = 0; statement[i] != NULL && ok; i++)
     {
       if (strlen(statement[i]) <= 2)
         continue;
-      if (mysql_query(checkpoint_conn, statement[i]))
+      if (mysql_query(conn, statement[i]))
       {
-        guint en = mysql_errno(checkpoint_conn);
+        guint en = mysql_errno(conn);
         if (en == 1061 /* ER_DUP_KEYNAME */ || en == 1826 /* ER_FK_DUP_NAME */ || en == 3822 /* ER_CHECK_CONSTRAINT_DUP_NAME */)
-          g_message("Checkpoint: %s already done by the previous run: %s", statement[i], mysql_error(checkpoint_conn));
+          g_message("Checkpoint: %s already done by the previous run: %s", statement[i], mysql_error(conn));
         else
         {
-          g_critical("Checkpoint: %s failed: %s", statement[i], mysql_error(checkpoint_conn));
+          g_critical("Checkpoint: %s failed: %s", statement[i], mysql_error(conn));
           ok = FALSE;
         }
       }
@@ -380,12 +386,26 @@ gboolean checkpoint_resume_ddl(const gchar *database, GString *statements)
   }
   else
   {
-    g_critical("Checkpoint: could not use database %s: %s", database, mysql_error(checkpoint_conn));
+    g_critical("Checkpoint: could not use database %s: %s", database, mysql_error(conn));
     ok = FALSE;
   }
-  g_mutex_unlock(&checkpoint_mutex);
+  mysql_close(conn);
   g_strfreev(statement);
   return ok;
+}
+
+/* P is recorded only for a table that is not in the target yet, so --resume
+ * never drops a table that was there before the restore. Returns TRUE when a
+ * previous run recorded it, as it may then have created it. */
+gboolean checkpoint_table_creating(const gchar *database, const gchar *table)
+{
+  if (!checkpoint)
+    return FALSE;
+  gboolean created_before = checkpoint_object_done(CHECKPOINT_CREATING, database, table) ||
+                            checkpoint_object_done(CHECKPOINT_TABLE, database, table);
+  if (created_before || checkpoint_table_state(database, table) == CHECKPOINT_TABLE_MISSING)
+    checkpoint_mark_object_done(CHECKPOINT_CREATING, database, table);
+  return created_before;
 }
 
 void checkpoint_finish(gboolean success)

@@ -458,9 +458,7 @@ int process_restore_job(struct thread_data *td, struct restore_job *rj)
         // Created or emptied by this run: the data files recorded for it are not in it
         checkpoint_reset_table(dbt->database->target_database, dbt->source_table_name);
         // A previous run that recorded it may have created it: a table that was already there is not dropped
-        gboolean created_before = checkpoint_object_done(CHECKPOINT_CREATING, dbt->database->target_database, dbt->source_table_name) ||
-                                  checkpoint_object_done(CHECKPOINT_TABLE, dbt->database->target_database, dbt->source_table_name);
-        checkpoint_mark_object_done(CHECKPOINT_CREATING, dbt->database->target_database, dbt->source_table_name);
+        gboolean created_before = checkpoint_table_creating(dbt->database->target_database, dbt->source_table_name);
         if (created_before && !overwrite_tables)
         {
           GString *drop = g_string_new("");
@@ -627,10 +625,12 @@ int process_restore_job(struct thread_data *td, struct restore_job *rj)
               dbt->database->target_database, dbt->source_table_name, rj->data.drj->index, dbt->count, rj->filename, progress, total_data_sql_files, total, g_hash_table_size(td->conf->table_hash));
         }
         g_mutex_unlock(progress_mutex);
-        guint errors_before = errors;
+        guint    errors_before = errors;
+        gboolean recorded = FALSE;
         if (checkpoint_file_done(rj->filename))
         {
           trace("Thread %d: skipping %s: restored by a previous run", td->thread_id, rj->filename);
+          recorded = TRUE;
         }
         else if (restore_data_from_file(td, rj->filename, FALSE, dbt->database, DATA_STMT) > 0)
         {
@@ -661,7 +661,11 @@ int process_restore_job(struct thread_data *td, struct restore_job *rj)
         {
           // A failed COMMIT only counts an error: the file must not be marked then
           checkpoint_mark_file_done(dbt->database->target_database, dbt->source_table_name, rj->filename);
+          recorded = TRUE;
         }
+        // Its D record would make --resume load this file again without INSERT IGNORE
+        if (!recorded)
+          dbt->checkpoint_incomplete = TRUE;
       }
       g_atomic_int_dec_and_test(&(dbt->remaining_jobs));
       g_free(rj->data.drj);
@@ -836,6 +840,24 @@ static void release_shutdown_mutex()
   g_mutex_unlock(shutdown_triggered_mutex);
 }
 
+/* The jobs left when the restore is cancelled are never run, so main() would
+   wait for them forever. Like m_critical(), put the global variables back, and
+   the redo log, but not the replication commands of an incomplete restore. */
+static void exit_cancelled_restore()
+{
+  if (main_connection != NULL)
+  {
+    if (disable_redo_log)
+      m_query_warning(main_connection, "ALTER INSTANCE ENABLE INNODB REDO_LOG", "ENABLE INNODB REDO LOG failed");
+    execute_gstring(main_connection, set_global_back);
+  }
+  g_remove(fifo_directory);
+  g_remove(load_data_tmp_directory);
+  message("Shutting down gracefully completed.");
+  release_shutdown_mutex();
+  exit(EXIT_FAILURE);
+}
+
 static void write_resume_file()
 {
   inform_restore_job_running();
@@ -848,9 +870,7 @@ static void write_resume_file()
     while (g_strcmp0(filename, "NO_MORE_FILES") != 0)
       filename = g_async_queue_pop(file_list_to_do);
     message("Progress kept in the checkpoint file: use --resume to continue");
-    message("Shutting down gracefully completed.");
-    release_shutdown_mutex();
-    return;
+    exit_cancelled_restore();
   }
   message("Writing resume.partial file");
   gchar *p = g_strdup("resume.partial"), *p2 = g_strdup("resume");
@@ -870,8 +890,7 @@ static void write_resume_file()
   }
   g_free(p);
   g_free(p2);
-  message("Shutting down gracefully completed.");
-  release_shutdown_mutex();
+  exit_cancelled_restore();
 }
 
 static struct signal_prompt restore_signal_prompt = {

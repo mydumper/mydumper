@@ -168,6 +168,7 @@ gboolean append_new_db_table(struct db_table **p_dbt, struct database *_database
 
       dbt->is_view = FALSE;
       dbt->checkpoint_ignore = FALSE;
+      dbt->checkpoint_incomplete = FALSE;
       dbt->is_sequence = FALSE;
       dbt->in_ready_queue = FALSE;
     }

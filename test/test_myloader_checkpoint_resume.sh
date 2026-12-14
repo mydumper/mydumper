@@ -18,6 +18,9 @@
 #   - a --resume after a run killed between the record of a table it was
 #     about to create and the record of its creation must restore it
 #   - the same with --stream, where the checkpoint file name is required
+#   - a table already in the target must not be dropped by --resume
+#   - a restore cancelled with SIGTERM must exit, keep the checkpoint file, and
+#     be continued by --resume
 #
 # Usage: test/test_myloader_checkpoint_resume.sh <mydumper> <myloader>
 # Connection: $MYSQL_HOST, $MYSQL_TCP_PORT, $MYSQL_USER, $MYSQL_PASSWORD
@@ -281,6 +284,59 @@ else
     [[ -e "${workdir}/stream.checkpoint" ]] && fail "the --stream checkpoint file was not removed after the restore completed"
   fi
 fi
+
+# 7. A table already in the target is not recorded as created by myloader, so
+# --resume never drops it
+rm -f "${checkpoint_file}"
+sql "SET FOREIGN_KEY_CHECKS = 0; DROP DATABASE IF EXISTS \`${dst_db}\`; CREATE DATABASE \`${dst_db}\`;
+     CREATE TABLE \`${dst_db}\`.big (id INT PRIMARY KEY, a VARCHAR(100), b INT);
+     INSERT INTO \`${dst_db}\`.big VALUES (-1, 'not restored by myloader', 0)"
+if restore existing; then
+  fail "myloader restored over a table that was already in the target"
+fi
+grep -q "^P	${dst_db}	big$" "${checkpoint_file}" 2>/dev/null &&
+  fail "the checkpoint file records the creation of ${dst_db}.big, which was already in the target"
+restore existing_resume --resume
+[[ "$(sql "SELECT COUNT(*) FROM \`${dst_db}\`.big WHERE id = -1")" == "1" ]] ||
+  fail "myloader --resume dropped ${dst_db}.big, which was already in the target"
+
+# 8. SIGTERM (Ctrl+c without a terminal) stops the restore, keeps the
+# checkpoint file, and --resume continues it
+rm -f "${checkpoint_file}"
+sql "SET FOREIGN_KEY_CHECKS = 0; DROP DATABASE IF EXISTS \`${dst_db}\`"
+"${myloader_bin}" "${myloader_args[@]}" </dev/null >"${workdir}/cancelled.log" 2>&1 &
+loader_pid=$!
+for _ in $(seq 1 $((wait_timeout * 20))); do
+  grep -q "^F	${dst_db}	big	" "${checkpoint_file}" 2>/dev/null && break
+  kill -0 "${loader_pid}" 2>/dev/null || break
+  sleep 0.05
+done
+if ! kill -TERM "${loader_pid}" 2>/dev/null; then
+  fail "the restore ended before it could be cancelled"
+else
+  for _ in $(seq 1 "${wait_timeout}"); do
+    kill -0 "${loader_pid}" 2>/dev/null || break
+    sleep 1
+  done
+  if kill -0 "${loader_pid}" 2>/dev/null; then
+    fail "myloader did not exit ${wait_timeout}s after SIGTERM:"
+    tail -3 "${workdir}/cancelled.log" >&2
+  elif wait "${loader_pid}"; then
+    fail "myloader exited with 0 after it was cancelled"
+  elif [[ ! -e "${checkpoint_file}" ]]; then
+    fail "the checkpoint file was removed when the restore was cancelled"
+  elif ! restore cancelled_resume --resume; then
+    fail "myloader --resume after a cancelled restore exited with $?:"
+    tail -3 "${workdir}/cancelled_resume.log" >&2
+  else
+    checksum="SELECT COUNT(*), COALESCE(SUM(CRC32(CONCAT_WS('#', id, a, b))), 0) FROM"
+    src="$(sql "${checksum} \`${src_db}\`.big")"
+    dst="$(sql "${checksum} \`${dst_db}\`.big")"
+    [[ -n "${src}" && "${src}" == "${dst}" ]] || fail "${dst_db}.big differs from the source after a cancelled restore was resumed: ${dst:-error}, expected ${src:-error}"
+  fi
+fi
+kill -9 "${loader_pid}" 2>/dev/null
+loader_pid=""
 
 if [[ "${failures}" -ne 0 ]]; then
   echo "checkpoint resume test: ${failures} failure(s)" >&2

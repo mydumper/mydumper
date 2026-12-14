@@ -54,6 +54,7 @@ void                        checkpoint_mark_file_done(const gchar *database, con
 void                        checkpoint_reset_table(const gchar *database, const gchar *table);
 enum checkpoint_table_state checkpoint_table_state(const gchar *database, const gchar *table);
 gboolean                    checkpoint_resume_ddl(const gchar *database, GString *statements);
+gboolean                    checkpoint_table_creating(const gchar *database, const gchar *table);
 void                        checkpoint_finish(gboolean success);
 
 #endif

@@ -871,7 +871,7 @@ int main(int argc, char *argv[])
   wait_post_worker_to_finish();
   // Every restore job is done: the connections are expected to be idle from now on.
   stop_idle_connection_monitor();
-  checkpoint_finish(errors == 0);
+  checkpoint_finish(errors == 0 && !shutdown_triggered);
   //  wait_control_job();
   g_async_queue_unref(conf.ready);
   conf.ready = NULL;
