@@ -680,6 +680,9 @@ int main(int argc, char *argv[])
   //  conf_per_table=g_hash_table_new ( g_str_hash, g_str_equal );
   if (key_file != NULL)
     load_per_table_info_from_key_file(key_file, conf_per_table, NULL);
+  // The schema files are parsed before the variables are set on the server,
+  // so the default engine is taken from the configuration first.
+  initialize_default_storage_engine(conn, set_global_hash);
   if (max_transaction_size == 0)
     m_critical("--max-transaction-size must be at least 1 (MB)");
   cap_transaction_size_to_server_limit(conn);

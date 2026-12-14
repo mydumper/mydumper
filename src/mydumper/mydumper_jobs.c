@@ -310,12 +310,12 @@ static void write_table_definition_into_file(MYSQL *conn, struct db_table *dbt, 
   GString *alter_table_statement = g_string_sized_new(statement_size);
   GString *alter_table_constraint_statement = g_string_sized_new(statement_size);
   GString *create_table_statement = g_string_sized_new(statement_size);
-  int      flag = global_process_create_table_statement(statement->str, create_table_statement, alter_table_statement, alter_table_constraint_statement, dbt->table, TRUE, NULL);
-  if (!dbt->is_view && !(flag & IS_TRX_TABLE) && trx_tables && sync_thread_lock_mode != NO_LOCK)
+  int      flag = global_process_create_table_statement(statement->str, create_table_statement, alter_table_statement, alter_table_constraint_statement, dbt->table, TRUE, NULL, NULL);
+  if (!dbt->is_view && !dbt->is_transactional && trx_tables && sync_thread_lock_mode != NO_LOCK)
   {
     m_critical("Non transactional table found: `%s`.`%s` on a consistent backup attempt. Restart backup using --trx-tables=0 to indicate that you have non transactional tables.", dbt->database->source_database, dbt->table);
   }
-  else if (!dbt->is_view && !(flag & IS_TRX_TABLE) && non_transactional_tables_unlocked)
+  else if (!dbt->is_view && !dbt->is_transactional && non_transactional_tables_unlocked)
   {
     g_warning("Non transactional table `%s`.`%s` is not locked with --sync-thread-lock-mode=SNAP_CLONE, its data might not be consistent with the snapshot", dbt->database->source_database, dbt->table);
   }

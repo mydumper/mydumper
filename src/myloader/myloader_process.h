@@ -35,6 +35,7 @@ struct fifo
 
 // void initialize_process(struct configuration *c);
 void initialize_process(struct configuration *c, GHashTable *set_session_hash);
+void initialize_default_storage_engine(MYSQL *conn, GHashTable *set_global_hash);
 
 void     process_tablespace_filename(char *filename);
 gboolean process_database_filename(char *filename);

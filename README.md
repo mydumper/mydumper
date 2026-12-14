@@ -235,6 +235,19 @@ columns_on_select=qty,price+20
 columns_on_insert=qty,price
 ```
 
+`engine` sets the storage engine myloader creates the table with, replacing the
+one in the schema file (also on its partitions), or adding it when the schema
+file has none, as when the backup was taken with `ANSI` in `sql_mode`:
+```bash
+[`db`.`table`]
+engine = RocksDB
+```
+A table without an engine in its schema file and without `engine` is created
+with the `default_storage_engine` of `[myloader_session_variables]`, else of
+`[myloader_global_variables]`, else of the server. That engine decides, like
+the one in the schema file, whether `--optimize-keys` creates the indexes after
+loading the data (`--optimize-keys-engines`, compared case-insensitively).
+
 IMPORTANT: when using options that don't require an argument like: --no-data or --events, you need to set any value to those variables which will always indicate: TRUE/ON/ENABLE. It is a MISCONCEPTION if you think that adding `--no-data=0` will export data:
 ```
 [mydumper]

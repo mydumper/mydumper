@@ -1256,12 +1256,21 @@ static void *working_thread(struct thread_data *td)
   return NULL;
 }
 
+// The engine comes from SHOW TABLE STATUS, which reports it whatever the
+// sql_mode is; SHOW CREATE TABLE omits it in ANSI mode (#2301).
+static gboolean is_transactional_engine(const gchar *engine)
+{
+  return engine != NULL && (!g_ascii_strcasecmp("InnoDB", engine) || !g_ascii_strcasecmp("TokuDB", engine) || !g_ascii_strcasecmp("ROCKSDB", engine));
+}
+
 static void new_table_to_dump(MYSQL *conn, struct configuration *conf, gboolean is_view, gboolean is_sequence, struct database *database, char *table, char *collation, gchar *ecol)
 {
   struct db_table *dbt = NULL;
   gboolean         b = new_db_table(&dbt, conn, conf, database, table, collation, is_sequence, is_view);
   if (b)
   {
+    // Set before any job of this table is created: the schema job checks it.
+    dbt->is_transactional = !is_view && !is_sequence && is_transactional_engine(ecol);
     // if a view or sequence we care only about schema
     if (is_sequence)
     {
@@ -1278,7 +1287,6 @@ static void new_table_to_dump(MYSQL *conn, struct configuration *conf, gboolean 
       }
       if (views_as_tables)
       {
-        dbt->is_transactional = FALSE;
         g_mutex_lock(non_transactional_table->mutex);
         non_transactional_table->list = g_list_prepend(non_transactional_table->list, dbt);
         non_transactional_table->count++;
@@ -1307,10 +1315,8 @@ static void new_table_to_dump(MYSQL *conn, struct configuration *conf, gboolean 
           {
             create_job_to_dump_checksum(dbt);
           }
-          if (trx_tables ||
-              (ecol != NULL && (!g_ascii_strcasecmp("InnoDB", ecol) || !g_ascii_strcasecmp("TokuDB", ecol))))
+          if (trx_tables || dbt->is_transactional)
           {
-            dbt->is_transactional = TRUE;
             g_mutex_lock(transactional_table->mutex);
             transactional_table->list = g_list_prepend(transactional_table->list, dbt);
             transactional_table->count++;
@@ -1318,7 +1324,6 @@ static void new_table_to_dump(MYSQL *conn, struct configuration *conf, gboolean 
           }
           else
           {
-            dbt->is_transactional = FALSE;
             g_mutex_lock(non_transactional_table->mutex);
             non_transactional_table->list = g_list_prepend(non_transactional_table->list, dbt);
             non_transactional_table->count++;
