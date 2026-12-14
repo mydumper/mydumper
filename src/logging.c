@@ -78,14 +78,11 @@ void write_log_file(const gchar *log_domain, GLogLevelFlags log_level, const gch
   time_t    rawtime;
   struct tm timeinfo;
 
-  // Don't log debug if debugging off
-#if GLIB_CHECK_VERSION(2, 68, 0)
-  if ((log_level & G_LOG_LEVEL_DEBUG) &&
-      g_log_writer_default_would_drop(log_level, log_domain))
+  // Debug messages are written only with --debug
+  if ((log_level & G_LOG_LEVEL_DEBUG) && !debug)
   {
     return;
   }
-#endif
 
   time(&rawtime);
   localtime_r(&rawtime, &timeinfo);
@@ -128,7 +125,7 @@ static gboolean should_log_level(GLogLevelFlags log_level)
   }
   if ((log_level & G_LOG_LEVEL_DEBUG) != 0U)
   {
-    return current_log_verbosity >= 4;
+    return debug;
   }
   if (((log_level & G_LOG_LEVEL_INFO) != 0U) ||
       ((log_level & G_LOG_LEVEL_MESSAGE) != 0U))
@@ -578,6 +575,20 @@ static GLogWriterOutput machine_json_log_writer(GLogLevelFlags log_level,
   return G_LOG_WRITER_HANDLED;
 }
 
+/* Debug messages are printed only with --debug, whatever the verbosity and
+   G_MESSAGES_DEBUG say. */
+static GLogWriterOutput default_log_writer(GLogLevelFlags log_level,
+    const GLogField                                      *fields,
+    gsize                                                 n_fields,
+    gpointer                                              user_data)
+{
+  if ((log_level & G_LOG_LEVEL_DEBUG) && !debug)
+  {
+    return G_LOG_WRITER_HANDLED;
+  }
+  return g_log_writer_default(log_level, fields, n_fields, user_data);
+}
+
 void configure_log_output(guint verbosity)
 {
   current_log_verbosity = verbosity;
@@ -594,7 +605,7 @@ void configure_log_output(guint verbosity)
     }
     else
     {
-      g_log_set_writer_func(g_log_writer_default, NULL, NULL);
+      g_log_set_writer_func(default_log_writer, NULL, NULL);
     }
     writer_initialized = TRUE;
   }

@@ -69,14 +69,13 @@ void set_debug()
 #endif
 }
 
-/* --debug and --verbose 4 mean the same: debug output on, verbosity 4. Called
-   once right after the command line is parsed, so the debug messages written
-   while the defaults file is loaded are kept, and again after the defaults
-   file is loaded, which can set either option. */
+/* --debug turns on the debug output and sets verbosity to 4. --verbose 4
+   alone does not print debug messages. Called once right after the command
+   line is parsed, so the debug messages written while the defaults file is
+   loaded are kept, and again after the defaults file is loaded, which can set
+   --debug. */
 void apply_debug_option()
 {
-  if (verbose >= 4)
-    debug = TRUE;
   if (debug)
   {
     set_debug();

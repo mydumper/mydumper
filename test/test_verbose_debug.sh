@@ -6,9 +6,10 @@
 #    2.72 (el7 to el9, focal, bullseye, buster) it printed nothing, and the
 #    debug messages written while the defaults file is loaded were lost on
 #    every GLib version.
-#  - --verbose 4 is the same as --debug, and --debug sets verbosity to 4 in
-#    both tools (myloader used 3).
-#  - Either option set in the defaults file turns on the other.
+#  - --debug sets verbosity to 4 in both tools (myloader used 3).
+#  - --verbose 4 does not print debug messages, not even with
+#    G_MESSAGES_DEBUG set: only --debug does.
+#  - --debug set in the defaults file works as on the command line.
 #  - --print-defaults prints verbose as a number, not as TRUE.
 #
 # Needs no server: every run passes --help, which exits before connecting.
@@ -32,7 +33,7 @@ empty_cnf="${workdir}/empty.cnf"
 debug_cnf="${workdir}/debug.cnf"
 cat > "${debug_cnf}" <<'EOF'
 [mydumper]
-verbose = 4
+debug = TRUE
 [myloader]
 debug = TRUE
 EOF
@@ -91,10 +92,14 @@ for tool in mydumper myloader; do
 
   expect_debug yes "${tool} --debug" \
     "${bin}" --defaults-file "${empty_cnf}" --debug --help
-  expect_debug yes "${tool} --verbose 4" \
+  expect_debug no "${tool} --verbose 4" \
     "${bin}" --defaults-file "${empty_cnf}" --verbose 4 --help
-  expect_debug yes "${tool} -v 4" \
+  expect_debug no "${tool} -v 4" \
     "${bin}" --defaults-file "${empty_cnf}" -v 4 --help
+  expect_debug no "${tool} -v 4 with G_MESSAGES_DEBUG=all" \
+    env G_MESSAGES_DEBUG=all "${bin}" --defaults-file "${empty_cnf}" -v 4 --help
+  expect_debug yes "${tool} -v 4 --debug" \
+    "${bin}" --defaults-file "${empty_cnf}" -v 4 --debug --help
   expect_debug no "${tool} -v 3" \
     "${bin}" --defaults-file "${empty_cnf}" -v 3 --help
   expect_debug no "${tool} without options" \
@@ -108,7 +113,7 @@ for tool in mydumper myloader; do
     "${bin}" --defaults-file "${verbose3_cnf}"
   expect_defaults 4 TRUE "${tool} --debug" \
     "${bin}" --defaults-file "${empty_cnf}" --debug
-  expect_defaults 4 TRUE "${tool} -v 4" \
+  expect_defaults 4 FALSE "${tool} -v 4" \
     "${bin}" --defaults-file "${empty_cnf}" -v 4
   expect_defaults 4 TRUE "${tool} debug options in the defaults file" \
     "${bin}" --defaults-file "${debug_cnf}"

@@ -135,7 +135,7 @@ unset replica_port
 unset source_db
 unset target_db
 unset encrypt_tables
-log_level="--verbose 4"
+log_level="--debug"
 
 while true
 do
