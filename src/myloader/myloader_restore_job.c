@@ -392,7 +392,9 @@ int process_restore_job(struct thread_data *td, struct restore_job *rj)
     case JOB_TO_CREATE_TABLE:
 
       dbt->schema_state = CREATING;
-      gboolean create_table = (!source_db || g_strcmp0(dbt->database->source_database, source_db) == 0) && !no_schemas && !skip_create_table && !dbt->object_to_import.no_schema;
+      gboolean create_table = (!source_db || g_strcmp0(dbt->database->source_database, source_db) == 0) && !no_schemas && !dbt->object_to_import.no_schema &&
+                              // The placeholder table of a view is not needed when the view is not created
+                              !(dbt->is_view && dbt->object_to_import.no_view);
       gboolean created_by_previous_run = create_table && checkpoint_object_done(CHECKPOINT_TABLE, dbt->database->target_database, dbt->source_table_name);
       if (created_by_previous_run && !dbt->is_view)
       {

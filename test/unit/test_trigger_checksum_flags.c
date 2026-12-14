@@ -11,7 +11,7 @@ guint max_threads_per_table = 1, num_threads = 1, retry_count = 0;
 gboolean schema_checksums = TRUE, routine_checksums, data_checksums = FALSE;
 gboolean skip_view_checksums = FALSE, skip_table_checksums = FALSE;
 gboolean skip_index_checksums, skip_trigger_checksums, skip_data_checksums = FALSE;
-gboolean skip_indexes = FALSE;
+gboolean skip_indexes = FALSE, skip_create_table = FALSE, skip_create_view = FALSE, skip_triggers = FALSE, skip_constraints = FALSE, no_data = FALSE;
 
 void trace(const char *fmt, ...) { (void)fmt; }
 void refresh_table_list_without_table_hash_lock(struct configuration *conf, gboolean force)

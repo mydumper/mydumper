@@ -372,7 +372,7 @@ static gboolean parse_create_table_from_file(struct db_table *dbt, gchar *filena
           if (dbt->engine)
             set_create_table_engine(data, dbt->engine);
         }
-        if (optimize_keys || skip_constraints || skip_indexes)
+        if (optimize_keys || dbt->object_to_import.no_constraint || dbt->object_to_import.no_index)
         {
           GString *alter_table_statement = g_string_sized_new(512);
           GString *alter_table_constraint_statement = g_string_sized_new(512);
@@ -406,7 +406,7 @@ static gboolean parse_create_table_from_file(struct db_table *dbt, gchar *filena
                 alter_table_statement = NULL;
               }
               //              g_string_append(create_table_statement,g_strjoinv("\n)",g_strsplit(new_create_table_statement->str,",\n)",-1)));
-              if (!skip_indexes && alter_table_statement != NULL)
+              if (!dbt->object_to_import.no_index && alter_table_statement != NULL)
               {
                 if (optimize_keys)
                 {
@@ -416,7 +416,7 @@ static gboolean parse_create_table_from_file(struct db_table *dbt, gchar *filena
                 else
                   g_string_append(create_table_statement, alter_table_statement->str);
               }
-              if (!skip_constraints && (flag & INCLUDE_CONSTRAINT))
+              if (!dbt->object_to_import.no_constraint && (flag & INCLUDE_CONSTRAINT))
               {
                 struct restore_job *rj = new_schema_restore_job(strdup(filename), JOB_RESTORE_STRING, dbt, dbt->database, alter_table_constraint_statement, CONSTRAINTS);
                 g_async_queue_push(_conf->post_table_queue, new_control_job(JOB_RESTORE, rj, dbt->database));
@@ -1027,7 +1027,21 @@ gboolean process_schema_post_filename(gchar *filename, enum restore_job_statemen
     }
     append_new_db_table(&dbt, _database, NULL, table_name, FALSE);  //, 0, NULL);
   }
-  if (object == TRIGGER || dbt == NULL || !dbt->object_to_import.no_trigger)
+  // A per table trigger file follows the setting of its table, the database trigger file
+  // follows skip-triggers of the [`database`.``] section, or --skip-triggers
+  gboolean no_trigger = skip_triggers;
+  if (dbt != NULL)
+    no_trigger = dbt->object_to_import.no_trigger;
+  else if (object == TRIGGER)
+  {
+    GHashTable *cpt = g_hash_table_lookup(conf_per_table, SKIP_TRIGGERS);
+    gchar      *any_table_key = build_config_file_dbt_key(_database->source_database, "");
+    gpointer    v = cpt ? g_hash_table_lookup(cpt, any_table_key) : NULL;
+    g_free(any_table_key);
+    if (v)
+      no_trigger = v == PER_TABLE_TRUE;
+  }
+  if (object != TRIGGER || !no_trigger)
   {
     struct restore_job *rj = new_schema_restore_job(filename, JOB_RESTORE_SCHEMA_FILENAME, NULL, _database, NULL, object);  // TRIGGER or POST
     g_async_queue_push(_conf->post_queue, new_control_job(JOB_RESTORE, rj, _database));
@@ -1103,7 +1117,8 @@ gboolean process_data_filename(char *filename)
   }
   else
   {
-    g_warning("Ignoring file %s on `%s`.`%s`", filename, dbt->database->source_database, dbt->table_filename);
+    trace("Ignoring file %s on `%s`.`%s`: no data is restored", filename, dbt->database->source_database, dbt->table_filename);
+    m_remove(directory, filename);
   }
   return TRUE;
 }
