@@ -149,7 +149,7 @@ compare() {
   local label=$1 check_charset=${2:-} failures_before=${failures} t a b
   for t in $(query "SELECT table_name FROM information_schema.tables WHERE table_schema = '${src_db}' AND table_type = 'BASE TABLE' ORDER BY 1"); do
     a=$(query "CHECKSUM TABLE \`${src_db}\`.\`${t}\`" | cut -f2)
-    b=$(query "CHECKSUM TABLE \`${dst_db}\`.\`${t}\`" 2>&1 | cut -f2)
+    b=$(query "CHECKSUM TABLE \`${dst_db}\`.\`${t}\`" | cut -f2)
     [[ "${a}" == "${b}" ]] || fail "${label}" "table ${t}: checksum ${b}, expected ${a}"
   done
   local what whats=("table_name, table_type, engine, table_collation FROM information_schema.tables WHERE table_schema")
