@@ -395,7 +395,7 @@ void set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt)
   /* #2451: the partitions are dumped whatever the row estimate is, as
    * --partition-regex filters which rows are dumped: only the decision to
    * split the table into chunks depends on the estimate. */
-  if ((split_partitions || dbt->partition_regex) && !dbt->dump_history)
+  if ((dbt->split_partitions || dbt->partition_regex) && !dbt->dump_history)
     partitions = get_partitions_for_table(conn, dbt);
   if (partitions)
   {

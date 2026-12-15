@@ -452,7 +452,7 @@ static GOptionEntry filter_entries[] = {
     {"updated-since", 'U', 0, G_OPTION_ARG_INT, &updated_since,
         "Use Update_time to dump only tables updated in the last U days", NULL},
     {"partition-regex", 0, 0, G_OPTION_ARG_STRING, &partition_regex,
-        "Regex to filter by partition name.", NULL},
+        "Regex to filter by partition name, requires --split-partitions", NULL},
     {NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL}};
 
 static GOptionEntry objects_entries[] = {

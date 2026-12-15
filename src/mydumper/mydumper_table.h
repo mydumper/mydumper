@@ -89,6 +89,7 @@ struct db_table
   struct table_level_checksum checksum;
   guint                       chunk_filesize;
   gboolean                    split_integer_tables;
+  gboolean                    split_partitions;
   guint64                     min_chunk_step_size;
   guint64                     starting_chunk_step_size;
   guint64                     max_chunk_step_size;

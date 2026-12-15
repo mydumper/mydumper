@@ -1,0 +1,30 @@
+#
+# split-partitions per table, without the global --split-partitions, and with
+# a per table partition_regex. See #2451.
+#
+# --rows is larger than the tables: a table that is not dumped by partition is
+# dumped in one INSERT, and a table dumped by partition in one INSERT per partition.
+#
+
+[mydumper]
+database=specific_65
+outputdir=/tmp/data
+rows=30
+
+# Every table of the database is dumped by partition...
+[`specific_65`.``]
+split-partitions=1
+
+# ...with only some of its partitions
+[`specific_65`.`t_split_regex`]
+partition_regex=(p1|p3)
+
+# ...except this one, which the table setting overrides
+[`specific_65`.`t_no_split`]
+split-partitions=0
+
+# A per table partition_regex dumps the partitions it matches, with or
+# without split-partitions
+[`specific_65`.`t_no_split_regex`]
+split-partitions=0
+partition_regex=(p0|p2)

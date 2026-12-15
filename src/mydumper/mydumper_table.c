@@ -640,6 +640,8 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
     parse_object_scope(&(dbt->object_to_export), m_coalesce_hash(g_hash_table_lookup(conf_per_table, OBJECT_TO_EXPORT), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key));
 
     dbt->partition_regex = m_coalesce_hash(g_hash_table_lookup(conf_per_table, PARTITION_REGEX), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);
+    gpointer per_table_split_partitions = m_coalesce_hash(g_hash_table_lookup(conf_per_table, SPLIT_PARTITIONS), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);
+    dbt->split_partitions = per_table_split_partitions ? per_table_split_partitions == PER_TABLE_TRUE : split_partitions;
     dbt->max_threads_per_table = max_threads_per_table;
     dbt->current_threads_running = 0;
 

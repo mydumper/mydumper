@@ -84,7 +84,7 @@
 #define SKIP_ROUTINE_CHECKSUMS "skip-routine-checksums"
 #define SKIP_EVENT_CHECKSUMS "skip-event-checksums"
 
-// Per table settings of myloader, stored as PER_TABLE_TRUE or PER_TABLE_FALSE
+// Per table boolean settings, stored as PER_TABLE_TRUE or PER_TABLE_FALSE
 // to tell a setting that is FALSE from one that is not set
 #define SKIP_CREATE_TABLE "skip-create-table"
 #define SKIP_CREATE_VIEW "skip-create-view"
@@ -92,6 +92,7 @@
 #define SKIP_INDEXES "skip-indexes"
 #define SKIP_CONSTRAINTS "skip-constraints"
 #define NO_DATA "no-data"
+#define SPLIT_PARTITIONS "split-partitions"
 #define PER_TABLE_FALSE GINT_TO_POINTER(1)
 #define PER_TABLE_TRUE GINT_TO_POINTER(2)
 
