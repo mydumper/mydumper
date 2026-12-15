@@ -193,6 +193,7 @@ void        parse_key_file_group(GKeyFile *kf, const gchar *group);
 
 /* using fewer than 2 threads can cause mydumper to hang */
 #define MIN_THREAD_COUNT 2
+#define AUTO_THREADS_PERCENT 80
 void check_num_threads();
 
 void m_error(const char *fmt, ...);

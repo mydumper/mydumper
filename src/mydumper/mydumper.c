@@ -314,6 +314,7 @@ int main(int argc, char *argv[])
     parse_disk_limits();
   }
 
+  check_num_threads();
   if (num_threads < 2)
   {
     use_defer = FALSE;

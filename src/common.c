@@ -1145,8 +1145,15 @@ void check_num_threads()
 {
   if (!num_threads)
   {
-    num_threads = g_get_num_processors();
-    g_assert(num_threads > 0);
+    guint cpus = g_get_num_processors();
+    g_assert(cpus > 0);
+    if (num_threads_set)
+      num_threads = cpus;
+    else
+    {
+      num_threads = MAX(cpus * AUTO_THREADS_PERCENT / 100, MIN_THREAD_COUNT);
+      g_message("--threads not set, using %u threads: %u%% of %u CPUs", num_threads, AUTO_THREADS_PERCENT, cpus);
+    }
   }
 
   if (num_threads < MIN_THREAD_COUNT)
@@ -1675,8 +1682,10 @@ void print_common()
     print_string("threads", threads);
     g_free(threads);
   }
-  else
+  else if (num_threads_set)
     print_int("threads", num_threads, FALSE);
+  else
+    print_string("threads", NULL);
   print_bool("version", program_version);
   print_int("verbose", verbose, FALSE);
   print_bool("debug", debug);

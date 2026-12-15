@@ -43,7 +43,10 @@ GKeyFile *key_file = NULL;
 
 gchar *ignore_errors = NULL;
 
-guint num_threads = 4;
+// 0 until check_num_threads(): without --threads it becomes AUTO_THREADS_PERCENT
+// of the CPUs, with --threads and no value (or 0) all the CPUs.
+guint    num_threads = 0;
+gboolean num_threads_set = FALSE;
 // mydumper: --threads x:y sets x non-transactional and y transactional threads.
 // With a single number both are the same.
 guint    num_non_transactional_threads = 0;
@@ -136,6 +139,14 @@ gboolean common_arguments_callback(const gchar *option_name, const gchar *value,
   (void)data;
   if (!strcmp(option_name, "--threads") || !strcmp(option_name, "-t"))
   {
+    num_threads_set = TRUE;
+    if (value == NULL || *value == '\0')
+    {
+      // --threads without value: use all the CPUs, same as --threads 0
+      num_threads = 0;
+      num_non_transactional_threads_set = FALSE;
+      return TRUE;
+    }
     gchar  **split = g_strsplit(value, ":", 0);
     guint    len = g_strv_length(split);
     gchar   *end = NULL;
@@ -269,8 +280,9 @@ GOptionEntry first_common_entries[] = {
 GOptionEntry common_entries[] = {
     {"source-data", 0, G_OPTION_FLAG_OPTIONAL_ARG, G_OPTION_ARG_CALLBACK, &common_arguments_callback,
         "It will include the options in the metadata file, to allow myloader to establish replication", NULL},
-    {"threads", 't', 0, G_OPTION_ARG_CALLBACK, &common_arguments_callback,
-        "Number of threads to use, 0 means to use number of CPUs. Default: 4, Minimum: 2. "
+    {"threads", 't', G_OPTION_FLAG_OPTIONAL_ARG, G_OPTION_ARG_CALLBACK, &common_arguments_callback,
+        "Number of threads to use. Without value or 0 means to use the number of CPUs. "
+        "Default: 80% of the CPUs, Minimum: 2. "
         "mydumper also accepts <non-transactional>:<transactional>, the threads that lock and dump the non-transactional tables "
         "when --trx-tables is not used and the threads that dump the rest. A single number is used for both",
         NULL},

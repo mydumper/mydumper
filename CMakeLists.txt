@@ -162,6 +162,14 @@ set_property(TARGET test_config_section_parse APPEND_STRING PROPERTY LINK_FLAGS 
 target_link_libraries(test_config_section_parse ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES})
 add_test(NAME config_section_parse COMMAND test_config_section_parse)
 
+# Issue #2229: --threads defaults to 80% of the CPUs, --threads without value
+# means all the CPUs.
+add_executable(test_threads_option test/unit/test_threads_option.c src/common.c src/common_options.c src/logging.c)
+target_compile_options(test_threads_option PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)
+set_property(TARGET test_threads_option APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
+target_link_libraries(test_threads_option ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES})
+add_test(NAME threads_option COMMAND test_threads_option)
+
 add_executable(test_checksum_routine test/unit/test_checksum_routine.c)
 target_link_libraries(test_checksum_routine ${GLIB2_LIBRARIES} ${ZLIB_LIBRARIES})
 add_test(NAME checksum_routine COMMAND test_checksum_routine)
