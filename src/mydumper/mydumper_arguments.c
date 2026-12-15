@@ -515,6 +515,10 @@ static GOptionEntry statement_entries[] = {
         "Dump rows with REPLACE", NULL},
     {"complete-insert", 0, 0, G_OPTION_ARG_NONE, &complete_insert,
         "Use complete INSERT statements that include column names", NULL},
+    {"system-versioning-history", 0, 0, G_OPTION_ARG_NONE, &system_versioning_history,
+        "On MariaDB, dump all the rows of the system-versioned tables, including the history, with their ROW START and ROW END columns. "
+        "Restoring them needs MariaDB 10.11 or newer",
+        NULL},
     {"hex-blob", 0, 0, G_OPTION_ARG_NONE, &hex_blob,
         "Dump binary columns using hexadecimal notation", NULL},
     {"skip-definer", 0, 0, G_OPTION_ARG_NONE, &skip_definer,

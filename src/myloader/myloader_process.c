@@ -915,6 +915,12 @@ void process_metadata_global_filename(gchar *file, GOptionContext *local_context
                     } */
           if (value)
             g_free(value);
+          value = get_value(kf, groups[j], "system_versioning_history");
+          if (value != NULL && g_strcmp0(value, "1") == 0 && !target_supports_insert_history())
+            g_warning("%s was dumped with its history, which can not be restored on %s %d.%d: it needs MariaDB 10.11 or newer. Use a dump made without --system-versioning-history",
+                groups[j], get_product_name(), get_major(), get_secondary());
+          if (value)
+            g_free(value);
           value = get_value(kf, groups[j], "is_sequence");
           if (value != NULL && g_strcmp0(value, "1") == 0)
           {

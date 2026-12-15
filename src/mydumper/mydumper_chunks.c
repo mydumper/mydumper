@@ -387,7 +387,11 @@ void set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt)
       (check_row_count ? "" : "~"), rows);
   dbt->rows_total = rows;
   string_pk_planner_reset_for_table(dbt, rows);
-  if (rows > dbt->min_chunk_step_size)
+  /* #932: a table dumped with its history is dumped in one chunk: the
+   * MIN/MAX and row count queries of the chunk planners only see the current
+   * rows, and FOR SYSTEM_TIME ALL can not be used with PARTITION () on a table
+   * partitioned by SYSTEM_TIME. */
+  if (rows > dbt->min_chunk_step_size && !dbt->dump_history)
   {
     GList *partitions = NULL;
     if (split_partitions || dbt->partition_regex)

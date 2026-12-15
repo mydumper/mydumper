@@ -184,6 +184,7 @@ void print_defaults_arguments()
   print_bool("insert-ignore", insert_ignore);
   print_bool("replace", replace);
   print_bool("complete-insert", complete_insert);
+  print_bool("system-versioning-history", system_versioning_history);
   print_bool("hex-blob", hex_blob);
   print_bool("skip-definer", skip_definer);
   print_string("replace-definer", replace_definer);

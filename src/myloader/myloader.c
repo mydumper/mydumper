@@ -125,6 +125,11 @@ GHashTable *myloader_initialize_hash_of_session_variables()
   GHashTable *_set_session_hash = initialize_hash_of_session_variables();
   if (commit_count > 1)
     set_session_hash_insert(_set_session_hash, "AUTOCOMMIT", g_strdup("0"));
+  // #932: restores the ROW START and ROW END columns of the system-versioned
+  // tables dumped with --system-versioning-history. The rows without them get
+  // the current time, as without it.
+  if (target_supports_insert_history())
+    set_session_hash_insert(_set_session_hash, "SYSTEM_VERSIONING_INSERT_HISTORY", g_strdup("1"));
   return _set_session_hash;
 }
 

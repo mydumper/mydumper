@@ -518,6 +518,83 @@ static void replace_select_fields(GString *select_fields, GHashTable *column_rep
   }
 }
 
+static gchar *quote_column(const gchar *name)
+{
+  char  *protected_name = identifier_quote_character_protect((char *)name);
+  gchar *quoted = g_strdup_printf("%s%s%s", identifier_quote_character_str, protected_name, identifier_quote_character_str);
+  g_free(protected_name);
+  return quoted;
+}
+
+/* #932: a MariaDB system-versioned table is dumped with its history when
+ * --system-versioning-history is used: all the rows are selected with
+ * FOR SYSTEM_TIME ALL and its ROW START and ROW END columns are added to the
+ * column list, so that myloader can restore them with
+ * system_versioning_insert_history (MariaDB 10.11+).
+ * Columns declared AS ROW START / AS ROW END are listed in
+ * information_schema.COLUMNS with that GENERATION_EXPRESSION; otherwise they
+ * are the implicit pseudo columns ROW_START and ROW_END, which are not
+ * listed. */
+static void set_system_versioning_history(MYSQL *conn, struct db_table *dbt, gboolean has_columns_on_select)
+{
+  dbt->dump_history = FALSE;
+  if (!system_versioning_history || get_product() != SERVER_TYPE_MARIADB || dbt->is_view || dbt->is_sequence)
+    return;
+  gchar        *query = g_strdup_printf("SELECT TABLE_TYPE FROM information_schema.TABLES WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s'",
+      dbt->database->source_database_escaped, dbt->escaped_table);
+  struct M_ROW *mr = m_store_result_row(conn, query, m_warning, m_message, "Failed to get the table type", NULL);
+  g_free(query);
+  gboolean versioned = mr->row && mr->row[0] && !g_strcmp0(mr->row[0], "SYSTEM VERSIONED");
+  m_store_result_row_free(mr);
+  if (!versioned)
+    return;
+  if (has_columns_on_select || dbt->columns_on_insert)
+  {
+    g_warning("%s.%s: its history is not dumped as columns_on_select or columns_on_insert is set", dbt->database->source_database, dbt->table);
+    return;
+  }
+  gchar *row_start = NULL, *row_end = NULL;
+  query = g_strdup_printf(
+      "SELECT COLUMN_NAME, GENERATION_EXPRESSION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s' "
+      "AND GENERATION_EXPRESSION IN ('ROW START','ROW END')",
+      dbt->database->source_database_escaped, dbt->escaped_table);
+  MYSQL_RES *res = m_store_result(conn, query, m_warning, "Failed to get the ROW START and ROW END columns", NULL);
+  g_free(query);
+  if (res)
+  {
+    MYSQL_ROW row;
+    while ((row = mysql_fetch_row(res)))
+    {
+      if (!g_strcmp0(row[1], "ROW START"))
+      {
+        g_free(row_start);
+        row_start = quote_column(row[0]);
+      }
+      else
+      {
+        g_free(row_end);
+        row_end = quote_column(row[0]);
+      }
+    }
+    mysql_free_result(res);
+  }
+  if (!row_start || !row_end)
+  {
+    g_free(row_start);
+    g_free(row_end);
+    row_start = quote_column("ROW_START");
+    row_end = quote_column("ROW_END");
+  }
+  dbt->complete_insert = TRUE;
+  if (!dbt->select_fields)
+    dbt->select_fields = get_selectable_fields(conn, dbt->database->source_database_escaped, dbt->escaped_table);
+  g_string_append_printf(dbt->select_fields, ",%s,%s", row_start, row_end);
+  g_free(row_start);
+  g_free(row_end);
+  dbt->dump_history = TRUE;
+  g_message("%s.%s is system-versioned: dumping its history", dbt->database->source_database, dbt->table);
+}
+
 gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *conf, struct database *database, char *table, char *table_collation, gboolean is_sequence, gboolean is_view)
 {
   gchar *lkey = build_dbt_key(database->source_database, table);
@@ -642,6 +719,7 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
       }
     }
 
+    set_system_versioning_history(conn, dbt, columns_on_select != NULL);
     replace_select_fields(dbt->select_fields, column_replace_hash);
 
     //    dbt->anonymized_function=get_anonymized_function_for(conn, dbt);

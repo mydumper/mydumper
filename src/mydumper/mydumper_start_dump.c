@@ -986,6 +986,8 @@ void print_dbt_on_metadata_gstring(struct db_table *dbt, GString *data)
     g_string_append_printf(data, "is_sequence = 1\n");
   if (dbt->is_view)
     g_string_append_printf(data, "is_view = 1\n");
+  if (dbt->dump_history)
+    g_string_append_printf(data, "system_versioning_history = 1\n");
   if (dbt->checksum.data)
     g_string_append_printf(data, "data_checksum = %s\n", dbt->checksum.data);
   if (dbt->checksum.schema)
