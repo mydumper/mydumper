@@ -243,7 +243,7 @@ static GOptionEntry entries[] = {
     {"kill-at-once", 'k', 0, G_OPTION_ARG_NONE, &kill_at_once,
         "When Ctrl+c is pressed it immediately terminates the process", NULL},
     {"mysqldump", 0, 0, G_OPTION_ARG_NONE, &mysqldump,
-        "It expect a mysqldump format when stream is used", NULL},
+        "With --stream, the stream is an SQL dump of mysqldump, mariadb-dump or mysqlpump", NULL},
     {NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL}};
 
 static GOptionEntry load_from_metadata_entries[] = {

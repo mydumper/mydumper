@@ -16,7 +16,13 @@
 #   - a dump that starts with the MariaDB sandbox line
 #   - the options documented before: --no-create-db --add-drop-table=false
 #     --add-locks=false
-#   - a dump without comments (--compact) is refused
+#   - dumps without comments nor header: --compact, --skip-comments, and
+#     --skip-quote-names, --skip-opt (an INSERT per row, no LOCK TABLES),
+#     --no-autocommit --insert-ignore --complete-insert --add-drop-database
+#   - the schema and the data in two dumps: --no-data, then --no-create-info
+#   - mysqlpump, which qualifies every name with its database, writes the
+#     placeholders of the views without /*!50001 and adds the secondary
+#     indexes after the data (skipped without mysqlpump)
 #
 # Usage: test/test_myloader_mysqldump_stream.sh <myloader>
 # Connection: $MYSQL_HOST, $MYSQL_TCP_PORT, $MYSQL_USER, $MYSQL_PASSWORD
@@ -134,6 +140,7 @@ query() {
 # compare <label> [charset]: the restored database must be the source
 # database. Its character set is compared only with charset: with -B, myloader
 # creates the target database before the stream brings the CREATE DATABASE.
+# The triggers are not compared with skip_triggers=1.
 compare() {
   local label=$1 check_charset=${2:-} failures_before=${failures} t a b
   for t in $(query "SELECT table_name FROM information_schema.tables WHERE table_schema = '${src_db}' AND table_type = 'BASE TABLE' ORDER BY 1"); do
@@ -141,14 +148,15 @@ compare() {
     b=$(query "CHECKSUM TABLE \`${dst_db}\`.\`${t}\`" 2>&1 | cut -f2)
     [[ "${a}" == "${b}" ]] || fail "${label}" "table ${t}: checksum ${b}, expected ${a}"
   done
-  local what
-  for what in \
-      "table_name, table_type, engine, table_collation FROM information_schema.tables WHERE table_schema" \
-      "trigger_name, event_object_table, action_timing, action_statement FROM information_schema.triggers WHERE trigger_schema" \
-      "routine_name, routine_type, routine_definition FROM information_schema.routines WHERE routine_schema" \
-      "event_name, event_definition, status FROM information_schema.events WHERE event_schema" \
-      "table_name, REPLACE(view_definition, '${dst_db}', '${src_db}') FROM information_schema.views WHERE table_schema" \
-      ${check_charset:+"default_character_set_name FROM information_schema.schemata WHERE schema_name"}; do
+  local what whats=("table_name, table_type, engine, table_collation FROM information_schema.tables WHERE table_schema")
+  [[ -n "${skip_triggers:-}" ]] ||
+    whats+=("trigger_name, event_object_table, action_timing, action_statement FROM information_schema.triggers WHERE trigger_schema")
+  whats+=("routine_name, routine_type, routine_definition FROM information_schema.routines WHERE routine_schema"
+    "event_name, event_definition, status FROM information_schema.events WHERE event_schema"
+    "table_name, REPLACE(view_definition, '${dst_db}', '${src_db}') FROM information_schema.views WHERE table_schema")
+  [[ -z "${check_charset}" ]] ||
+    whats+=("default_character_set_name FROM information_schema.schemata WHERE schema_name")
+  for what in "${whats[@]}"; do
     if ! diff <(query "SELECT ${what} = '${src_db}' ORDER BY 1") <(query "SELECT ${what} = '${dst_db}' ORDER BY 1") >"${workdir}/${label}.diff"; then
       fail "${label}" "differs: SELECT ${what%% FROM*}"
       sed 's/^/       /' "${workdir}/${label}.diff" | head -6
@@ -176,7 +184,15 @@ dump "${workdir}/databases.sql" --routines --events --databases "${src_db}"
 dump "${workdir}/one_database.sql" --routines --events "${src_db}"
 dump "${workdir}/old_options.sql" --routines --events --no-create-db --add-drop-table=false \
   --add-locks=false --databases "${src_db}"
-dump "${workdir}/compact.sql" --compact --databases "${src_db}"
+dump "${workdir}/compact.sql" --compact --routines --events --databases "${src_db}"
+dump "${workdir}/compact_one.sql" --compact --routines --events "${src_db}"
+dump "${workdir}/skip_comments.sql" --skip-comments --routines --events --databases "${src_db}"
+dump "${workdir}/skip_quote_names.sql" --skip-quote-names --routines --events --databases "${src_db}"
+dump "${workdir}/skip_opt.sql" --skip-opt --routines --events --databases "${src_db}"
+dump "${workdir}/insert_options.sql" --no-autocommit --insert-ignore --complete-insert --add-drop-database \
+  --routines --events --databases "${src_db}"
+dump "${workdir}/no_data.sql" --no-data --skip-triggers --routines --events "${src_db}"
+dump "${workdir}/no_create_info.sql" --no-create-info --skip-triggers "${src_db}"
 { printf '/*M!999999\\- enable the sandbox mode */ \n\n'; cat "${workdir}/databases.sql"; } >"${workdir}/sandbox.sql"
 # The same dump, of a database already named as the target
 sed "s/\`${src_db}\`/\`${dst_db}\`/g; s/'${src_db}'/'${dst_db}'/g" "${workdir}/databases.sql" >"${workdir}/renamed.sql"
@@ -217,16 +233,36 @@ else
   compare old_options && echo "ok   [old_options]"
 fi
 
-if load compact "${workdir}/compact.sql" -B "${dst_db}"; then
-  fail "compact" "a dump without comments was not refused"
-elif ! grep -q "No mysqldump section" "${workdir}/compact.log"; then
-  fail "compact" "a dump without comments was not refused with its message"
+run compact "${workdir}/compact.sql" -B "${src_db}:${dst_db}"
+run compact_one "${workdir}/compact_one.sql" -B "${dst_db}"
+run skip_comments "${workdir}/skip_comments.sql" -B "${src_db}:${dst_db}"
+run skip_quote_names "${workdir}/skip_quote_names.sql" -B "${src_db}:${dst_db}"
+run skip_opt "${workdir}/skip_opt.sql" -B "${src_db}:${dst_db}"
+run insert_options "${workdir}/insert_options.sql" -B "${src_db}:${dst_db}"
+
+# The data restored into the tables created by a dump without data
+query "DROP DATABASE IF EXISTS \`${dst_db}\`"
+if ! load no_data "${workdir}/no_data.sql" -B "${dst_db}"; then
+  fail "no_data" "myloader failed:"
+  grep -iE 'error|critical' "${workdir}/no_data.log" | head -3 | sed 's/^/       /'
+elif ! load no_create_info "${workdir}/no_create_info.sql" -B "${dst_db}"; then
+  fail "no_create_info" "myloader failed:"
+  grep -iE 'error|critical' "${workdir}/no_create_info.log" | head -3 | sed 's/^/       /'
 else
-  echo "ok   [compact] refused"
+  # without triggers: the data would fire them again
+  skip_triggers=1 compare no_create_info && echo "ok   [no_data + no_create_info]"
+fi
+
+if command -v mysqlpump >/dev/null 2>&1 &&
+    mysqlpump "${client_args[@]}" --set-gtid-purged=OFF --routines --events --databases "${src_db}" \
+      >"${workdir}/mysqlpump.sql" 2>"${workdir}/mysqlpump.sql.err"; then
+  run mysqlpump "${workdir}/mysqlpump.sql" -B "${src_db}:${dst_db}"
+else
+  echo "skip [mysqlpump] no mysqlpump, or it cannot dump this server"
 fi
 
 if [[ ${failures} -ne 0 ]]; then
   echo "${failures} check(s) failed" >&2
   exit 1
 fi
-echo "myloader --mysqldump --stream restores the dumps of mysqldump taken with its default options"
+echo "myloader --mysqldump --stream restores the dumps of mysqldump and mysqlpump, whatever their options"

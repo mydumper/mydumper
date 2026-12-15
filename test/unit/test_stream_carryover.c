@@ -17,8 +17,8 @@
  *
  * There are two carry-over sites, on the mydumper-stream path, also covered
  * end-to-end by test/specific_41. The mysqldump path (myloader --mysqldump)
- * reads the stream by lines with getline() and has none: its test checks the
- * files it splits a default mysqldump dump into.
+ * reads the stream by lines with getline() and has none: it is tested by
+ * test_mysqldump_stream.
  *
  * No database and no server: process_stream() only needs stdin, a directory to
  * write into, and the handful of symbols stubbed below.
@@ -82,14 +82,8 @@ gboolean m_filename_has_suffix(gchar const *str, gchar const *suffix)
   return g_str_has_suffix(str, suffix);
 }
 
-/* process_stream() hands finished filenames to the loader; the mysqldump test
- * records them. */
-static GPtrArray *pushed;
-void              process_filename_push(const gchar *filename)
-{
-  if (pushed)
-    g_ptr_array_add(pushed, g_strdup(filename));
-}
+/* process_stream() hands finished filenames to the loader */
+void process_filename_push(const gchar *filename) { (void)filename; }
 void process_filename_queue_end() {}
 
 /* mirrors src/common.c: write(2), not fwrite -- the length can be negative */
@@ -263,195 +257,11 @@ static void test_mydumper_chance_header(void)
   g_string_free(hdr, TRUE);
 }
 
-/* ── myloader --mysqldump ─────────────────────────────────────────────────── */
-
-/*
- * myloader --mysqldump splits a dump taken with the default options of
- * mysqldump by the titles of its sections (issues #1859, #1291). The stream is
- * read by lines with getline(), so it has no buffer carry-over; this checks the
- * files it writes, with an INSERT longer than a stream buffer.
- */
-static gchar *read_file(const char *dir, const char *name)
-{
-  gchar *path = g_build_filename(dir, name, NULL);
-  gchar *data = NULL;
-  if (!g_file_get_contents(path, &data, NULL, NULL))
-    data = NULL;
-  g_free(path);
-  return data;
-}
-
-static void expect_file(const char *dir, const char *name, const char *contains, const char *not_contains)
-{
-  gchar *data = read_file(dir, name);
-  if (!data)
-  {
-    fprintf(stderr, "  FAIL [mysqldump] %s was not written\n", name);
-    failed++;
-    return;
-  }
-  if (contains && !strstr(data, contains))
-  {
-    fprintf(stderr, "  FAIL [mysqldump] %s does not contain: %s\n", name, contains);
-    failed++;
-  }
-  if (not_contains && strstr(data, not_contains))
-  {
-    fprintf(stderr, "  FAIL [mysqldump] %s contains: %s\n", name, not_contains);
-    failed++;
-  }
-  g_free(data);
-}
-
-static void test_mysqldump_sections(void)
-{
-  GString *big = filler(STREAM_BUFFER_SIZE + 1000, 1859);
-  for (gsize i = 0; i < big->len; i++)
-    if (big->str[i] == '\'' || big->str[i] == '\\' || big->str[i] == '\r')
-      big->str[i] = 'B';
-  GString *wire = g_string_new(
-      "/*M!999999\\- enable the sandbox mode */ \n"
-      "-- MySQL dump 10.13\n"
-      "--\n"
-      "-- Host: localhost    Database: db1\n"
-      "-- ------------------------------------------------------\n"
-      "\n"
-      "/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;\n"
-      "/*!50503 SET NAMES utf8mb4 */;\n"
-      "/*!40103 SET @OLD_TIME_ZONE=@@TIME_ZONE */;\n"
-      "/*!40103 SET TIME_ZONE='+00:00' */;\n"
-      "/*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */;\n"
-      "SET @MYSQLDUMP_TEMP_LOG_BIN = @@SESSION.SQL_LOG_BIN;\n"
-      "SET @@SESSION.SQL_LOG_BIN= 0;\n"
-      "\n--\n-- GTID state at the beginning of the backup\n--\n\n"
-      "SET @@GLOBAL.GTID_PURGED=/*!80000 '+'*/ 'uuid:1-5';\n"
-      "\n--\n-- Current Database: `db1`\n--\n\n"
-      "CREATE DATABASE /*!32312 IF NOT EXISTS*/ `db1` /*!40100 DEFAULT CHARACTER SET utf8mb4 */;\n"
-      "\nUSE `db1`;\n"
-      "\n--\n-- Table structure for table `t`\n--\n\n"
-      "DROP TABLE IF EXISTS `t`;\n"
-      "/*!40101 SET @saved_cs_client     = @@character_set_client */;\n"
-      "/*!50503 SET character_set_client = utf8mb4 */;\n"
-      "CREATE TABLE `t` (\n  `id` int NOT NULL,\n  `c` longtext\n) ENGINE=InnoDB;\n"
-      "/*!40101 SET character_set_client = @saved_cs_client */;\n"
-      "\n--\n-- Dumping data for table `t`\n--\n\n"
-      "LOCK TABLES `t` WRITE;\n"
-      "/*!40000 ALTER TABLE `t` DISABLE KEYS */;\n"
-      "INSERT INTO `t` VALUES (1,'");
-  g_string_append_len(wire, big->str, big->len);
-  g_string_append(wire,
-      "');\n"
-      "/*!40000 ALTER TABLE `t` ENABLE KEYS */;\n"
-      "UNLOCK TABLES;\n"
-      "/*!50003 SET @saved_cs_client      = @@character_set_client */ ;\n"
-      "DELIMITER ;;\n"
-      "/*!50003 CREATE*/ /*!50003 TRIGGER `trg` BEFORE INSERT ON `t` FOR EACH ROW BEGIN\n"
-      "\n"
-      "SET NEW.id = NEW.id; END */;;\n"
-      "DELIMITER ;\n"
-      "/*!50003 SET character_set_client  = @saved_cs_client */ ;\n"
-      "\n--\n-- Temporary view structure for view `v`\n--\n\n"
-      "DROP TABLE IF EXISTS `v`;\n"
-      "/*!50001 DROP VIEW IF EXISTS `v`*/;\n"
-      "/*!50001 CREATE VIEW `v` AS SELECT \n 1 AS `id`,\n 1 AS `a``b`*/;\n"
-      "\n--\n-- Temporary table structure for view `w`\n--\n\n"
-      "DROP TABLE IF EXISTS `w`;\n"
-      "/*!50001 CREATE TABLE `w` (\n  `id` tinyint NOT NULL,\n  `x``y` tinyint NOT NULL\n) ENGINE=MyISAM */;\n"
-      "\n--\n-- Current Database: `db1`\n--\n\n"
-      "USE `db1`;\n"
-      "\n--\n-- Final view structure for view `v`\n--\n\n"
-      "/*!50001 DROP VIEW IF EXISTS `v`*/;\n"
-      "/*!50001 VIEW `v` AS select `t`.`id` AS `id`,1 AS `a``b` from `t` */;\n"
-      "SET @@SESSION.SQL_LOG_BIN = @MYSQLDUMP_TEMP_LOG_BIN;\n"
-      "/*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;\n"
-      "/*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;\n"
-      "\n-- Dump completed on 2026-01-01  0:00:00\n");
-
-  gchar *dir = g_dir_make_tmp("md1859_XXXXXX", NULL);
-  g_assert_nonnull(dir);
-  gchar *in = g_build_filename(dir, "stdin.sql", NULL);
-  g_assert_true(g_file_set_contents(in, wire->str, wire->len, NULL));
-  directory = dir;
-  pushed = g_ptr_array_new_with_free_func(g_free);
-  g_assert_nonnull(freopen(in, "rb", stdin));
-  mysqldump = TRUE;
-  process_stream(NULL);
-  mysqldump = FALSE;
-
-  const char *header = "/*!40101 SET NAMES utf8mb4 */;\n/*!40103 SET TIME_ZONE='+00:00' */;\n/*!40014 SET FOREIGN_KEY_CHECKS=0 */;\n";
-  const char *order[] = {"metadata.header", "db1-schema-create.sql", "db1.t-schema.sql", "db1.t.00000.sql",
-      "db1.t-schema-triggers.sql", "db1.v-schema.sql", "db1.w-schema.sql", "db1.v-schema-view.sql", NULL};
-  guint i;
-  for (i = 0; order[i]; i++)
-  {
-    if (i >= pushed->len || strcmp(order[i], g_ptr_array_index(pushed, i)))
-    {
-      fprintf(stderr, "  FAIL [mysqldump] file %u pushed is %s, expected %s\n", i,
-          i < pushed->len ? (char *)g_ptr_array_index(pushed, i) : "(none)", order[i]);
-      failed++;
-    }
-    else if (i > 0)
-    {
-      gchar *data = read_file(dir, order[i]);
-      if (!data || !g_str_has_prefix(data, header))
-      {
-        fprintf(stderr, "  FAIL [mysqldump] %s does not start with the session settings\n", order[i]);
-        failed++;
-      }
-      g_free(data);
-    }
-  }
-  if (pushed->len != i)
-  {
-    fprintf(stderr, "  FAIL [mysqldump] %u files pushed, expected %u\n", pushed->len, i);
-    failed++;
-  }
-  expect_file(dir, "db1-schema-create.sql", "CREATE DATABASE /*!32312 IF NOT EXISTS*/ `db1`", "GTID_PURGED");
-  expect_file(dir, "db1.t-schema.sql", "CREATE TABLE `t` (\n  `id` int NOT NULL,\n  `c` longtext\n) ENGINE=InnoDB;\n", "DROP TABLE");
-  expect_file(dir, "db1.t-schema.sql", NULL, "saved_cs_client");
-  expect_file(dir, "db1.t.00000.sql", "INSERT INTO `t` VALUES (1,'", "LOCK TABLES");
-  expect_file(dir, "db1.t.00000.sql", NULL, "DISABLE KEYS");
-  expect_file(dir, "db1.t-schema-triggers.sql", "BEGIN\n\nSET NEW.id = NEW.id; END */;;\nDELIMITER ;\n", "INSERT INTO");
-  expect_file(dir, "db1.v-schema.sql", "CREATE TABLE IF NOT EXISTS `v`(\n`id` int,\n`a``b` int\n) ENGINE=MEMORY;\n", NULL);
-  expect_file(dir, "db1.w-schema.sql", "CREATE TABLE IF NOT EXISTS `w`(\n`id` int,\n`x``y` int\n) ENGINE=MEMORY;\n", NULL);
-  expect_file(dir, "db1.v-schema-view.sql", "DROP TABLE IF EXISTS `v`;\n/*!50001 DROP VIEW IF EXISTS `v`*/;\n", "@OLD_");
-  expect_file(dir, "db1.v-schema-view.sql", NULL, "MYSQLDUMP_TEMP_LOG_BIN");
-
-  gchar *data = read_file(dir, "db1.t.00000.sql");
-  if (!data || !strstr(data, big->str))
-  {
-    fprintf(stderr, "  FAIL [mysqldump] the INSERT longer than a stream buffer was not written whole\n");
-    failed++;
-  }
-  g_free(data);
-  if (!failed)
-    fprintf(stdout, "  ok   [mysqldump] sections of a default mysqldump dump\n");
-
-  GDir        *d = g_dir_open(dir, 0, NULL);
-  const gchar *name;
-  while ((name = g_dir_read_name(d)))
-  {
-    gchar *path = g_build_filename(dir, name, NULL);
-    g_unlink(path);
-    g_free(path);
-  }
-  g_dir_close(d);
-  g_rmdir(dir);
-  g_free(in);
-  g_free(dir);
-  directory = NULL;
-  g_ptr_array_free(pushed, TRUE);
-  pushed = NULL;
-  g_string_free(wire, TRUE);
-  g_string_free(big, TRUE);
-}
-
 int main(void)
 {
   fprintf(stdout, "=== test_stream_carryover ===\n");
   test_mydumper_short_tail();
   test_mydumper_chance_header();
-  test_mysqldump_sections();
 
   fprintf(stdout, "\n");
   if (failed)
