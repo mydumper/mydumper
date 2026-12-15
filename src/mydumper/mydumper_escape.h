@@ -42,11 +42,22 @@ gsize fused_sql_escape(const gchar *src, gulong length, gchar *out);
  * the character set. */
 gsize fused_clickhouse_escape(const gchar *src, gulong length, gchar *out);
 
-/* Escape src into out producing the exact byte stream of
- * mysql_real_escape_string() followed by the two LOAD DATA fixup passes
- * (backslash replaced by esc, and esc inserted before every term byte).
+/* Escape src into out for LOAD DATA ... ESCAPED BY esc. With esc backslash
+ * this is the exact byte stream of mysql_real_escape_string() followed by esc
+ * inserted before every term byte. With another esc, every escape sequence
+ * starts with esc, esc itself is doubled and a backslash is written as it
+ * is.
  * out must have room for length * 4 + 1 bytes. Returns the escaped length;
  * out is NUL terminated. */
 gsize fused_load_data_escape(const gchar *src, gulong length, gchar *out, gchar esc, gchar term);
+
+/* Rewrite src, the output of mysql_real_escape_string(), for a LOAD DATA
+ * escape character esc other than backslash: each backslash pair becomes esc
+ * and the same second byte, an escaped backslash becomes a plain backslash,
+ * and esc is inserted before every esc and term byte. The output is at most
+ * two bytes per byte of the unescaped value, plus the NUL. out may lie before
+ * src in the same buffer, as long as writing never reaches the bytes of src
+ * not yet read. Returns the length written; out is NUL terminated. */
+gsize load_data_reescape(const gchar *src, gulong length, gchar *out, gchar esc, gchar term);
 
 #endif

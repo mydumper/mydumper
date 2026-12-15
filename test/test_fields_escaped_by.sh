@@ -6,7 +6,8 @@
 # restored with myloader and every column is compared, as hex(), with the
 # source. With --format LOAD_DATA or CSV and --fields-escaped-by='|':
 #   - a literal '\' must come back as '\', not as '|';
-#   - a NULL must come back as NULL, not as the 2-character string '\N'.
+#   - a NULL must come back as NULL, not as the 2-character string '\N';
+#   - a literal '|' must come back as '|'.
 # The same dumps with the default escape character are run as a control.
 #
 # Usage: test/test_fields_escaped_by.sh <mydumper> <myloader>
@@ -58,6 +59,10 @@ cleanup() {
 trap cleanup EXIT
 
 # Row 1: literal backslash 'Horse\Zebra' (0x5C, not 0x1A). Row 2: NULL.
+# Rows 3-8: the escape character '|' in the data, text that looks like an
+# escape sequence ('|N', '\N'), the bytes LOAD DATA must escape, and ''.
+# v is utf8mb4 and b is binary: with a utf8mb4 connection b is escaped by the
+# fallback path of mydumper, so both escaping paths are run.
 "${mysql_cmd[@]}" <<'SQL' || { echo "cannot create the source table" >&2; exit 1; }
 DROP DATABASE IF EXISTS fields_escaped_by_src;
 CREATE DATABASE fields_escaped_by_src;
@@ -68,7 +73,13 @@ CREATE TABLE fields_escaped_by_src.t (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 INSERT INTO fields_escaped_by_src.t VALUES
   (1, 'Horse\\Zebra', 'Horse\\Zebra'),
-  (2, NULL, NULL);
+  (2, NULL, NULL),
+  (3, 'a|b||c|', 'a|b||c|'),
+  (4, '|N', '|N'),
+  (5, '\\N', '\\N'),
+  (6, CONCAT('x', CHAR(0), 'y', CHAR(26), 'z\n\r\t"\',,'), CONCAT('x', CHAR(0), 'y', CHAR(26), 'z\n\r\t"\',,')),
+  (7, CONCAT('\\|', CHAR(0), '|\\0|0\\Z|Z'), CONCAT('\\|', CHAR(0), '|\\0|0\\Z|Z')),
+  (8, '', '');
 SQL
 
 query="SELECT id, IFNULL(HEX(v),'NULL'), IFNULL(HEX(b),'NULL') FROM t ORDER BY id"
@@ -112,15 +123,17 @@ run() {
     echo "ok   [${label}]"
     return
   fi
-  local id v_src v_dst
-  while IFS=$'\t' read -r id v_src _; do
-    v_dst=$(awk -F'\t' -v id="${id}" '$1 == id { print $2 }' <<<"${actual}")
-    if [[ "${v_src}" != "${v_dst}" ]]; then
-      local what="row ${id}"
-      [[ "${id}" == 1 ]] && what="literal backslash (row 1)"
-      [[ "${id}" == 2 ]] && what="NULL (row 2)"
-      fail "${label}" "${what}: restored hex(v)=${v_dst}, expected ${v_src}"
-    fi
+  local id v_src b_src v_dst b_dst what
+  while IFS=$'\t' read -r id v_src b_src; do
+    IFS=$'\t' read -r _ v_dst b_dst < <(awk -F'\t' -v id="${id}" '$1 == id' <<<"${actual}")
+    case "${id}" in
+      1) what="literal backslash (row 1)" ;;
+      2) what="NULL (row 2)" ;;
+      3) what="literal escape character (row 3)" ;;
+      *) what="row ${id}" ;;
+    esac
+    [[ "${v_src}" == "${v_dst}" ]] || fail "${label}" "${what}: restored hex(v)=${v_dst}, expected ${v_src}"
+    [[ "${b_src}" == "${b_dst}" ]] || fail "${label}" "${what}: restored hex(b)=${b_dst}, expected ${b_src}"
   done <<<"${expected}"
 }
 
@@ -128,9 +141,14 @@ run load_data            --format LOAD_DATA
 run csv                  --format CSV
 run load_data_escaped_by --format LOAD_DATA --fields-escaped-by '|'
 run csv_escaped_by       --format CSV --fields-escaped-by '|'
+# With a utf8mb4 connection, binary columns are escaped by
+# mysql_real_escape_string() instead of the fused single pass
+run load_data_escaped_by_utf8 --format LOAD_DATA --fields-escaped-by '|' --default-character-set auto,utf8mb4
+run csv_escaped_by_utf8       --format CSV --fields-escaped-by '|' --default-character-set auto,utf8mb4
+run csv_utf8                  --format CSV --default-character-set auto,utf8mb4
 
 if [[ ${failures} -ne 0 ]]; then
   echo "${failures} check(s) failed" >&2
   exit 1
 fi
-echo "--fields-escaped-by keeps literal backslashes and NULLs"
+echo "--fields-escaped-by keeps literal backslashes, escape characters and NULLs"
