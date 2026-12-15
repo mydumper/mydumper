@@ -387,7 +387,7 @@ static void test_compact(void)
 
 static void test_mariadb(void)
 {
-  start("mariadb-dump: sandbox, /*M!, sequence, view as CREATE TABLE",
+  start("mariadb-dump: sandbox, /*M!, sequence, history, view as CREATE TABLE",
       "/*M!999999\\- enable the sandbox mode */ \n"
       "-- MariaDB dump 10.19-11.4.9-MariaDB, for debian-linux-gnu (x86_64)\n"
       "--\n-- Host: localhost    Database: db1\n"
@@ -411,11 +411,16 @@ static void test_mariadb(void)
       "CREATE TABLE `t` (\n  `id` int(11) NOT NULL DEFAULT nextval(`db1`.`s1`)\n) ENGINE=InnoDB;\n"
       "/*!40101 SET character_set_client = @saved_cs_client */;\n"
       "\n--\n-- Dumping data for table `t`\n--\n\n"
+      "/*M!101100 SET @old_system_versioning_insert_history=@@session.system_versioning_insert_history, @@session.system_versioning_insert_history=1 */;\n"
       "LOCK TABLES `t` WRITE;\n"
       "/*!40000 ALTER TABLE `t` DISABLE KEYS */;\n"
       "INSERT INTO `t` VALUES\n(1),\n(2);\n"
       "/*!40000 ALTER TABLE `t` ENABLE KEYS */;\n"
       "UNLOCK TABLES;\n"
+      "/*M!101100 SET system_versioning_insert_history=@old_system_versioning_insert_history */;\n"
+      "DELIMITER ;;\n"
+      "/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`%`*/ /*!50003 TRIGGER tr1 BEFORE INSERT ON t FOR EACH ROW SET NEW.id=NEW.id */;;\n"
+      "DELIMITER ;\n"
       "\n--\n-- Temporary table structure for view `v`\n--\n\n"
       "DROP TABLE IF EXISTS `v`;\n"
       "/*!50001 DROP VIEW IF EXISTS `v`*/;\n"
@@ -431,7 +436,7 @@ static void test_mariadb(void)
       "\n-- Dump completed on 2026-01-01  0:00:00\n",
       NULL);
   const char *order[] = {"db1-schema-create.sql", "db1.s1-schema-sequence.sql", "db1.t-schema.sql", "db1.t.00000.sql",
-      "db1.v-schema.sql", "db1.v-schema-view.sql", NULL};
+      "db1.v-schema.sql", "db1.v-schema-view.sql", "db1.t-schema-triggers.sql", NULL};
   expect_pushed(order);
 #define MARIADB_FILE_HEADER "/*!40101 SET NAMES utf8mb4 */;\n/*!40103 SET TIME_ZONE='+00:00' */;\n/*M!100616 SET NOTE_VERBOSITY=0 */;\n"
   expect_content("db1.s1-schema-sequence.sql", MARIADB_FILE_HEADER
@@ -442,7 +447,14 @@ static void test_mariadb(void)
   expect_content("db1.t-schema.sql",
       "/*!40101 SET NAMES utf8mb4 */;\n/*!40101 SET TIME_ZONE='+00:00' */;\n"
       "CREATE TABLE `t` (\n  `id` int(11) NOT NULL DEFAULT nextval(`db1`.`s1`)\n) ENGINE=InnoDB;\n");
-  expect_content("db1.t.00000.sql", MARIADB_FILE_HEADER "INSERT INTO `t` VALUES\n(1),\n(2);\n");
+  // mariadb-dump --dump-history: the data is inserted with its history
+  expect_content("db1.t.00000.sql", MARIADB_FILE_HEADER
+      "/*M!101100 SET @@session.system_versioning_insert_history=1 */;\n"
+      "INSERT INTO `t` VALUES\n(1),\n(2);\n");
+  // the names that are not quoted are
+  expect_contains("db1.t-schema-triggers.sql",
+      "DROP TRIGGER IF EXISTS `tr1`;\n/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`%`*/ /*!50003 TRIGGER `tr1` BEFORE INSERT ON `t` FOR EACH ROW SET NEW.id=NEW.id */;\n",
+      "@old_");
   expect_contains("db1.v-schema.sql", "CREATE TABLE IF NOT EXISTS `v`(\n`id` int,\n`x``y` int\n) ENGINE=MEMORY;\n", NULL);
   expect_contains("db1.v-schema-view.sql", "DROP TABLE IF EXISTS `v`;\nDROP VIEW IF EXISTS `v`;\n/*!50001 CREATE ALGORITHM", "@OLD_");
   finish();

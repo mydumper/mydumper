@@ -24,6 +24,8 @@
 #     placeholders of the views without /*!50001 and adds the secondary
 #     indexes after the data (skipped without mysqlpump)
 #
+# The server can be MySQL or MariaDB, with $MYSQLDUMP set to mariadb-dump.
+#
 # Usage: test/test_myloader_mysqldump_stream.sh <myloader>
 # Connection: $MYSQL_HOST, $MYSQL_TCP_PORT, $MYSQL_USER, $MYSQL_PASSWORD
 # (127.0.0.1:3306, root, no password). $MYSQLDUMP is the mysqldump binary
@@ -140,7 +142,9 @@ query() {
 # compare <label> [charset]: the restored database must be the source
 # database. Its character set is compared only with charset: with -B, myloader
 # creates the target database before the stream brings the CREATE DATABASE.
-# The triggers are not compared with skip_triggers=1.
+# The triggers are not compared with skip_triggers=1. The views are compared
+# without the database that qualifies their columns and tables: MariaDB
+# qualifies the columns of a view created over the placeholder of another.
 compare() {
   local label=$1 check_charset=${2:-} failures_before=${failures} t a b
   for t in $(query "SELECT table_name FROM information_schema.tables WHERE table_schema = '${src_db}' AND table_type = 'BASE TABLE' ORDER BY 1"); do
@@ -153,7 +157,7 @@ compare() {
     whats+=("trigger_name, event_object_table, action_timing, action_statement FROM information_schema.triggers WHERE trigger_schema")
   whats+=("routine_name, routine_type, routine_definition FROM information_schema.routines WHERE routine_schema"
     "event_name, event_definition, status FROM information_schema.events WHERE event_schema"
-    "table_name, REPLACE(view_definition, '${dst_db}', '${src_db}') FROM information_schema.views WHERE table_schema")
+    "table_name, REPLACE(REPLACE(view_definition, '\`${dst_db}\`.', ''), '\`${src_db}\`.', '') FROM information_schema.views WHERE table_schema")
   [[ -z "${check_charset}" ]] ||
     whats+=("default_character_set_name FROM information_schema.schemata WHERE schema_name")
   for what in "${whats[@]}"; do
@@ -169,8 +173,15 @@ compare() {
 # empty database and compares it with the source
 run() {
   local label=$1 file=$2 charset=""; shift 2
-  [[ " $* " == *" -B "* ]] || charset=charset
   query "DROP DATABASE IF EXISTS \`${dst_db}\`"
+  # myloader creates the database of -B itself, before the stream brings its
+  # CREATE DATABASE: it is created as the source, for the tables without
+  # character set (mariadb-dump --skip-create-options)
+  if [[ " $* " == *" -B "* ]]; then
+    query "CREATE DATABASE \`${dst_db}\` DEFAULT CHARACTER SET latin1"
+  else
+    charset=charset
+  fi
   if ! load "${label}" "${file}" "$@"; then
     fail "${label}" "myloader failed:"
     grep -iE 'error|critical' "${workdir}/${label}.log" | head -3 | sed 's/^/       /'
@@ -188,7 +199,8 @@ dump "${workdir}/compact.sql" --compact --routines --events --databases "${src_d
 dump "${workdir}/compact_one.sql" --compact --routines --events "${src_db}"
 dump "${workdir}/skip_comments.sql" --skip-comments --routines --events --databases "${src_db}"
 dump "${workdir}/skip_quote_names.sql" --skip-quote-names --routines --events --databases "${src_db}"
-dump "${workdir}/skip_opt.sql" --skip-opt --routines --events --databases "${src_db}"
+# --create-options: mariadb-dump --skip-opt leaves out the character set of the tables
+dump "${workdir}/skip_opt.sql" --skip-opt --create-options --routines --events --databases "${src_db}"
 dump "${workdir}/insert_options.sql" --no-autocommit --insert-ignore --complete-insert --add-drop-database \
   --routines --events --databases "${src_db}"
 dump "${workdir}/no_data.sql" --no-data --skip-triggers --routines --events "${src_db}"

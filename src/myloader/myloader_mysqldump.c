@@ -1285,7 +1285,9 @@ static void md_set(struct mysqldump_stream *m, const gchar *body, gsize len)
   }
   if (old_saves)
   {
-    // the header of a dump, also of the next dump of a stream made of several
+    // the header of a dump, also of the next dump of a stream made of several,
+    // and mariadb-dump --dump-history, which sets system_versioning_insert_history
+    // this way before the data: it stays in the header of the next files
     m->header_phase = TRUE;
     m->dump_header_seen = TRUE;
   }
