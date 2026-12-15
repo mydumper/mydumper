@@ -21,3 +21,5 @@ INSERT INTO t_regex_partition(val) values (1),(2),(3),(4),(5);
 INSERT INTO t_regex_partition(val) values (1),(2),(3),(4),(5);
 INSERT INTO t_regex_partition(val) values (1),(2),(3),(4),(5);
 INSERT INTO t_regex_partition(val) values (1),(2),(3),(4),(5);
+
+ANALYZE TABLE t_regex_partition;
