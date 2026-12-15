@@ -396,7 +396,8 @@ void load_per_table_info_from_key_file(GKeyFile *kf, GHashTable *cpt, struct fun
               (g_strcmp0(keys[j], SKIP_TRIGGERS) == 0) ||
               (g_strcmp0(keys[j], SKIP_INDEXES) == 0) ||
               (g_strcmp0(keys[j], SKIP_CONSTRAINTS) == 0) ||
-              (g_strcmp0(keys[j], NO_DATA) == 0))
+              (g_strcmp0(keys[j], NO_DATA) == 0) ||
+              (g_strcmp0(keys[j], SPLIT_PARTITIONS) == 0))
           {
             GError  *bool_error = NULL;
             gboolean b = g_key_file_get_boolean(kf, groups[i], keys[j], &bool_error);

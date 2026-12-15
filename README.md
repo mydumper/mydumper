@@ -248,6 +248,19 @@ with the `default_storage_engine` of `[myloader_session_variables]`, else of
 the one in the schema file, whether `--optimize-keys` creates the indexes after
 loading the data (`--optimize-keys-engines`, compared case-insensitively).
 
+`split-partitions` dumps the partitions of the table in separate files, like
+`--split-partitions`, and `split-partitions = 0` turns the global option off
+for the table. `partition_regex` dumps only the partitions whose name matches
+it, with or without `split-partitions`. The global `--partition-regex` requires
+`--split-partitions`, and a table's `partition_regex` replaces it:
+```bash
+[`db`.``]
+split-partitions = 1
+
+[`db`.`table`]
+partition_regex = (p1|p3)
+```
+
 IMPORTANT: when using options that don't require an argument like: --no-data or --events, you need to set any value to those variables which will always indicate: TRUE/ON/ENABLE. It is a MISCONCEPTION if you think that adding `--no-data=0` will export data:
 ```
 [mydumper]

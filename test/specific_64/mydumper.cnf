@@ -1,0 +1,14 @@
+#
+# --partition-regex must filter the rows whatever the row estimate of the
+# table is: --rows larger than the table, and stale statistics. See #2451.
+#
+
+[mydumper]
+database=specific_64
+outputdir=/tmp/data
+partition-regex=(p1|p3)
+rows=30
+split-partitions=1
+
+[`specific_64`.`t_stale_stats`]
+rows=4

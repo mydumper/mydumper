@@ -320,6 +320,11 @@ int main(int argc, char *argv[])
     use_defer = FALSE;
   }
 
+  /* A per table partition_regex is used without split-partitions, but the
+     global one only filters the partitions that --split-partitions dumps */
+  if (partition_regex != NULL && !split_partitions)
+    m_critical("--partition-regex requires --split-partitions; to filter the partitions of some tables only, set partition_regex in their section of the configuration file");
+
   if ((exec_per_thread_extension == NULL) && (exec_per_thread != NULL))
     m_critical("--exec-per-thread-extension needs to be set when --exec-per-thread (%s) is used", exec_per_thread);
   if ((exec_per_thread_extension != NULL) && (exec_per_thread == NULL))

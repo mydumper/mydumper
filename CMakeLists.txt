@@ -262,6 +262,10 @@ add_test(NAME encryption_option COMMAND test_encryption_option)
 # cleanly, not abort with a double free.
 add_test(NAME config_file_double_free
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_config_file_double_free.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# The global --partition-regex requires --split-partitions; a per table
+# partition_regex does not (issue #2451). Needs no server.
+add_test(NAME partition_regex_requires_split
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_partition_regex_requires_split.sh $<TARGET_FILE:mydumper>)
 # _binary is written only on binary values, and only when the data files do
 # not use SET NAMES binary. Needs a MySQL-compatible server; skipped without one.
 add_test(NAME binary_introducer
