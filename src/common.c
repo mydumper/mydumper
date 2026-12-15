@@ -1141,12 +1141,65 @@ gboolean stream_arguments_callback(const gchar *option_name, const gchar *value,
   return FALSE;
 }
 
+/* The CPU limit set by the cgroup of the process, rounded up, or 0 if it has
+ * none. cpu_max is the content of cgroup v2 cpu.max ("max 100000" or
+ * "400000 100000"), quota and period those of cgroup v1 cpu.cfs_quota_us
+ * (-1 means no limit) and cpu.cfs_period_us. Any can be NULL. */
+guint cgroup_cpu_limit(const gchar *cpu_max, const gchar *quota, const gchar *period)
+{
+  gint64 q = 0, p = 0;
+  if (cpu_max)
+  {
+    gchar **fields = g_strsplit_set(cpu_max, " \n", 3);
+    if (fields[0] && fields[1] && g_strcmp0(fields[0], "max"))
+    {
+      q = g_ascii_strtoll(fields[0], NULL, 10);
+      p = g_ascii_strtoll(fields[1], NULL, 10);
+    }
+    g_strfreev(fields);
+  }
+  else if (quota && period)
+  {
+    q = g_ascii_strtoll(quota, NULL, 10);
+    p = g_ascii_strtoll(period, NULL, 10);
+  }
+  if (q <= 0 || p <= 0)
+    return 0;
+  return (guint)MIN((q + p - 1) / p, (gint64)G_MAXUINT);
+}
+
+/* g_get_num_processors() only looks at the CPU affinity: in a container with
+ * a CPU limit it returns the CPUs of the host. */
+guint get_available_cpus()
+{
+  guint  cpus = g_get_num_processors();
+  gchar *cpu_max = NULL, *quota = NULL, *period = NULL;
+  if (!g_file_get_contents("/sys/fs/cgroup/cpu.max", &cpu_max, NULL, NULL))
+  {
+    g_file_get_contents("/sys/fs/cgroup/cpu/cpu.cfs_quota_us", &quota, NULL, NULL);
+    g_file_get_contents("/sys/fs/cgroup/cpu/cpu.cfs_period_us", &period, NULL, NULL);
+  }
+  guint limit = cgroup_cpu_limit(cpu_max, quota, period);
+  g_free(cpu_max);
+  g_free(quota);
+  g_free(period);
+  if (limit > 0 && limit < cpus)
+    cpus = limit;
+  return MAX(cpus, 1);
+}
+
 void check_num_threads()
 {
   if (!num_threads)
   {
-    num_threads = g_get_num_processors();
-    g_assert(num_threads > 0);
+    guint cpus = get_available_cpus();
+    if (num_threads_set)
+      num_threads = cpus;
+    else
+    {
+      num_threads = MAX(cpus * AUTO_THREADS_PERCENT / 100, MIN_THREAD_COUNT);
+      g_message("--threads not set, using %u threads: %u%% of %u available CPUs", num_threads, AUTO_THREADS_PERCENT, cpus);
+    }
   }
 
   if (num_threads < MIN_THREAD_COUNT)
@@ -1162,8 +1215,7 @@ void check_num_threads()
     num_non_transactional_threads = num_threads;
   else if (!num_non_transactional_threads)
   {
-    num_non_transactional_threads = g_get_num_processors();
-    g_assert(num_non_transactional_threads > 0);
+    num_non_transactional_threads = get_available_cpus();
   }
 }
 
@@ -1675,8 +1727,10 @@ void print_common()
     print_string("threads", threads);
     g_free(threads);
   }
-  else
+  else if (num_threads_set)
     print_int("threads", num_threads, FALSE);
+  else
+    print_string("threads", NULL);
   print_bool("version", program_version);
   print_int("verbose", verbose, FALSE);
   print_bool("debug", debug);

@@ -62,7 +62,7 @@ void initialize_process_filename(struct configuration *c)
   }
   else
   {
-    guint cpu_count = g_get_num_processors();
+    guint cpu_count = get_available_cpus();
     process_filename_num_threads = cpu_count > 4 ? 4 : cpu_count;
     if (process_filename_num_threads < 1)
       process_filename_num_threads = 1;
