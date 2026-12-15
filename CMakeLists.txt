@@ -296,12 +296,18 @@ add_test(NAME myloader_checkpoint_resume
 add_test(NAME myloader_insert_ignore
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_insert_ignore.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 
+# myloader --mysqldump --stream restores a dump taken by mysqldump with its
+# default options (issues #1859, #1291). Needs a MySQL-compatible server and
+# mysqldump; skipped without them.
+add_test(NAME myloader_mysqldump_stream
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_mysqldump_stream.sh $<TARGET_FILE:myloader>)
+
 add_test(NAME string_pk_chunk_validation
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_string_pk_chunk_validation.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
-# Unit test: myloader --stream buffer carry-over (issue #1687)
-# Links the real process_stream() and drives it over hand-built streams, so it
-# reaches all four carry-over sites, including the two on the --mysqldump path
-# that cannot be reached end to end. Needs GLib, and the MySQL headers to
+# Unit test: myloader --stream buffer carry-over (issue #1687), and the split
+# of a default mysqldump dump by myloader --mysqldump (issues #1859, #1291).
+# Links the real process_stream() and drives it over hand-built streams.
+# Needs GLib, and the MySQL headers to
 # compile myloader_stream.c -- it calls nothing from the client library, so
 # there is no server and no libmysqlclient at run time.
 add_executable(test_stream_carryover test/unit/test_stream_carryover.c src/myloader/myloader_stream.c)
