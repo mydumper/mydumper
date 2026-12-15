@@ -280,6 +280,11 @@ add_test(NAME partition_regex_requires_split
 # not use SET NAMES binary. Needs a MySQL-compatible server; skipped without one.
 add_test(NAME binary_introducer
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_binary_introducer.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# The log has the connection settings (never the password) and the binary log
+# coordinates at the default verbosity, as --stream deletes the metadata
+# (issue #2296). Needs a MySQL-compatible server; skipped without one.
+add_test(NAME log_connection_binlog
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_log_connection_binlog.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 
 # --format=CLICKHOUSE round trip, with the profile documented in mydumper.cnf.
 # Needs a MySQL-compatible server and a ClickHouse server; skipped without them.

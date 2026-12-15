@@ -678,7 +678,7 @@ int main(int argc, char *argv[])
   server_detect(conn);
   if (key_file)
     load_options_for_product_from_key_file(key_file, MYLOADER, get_major(), get_secondary(), get_revision());
-  g_message_connection_details_once();
+  g_message_connection_details_once(conn);
   GHashTable *set_session_hash = myloader_initialize_hash_of_session_variables();
   GHashTable *set_global_hash = g_hash_table_new(g_str_hash, g_str_equal);
   if (key_file != NULL)

@@ -294,57 +294,52 @@ void configure_connection(MYSQL *conn)
   m_options(conn, MYSQL_ENABLE_CLEARTEXT_PLUGIN, enable_cleartext_plugin, &enable_cleartext);
 }
 
-void g_message_connection_details_once()
+/* One line with the settings the connection really uses (as resolved by the
+ * client library, defaults files included) and one with the server. The
+ * password is never printed: only whether one was given. */
+void g_message_connection_details_once(MYSQL *conn)
 {
   if (!g_atomic_int_dec_and_test(&print_connection_details))
   {
     return;
   }
-  GString *print_head = g_string_sized_new(20);
-  g_string_append(print_head, "Connection");
-  switch (protocol)
+  const gchar *host_info = mysql_get_host_info(conn);
+  const gchar *via = host_info ? g_strstr_len(host_info, -1, " via ") : NULL;
+  const gchar *protocol_name = via ? via + 5 : NULL;
+  if (!protocol_name)
   {
-    case MYSQL_PROTOCOL_DEFAULT:
-      g_string_append_printf(print_head, " via default library settings");
-      break;
-    case MYSQL_PROTOCOL_TCP:
-      g_string_append_printf(print_head, " via TCP/IP");
-      break;
-    case MYSQL_PROTOCOL_SOCKET:
-      g_string_append_printf(print_head, " via UNIX socket");
-      break;
-    default:
-        //      g_debug("Host: %s Port: %s User: %s ");
-        ;
+    switch (protocol)
+    {
+      case MYSQL_PROTOCOL_TCP:
+        protocol_name = "TCP/IP";
+        break;
+      case MYSQL_PROTOCOL_SOCKET:
+        protocol_name = "UNIX socket";
+        break;
+      default:
+        protocol_name = "default";
+    }
   }
-  if (password || askPassword)
-    g_string_append(print_head, " using password");
+  gboolean is_socket = g_strstr_len(protocol_name, -1, "socket") != NULL;
 
-  GString *print_body = g_string_sized_new(20);
-
-  g_string_append_printf(print_body, "\n\tProduct: %s", get_product_name());
-
-  if (hostname)
-    g_string_append_printf(print_body, "\n\tHost: %s", hostname);
-
-  if (port)
-    g_string_append_printf(print_body, "\n\tPort: %d", port);
-
-  if (socket_path)
-    g_string_append_printf(print_body, "\n\tSocket: %s", socket_path);
-
-  if (username)
-    g_string_append_printf(print_body, "\n\tUser: %s", username);
-
-  if (print_body->len > 1)
-  {
-    g_string_append(print_head, ":");
-    g_string_append(print_head, print_body->str);
-  }
-
-  g_message("%s", print_head->str);
-  g_string_free(print_head, TRUE);
-  g_string_free(print_body, TRUE);
+  GString *line = g_string_sized_new(128);
+  g_string_append_printf(line, "Connection: host=%s", conn->host ? conn->host : (hostname ? hostname : "localhost"));
+  if (is_socket)
+    g_string_append_printf(line, " socket=%s", conn->unix_socket ? conn->unix_socket : (socket_path ? socket_path : "default"));
+  else
+    g_string_append_printf(line, " port=%u", conn->port ? conn->port : port);
+  g_string_append_printf(line, " user=%s protocol=%s", conn->user ? conn->user : (username ? username : ""), protocol_name);
+#ifdef WITH_SSL
+  const gchar *ssl_cipher = mysql_get_ssl_cipher(conn);
+  g_string_append_printf(line, " ssl-mode=%s ssl=%s", ssl_mode ? ssl_mode : (ssl ? "REQUIRED" : "default"), ssl_cipher ? ssl_cipher : "off");
+#else
+  g_string_append(line, " ssl=off");
+#endif
+  gboolean has_password = password || askPassword || (conn->passwd && conn->passwd[0]);
+  g_string_append_printf(line, " password=%s", has_password ? "yes" : "no");
+  m_message_always("connection", "%s", line->str);
+  m_message_always("connection", "Server: %s %s", get_product_name(), mysql_get_server_info(conn));
+  g_string_free(line, TRUE);
 }
 
 /* A monitor must not hold cleanup indefinitely or exit the process on reconnect failure. */

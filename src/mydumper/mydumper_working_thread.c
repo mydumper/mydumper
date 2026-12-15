@@ -645,15 +645,27 @@ static void write_source_info(FILE *file)
       fprintf(file, "myloader_exec_reset_replica = %d\nmyloader_exec_change_source = %d\nmyloader_exec_start_replica = %d\n",
           source_data.exec_reset_replica ? 1 : 0, source_data.exec_change_source ? 1 : 0, source_data.exec_start_replica ? 1 : 0);
     }
+    // Also in the log: with --stream the metadata file is removed by default
+    const gchar *log_file = initial_source_log ? initial_source_log : "";
+    const gchar *log_pos = initial_source_pos ? initial_source_pos : "";
+    const gchar *gtid = initial_source_gtid ? initial_source_gtid : "";
     if (machine_log_json_enabled())
     {
-      emit_dump_thread_event(G_LOG_LEVEL_MESSAGE, "source status written",
-          "replication_status", "source_status", "finished",
-          0, NULL, NULL);
+      machine_log_event(G_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE,
+          "MESSAGE", "source status written",
+          "EVENT", "replication_status",
+          "PHASE", "source_status",
+          "STATUS", "finished",
+          "THREAD_ID", "0",
+          "BINLOG_FILE", log_file,
+          "BINLOG_POS", log_pos,
+          "GTID_SET", gtid,
+          "FATAL", "false",
+          NULL);
     }
     else
     {
-      g_message("Written master status");
+      m_message_always("replication_status", "Written master status: binlog file: '%s' position: %s GTID set: '%s'", log_file, log_pos, gtid);
     }
   }
 
@@ -752,15 +764,30 @@ static void write_replica_info(MYSQL *conn, FILE *file)
 
       fprintf(file, "myloader_exec_reset_replica = %d\nmyloader_exec_change_source = %d\nmyloader_exec_start_replica = %d\n",
           replica_data.exec_reset_replica ? 1 : 0, replica_data.exec_change_source ? 1 : 0, replica_data.exec_start_replica ? 1 : 0);
+      const gchar *channel = channel_name ? channel_name : "";
+      const gchar *log_file = slavelog ? slavelog : "";
+      const gchar *log_pos = slavepos ? slavepos : "";
+      const gchar *gtid = slavegtid ? slavegtid : "";
       if (machine_log_json_enabled())
       {
-        emit_dump_thread_event(G_LOG_LEVEL_MESSAGE, "replica status written",
-            "replication_status", "replica_status", "finished",
-            0, NULL, NULL);
+        machine_log_event(G_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE,
+            "MESSAGE", "replica status written",
+            "EVENT", "replication_status",
+            "PHASE", "replica_status",
+            "STATUS", "finished",
+            "THREAD_ID", "0",
+            "CHANNEL", channel,
+            "SOURCE_HOST", slavehost,
+            "SOURCE_LOG_FILE", log_file,
+            "SOURCE_LOG_POS", log_pos,
+            "GTID_SET", gtid,
+            "FATAL", "false",
+            NULL);
       }
       else
       {
-        g_message("Written slave status");
+        m_message_always("replication_status", "Written slave status: channel: '%s' source host: %s source binlog file: '%s' position: %s GTID set: '%s'",
+            channel, slavehost, log_file, log_pos, gtid);
       }
     }
   }
