@@ -288,16 +288,24 @@ void release_pid()
   g_async_queue_push(available_pids, GINT_TO_POINTER(1));
 }
 
+// vfork() avoids copying the page tables of this multi-threaded process for
+// every output file, which made fork() the main cost of dumping many small
+// files with --compress or --exec-per-thread (#2244). The child shares the
+// parent's memory until execv(), so it must only make async-signal-safe
+// system calls on data prepared by the parent, and must _exit() on failure.
 int execute_file_per_thread(int p_in[2], gchar *new_filename)
 {
-  int childpid = fork();
+  int childpid = vfork();
   if (!childpid)
   {
-    dup2(p_in[0], STDIN_FILENO);
+    if (dup2(p_in[0], STDIN_FILENO) < 0)
+      _exit(127);
     close(p_in[1]);
     int out = open(new_filename, O_CREAT | O_WRONLY | O_TRUNC, 0660);
-    dup2(out, STDOUT_FILENO);
+    if (out < 0 || dup2(out, STDOUT_FILENO) < 0)
+      _exit(127);
     execv(exec_per_thread_cmd[0], exec_per_thread_cmd);
+    _exit(127);
   }
   return childpid;
 }
