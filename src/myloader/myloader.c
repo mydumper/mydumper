@@ -566,6 +566,8 @@ int main(int argc, char *argv[])
 
   set_verbose(verbose);
 
+  print_removed_option_warnings();
+
   if (machine_log_json)
   {
     gchar *threads_text = g_strdup_printf("%u", num_threads);

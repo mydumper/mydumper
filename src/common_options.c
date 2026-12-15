@@ -334,3 +334,76 @@ GOptionEntry pmm_entries[] = {
     {"pmm-resolution", 0, 0, G_OPTION_ARG_STRING, &pmm_resolution,
         "which default will be high", NULL},
     {NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL}};
+
+// Names of the removed options already warned about, and the warnings that
+// print_removed_option_warnings() has not printed yet. An option given on the
+// command line and in a config file warns once.
+static GHashTable *removed_options_warned = NULL;
+static GPtrArray  *removed_options_warnings = NULL;
+
+static const struct removed_option *find_removed_option(const struct removed_option *options, const gchar *option_name)
+{
+  for (; options->long_name != NULL; options++)
+  {
+    if (g_str_has_prefix(option_name, "--") && !g_strcmp0(option_name + 2, options->long_name))
+      return options;
+    if (options->short_name != 0 && option_name[0] == '-' && option_name[1] == options->short_name && option_name[2] == '\0')
+      return options;
+  }
+  return NULL;
+}
+
+static gboolean removed_option_callback(const gchar *option_name, const gchar *value, gpointer data, GError **error)
+{
+  const struct removed_option *option = find_removed_option(data, option_name);
+  g_assert(option != NULL);
+  if (option->apply != NULL && !option->apply(value, error))
+    return FALSE;
+  if (removed_options_warned == NULL)
+  {
+    removed_options_warned = g_hash_table_new(g_str_hash, g_str_equal);
+    removed_options_warnings = g_ptr_array_new_with_free_func(g_free);
+  }
+  if (!g_hash_table_add(removed_options_warned, (gpointer)option->long_name))
+    return TRUE;
+  if (option->apply != NULL)
+    g_ptr_array_add(removed_options_warnings, g_strdup_printf("--%s was removed in %s and is deprecated: it is applied as %s, use that instead", option->long_name, option->removed_in, option->hint));
+  else if (option->hint != NULL)
+    g_ptr_array_add(removed_options_warnings, g_strdup_printf("--%s was removed in %s and is ignored; %s", option->long_name, option->removed_in, option->hint));
+  else
+    g_ptr_array_add(removed_options_warnings, g_strdup_printf("--%s was removed in %s and is ignored", option->long_name, option->removed_in));
+  return TRUE;
+}
+
+void add_removed_option_entries(GOptionContext *context, const struct removed_option *options)
+{
+  guint n = 0;
+  while (options[n].long_name != NULL)
+    n++;
+  // g_option_group_add_entries() copies the entries
+  GOptionEntry *entries = g_new0(GOptionEntry, n + 1);
+  for (guint i = 0; i < n; i++)
+  {
+    entries[i].long_name = options[i].long_name;
+    entries[i].short_name = options[i].short_name;
+    // Not G_OPTION_FLAG_OPTIONAL_ARG: it would take the next argument as its value
+    entries[i].flags = G_OPTION_FLAG_HIDDEN | (options[i].takes_value ? 0 : G_OPTION_FLAG_NO_ARG);
+    entries[i].arg = G_OPTION_ARG_CALLBACK;
+    entries[i].arg_data = (gpointer)&removed_option_callback;
+    entries[i].description = "Removed option";
+  }
+  GOptionGroup *group = g_option_group_new("removed", "Removed Options", "Removed Options", (gpointer)options, NULL);
+  g_option_group_add_entries(group, entries);
+  g_free(entries);
+  g_option_context_add_group(context, group);
+}
+
+// Called once the log output (--logfile, --verbose) is set up
+void print_removed_option_warnings(void)
+{
+  if (removed_options_warnings == NULL)
+    return;
+  for (guint i = 0; i < removed_options_warnings->len; i++)
+    g_warning("%s", (gchar *)g_ptr_array_index(removed_options_warnings, i));
+  g_ptr_array_set_size(removed_options_warnings, 0);
+}

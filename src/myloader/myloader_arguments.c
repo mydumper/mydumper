@@ -384,6 +384,19 @@ static GOptionEntry statement_entries[] = {
         "List of variables that will be ignored from the header of SET", NULL},
     {NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL}};
 
+static gboolean apply_no_schema(const gchar *value, GError **error)
+{
+  (void)value;
+  (void)error;
+  no_schemas = TRUE;
+  return TRUE;
+}
+
+// Options removed since v1.0 that are still accepted with a warning (#2282)
+static const struct removed_option removed_options[] = {
+    {"no-schema", 0, FALSE, "v1.0.1", "--no-schemas", &apply_no_schema},
+    {NULL, 0, FALSE, NULL, NULL, NULL}};
+
 GOptionContext *load_contex_entries()
 {
   GOptionContext *context = g_option_context_new("multi-threaded MySQL loader");
@@ -423,6 +436,8 @@ GOptionContext *load_contex_entries()
   GOptionGroup *load_from_metadata_group = g_option_group_new("load_from_metadata", "Load from metadata Options", "Load from metadata Options", NULL, NULL);
   g_option_group_add_entries(load_from_metadata_group, load_from_metadata_entries);
   g_option_context_add_group(context, load_from_metadata_group);
+
+  add_removed_option_entries(context, removed_options);
 
   g_option_context_set_help_enabled(context, FALSE);
 

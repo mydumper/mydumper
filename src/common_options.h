@@ -83,6 +83,24 @@ struct replication_settings
   gboolean source_ssl;
   gboolean exec_start_replica_until;
 };
+
+// An option that was removed or renamed (#2282). It is still accepted, on the
+// command line and in the program's section of the config files, hidden from
+// --help, and prints one warning. With apply, the option keeps working through
+// its replacement, named by hint. Without apply it is ignored, and hint, if
+// any, tells what to use instead.
+struct removed_option
+{
+  const gchar *long_name;
+  gchar        short_name;  // 0 when it had none, or when it is used by another option now
+  gboolean     takes_value;
+  const gchar *removed_in;
+  const gchar *hint;
+  gboolean (*apply)(const gchar *value, GError **error);
+};
+
+void add_removed_option_entries(GOptionContext *context, const struct removed_option *options);
+void print_removed_option_warnings(void);
 #endif
 
 gboolean common_arguments_callback(const gchar *option_name, const gchar *value, gpointer data, GError **error);
