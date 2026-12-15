@@ -15,11 +15,10 @@
  * never drifts and nothing is logged -- the file lands with the right size and
  * the wrong content.
  *
- * There are four carry-over sites. Two are on the mydumper-stream path and are
- * covered end-to-end by test/specific_41; the other two are on the mysqldump
- * path (myloader --mysqldump), which cannot be reached end to end because
- * mysqldump escapes 0x00 as the two characters \0 and never emits a literal
- * NUL. This test reaches all four, because it feeds process_stream() directly.
+ * There are two carry-over sites, on the mydumper-stream path, also covered
+ * end-to-end by test/specific_41. The mysqldump path (myloader --mysqldump)
+ * reads the stream by lines with getline() and has none: it is tested by
+ * test_mysqldump_stream.
  *
  * No database and no server: process_stream() only needs stdin, a directory to
  * write into, and the handful of symbols stubbed below.
@@ -83,7 +82,7 @@ gboolean m_filename_has_suffix(gchar const *str, gchar const *suffix)
   return g_str_has_suffix(str, suffix);
 }
 
-/* process_stream() hands finished filenames to the loader; here we drop them. */
+/* process_stream() hands finished filenames to the loader */
 void process_filename_push(const gchar *filename) { (void)filename; }
 void process_filename_queue_end() {}
 
@@ -201,86 +200,6 @@ static void expect_identical(const char *label, GString *sent, GString *got)
   }
 }
 
-/* Compares the last `n` bytes of what was sent with the tail of what arrived. */
-static void expect_suffix(const char *label, GString *sent, GString *got, gsize n)
-{
-  if (got == NULL)
-  {
-    fprintf(stderr, "  FAIL [%s]: nothing received\n", label);
-    failed++;
-    return;
-  }
-  if (got->len < n || sent->len < n)
-  {
-    fprintf(stderr, "  FAIL [%s]: too short (received %" G_GSIZE_FORMAT ", sent %" G_GSIZE_FORMAT ", want %" G_GSIZE_FORMAT ")\n",
-        label, got->len, sent->len, n);
-    failed++;
-    return;
-  }
-  const gchar *a = sent->str + sent->len - n;
-  const gchar *b = got->str + got->len - n;
-  gsize        bad = 0, first = 0;
-  for (gsize i = 0; i < n; i++)
-    if (a[i] != b[i])
-    {
-      if (!bad)
-        first = i;
-      bad++;
-    }
-  if (bad)
-  {
-    fprintf(stderr,
-        "  FAIL [%s]: %" G_GSIZE_FORMAT " of the last %" G_GSIZE_FORMAT
-        " bytes differ, first at tail offset %" G_GSIZE_FORMAT " (sent 0x%02x, got 0x%02x)\n",
-        label, bad, n, first, (guchar)a[first], (guchar)b[first]);
-    failed++;
-  }
-  else
-  {
-    fprintf(stdout, "  pass [%s]: last %" G_GSIZE_FORMAT " bytes identical\n", label, n);
-  }
-}
-
-/* Compares the first `n` bytes of what was sent with the head of what arrived. */
-static void expect_prefix(const char *label, GString *sent, GString *got, gsize n)
-{
-  if (got == NULL)
-  {
-    fprintf(stderr, "  FAIL [%s]: nothing received\n", label);
-    failed++;
-    return;
-  }
-  if (got->len < n || sent->len < n)
-  {
-    fprintf(stderr, "  FAIL [%s]: too short (received %" G_GSIZE_FORMAT ", want %" G_GSIZE_FORMAT ")\n",
-        label, got->len, n);
-    failed++;
-    return;
-  }
-  gsize bad = 0, first = 0;
-  for (gsize i = 0; i < n; i++)
-    if (sent->str[i] != got->str[i])
-    {
-      if (!bad)
-        first = i;
-      bad++;
-    }
-  if (bad)
-  {
-    fprintf(stderr,
-        "  FAIL [%s]: %" G_GSIZE_FORMAT " of the first %" G_GSIZE_FORMAT
-        " bytes differ, first at offset %" G_GSIZE_FORMAT " (sent 0x%02x, got 0x%02x)\n",
-        label, bad, n, first, (guchar)sent->str[first], (guchar)got->str[first]);
-    failed++;
-  }
-  else
-  {
-    fprintf(stdout, "  pass [%s]: first %" G_GSIZE_FORMAT " bytes identical\n", label, n);
-  }
-}
-
-/* ── the two mydumper-stream carry-over sites ─────────────────────────────── */
-
 /*
  * Short-tail site: the last three bytes of the first buffer are LF, NUL, X.
  * g_strndup()/strlen() shrink the tail to "\n", which is a substring of
@@ -338,119 +257,11 @@ static void test_mydumper_chance_header(void)
   g_string_free(hdr, TRUE);
 }
 
-/* ── the mysqldump-path short-tail site ───────────────────────────────────── */
-
-/*
- * myloader --mysqldump. The buffer ends with a partial line shorter than 20
- * bytes while a file is open, so process_stream() carries that tail back to
- * the front to get enough context for its CREATE TABLE / INSERT INTO prefix
- * match. If the tail holds a NUL, the old g_strlcpy() moved only the bytes
- * before it.
- *
- * Real mysqldump output cannot reach this: it escapes 0x00 as the two
- * characters \0 and never emits a literal NUL. The site is reachable here
- * because process_stream() parses whatever arrives on stdin.
- *
- * The assertion is on the tail of the payload rather than the whole file:
- * in mysqldump mode the file also receives the accumulated SET statements,
- * and opening it flushes a zero-length range, so only the payload part is
- * predictable.
- */
-static void test_mysqldump_short_tail(void)
-{
-  GString *prologue = g_string_new(
-      "/*!40101 SET NAMES utf8mb4 */;\n" /* -> set_buffer */
-      "--\n"                             /* the "--" line   */
-      "\n");                             /* blank: opens a file */
-  const gsize size = STREAM_BUFFER_SIZE + 200000; /* spans the boundary */
-  GString    *body = filler(size, 168701);
-
-  /* every 40th byte a newline, so the payload is lines rather than one blob */
-  for (gsize i = 39; i < size; i += 40)
-    body->str[i] = '\n';
-
-  /* a 9-byte tail: the LF sits 9 bytes before the end of buffer 1 */
-  gsize eol = FIRST_BUFFER_LEN - 9 - prologue->len; /* payload index of that LF */
-  body->str[eol] = '\n';
-  body->str[eol + 3] = '\0'; /* NUL inside the 8-byte tail */
-  for (gsize i = eol + 1; i < eol + 8; i++)
-    if (i != eol + 3 && body->str[i] == '\n')
-      body->str[i] = 'Z';   /* the tail must be one partial line */
-  body->str[eol + 8] = 'Q'; /* last byte of the buffer, and of the tail */
-
-  GString *wire = g_string_new_len(prologue->str, prologue->len);
-  g_string_append_len(wire, body->str, body->len);
-  g_assert_cmpint(wire->str[FIRST_BUFFER_LEN - 9], ==, '\n');
-  g_assert_cmpint(wire->str[FIRST_BUFFER_LEN - 6], ==, '\0');
-
-  mysqldump = TRUE;
-  GString *got = run_stream("mysqldump short tail", wire, "mydumper_tmp.table_0.sql");
-  mysqldump = FALSE;
-
-  /* the whole payload: in mysqldump mode the file also starts with the SET
-   * statements, so only the payload tail of it is predictable. */
-  expect_suffix("mysqldump: short tail across the buffer boundary", body, got, size);
-
-  g_string_free(wire, TRUE);
-  g_string_free(body, TRUE);
-  g_string_free(prologue, TRUE);
-}
-
-/*
- * myloader --mysqldump, header phase. Before the first file is opened every
- * non-comment line is accumulated into set_buffer, and a line that straddles
- * the buffer boundary is carried over the same way. A NUL in that partial line
- * truncated the old g_strlcpy(), so bytes vanished from the SET block that is
- * later written at the head of the first file.
- *
- * Real mysqldump output cannot reach this either: it puts a blank line after
- * the first "--" block about 1.5 KB in, so the header phase is over long
- * before the 1 MB boundary. Here the header is made larger than one buffer.
- */
-static void test_mysqldump_header_line(void)
-{
-  const gsize hdr_size = STREAM_BUFFER_SIZE + 100000; /* larger than one buffer */
-  GString    *head = filler(hdr_size, 168702);
-
-  for (gsize i = 39; i < hdr_size; i += 40) /* lines, never two LF in a row */
-    head->str[i] = '\n';
-  for (gsize i = 0; i < hdr_size; i++) /* no line may start with "--" */
-    if (head->str[i] == '-')
-      head->str[i] = 'D';
-
-  gsize eol = FIRST_BUFFER_LEN - 9; /* last complete line ends here */
-  head->str[eol] = '\n';
-  head->str[eol + 3] = '\0'; /* NUL inside the 8-byte tail */
-  for (gsize i = eol + 1; i < FIRST_BUFFER_LEN; i++)
-    if (i != eol + 3 && head->str[i] == '\n')
-      head->str[i] = 'Z';
-  head->str[hdr_size - 1] = '\n'; /* the block ends on a line */
-
-  GString *wire = g_string_new_len(head->str, head->len);
-  g_string_append(wire, "--\n"); /* the "--" line   */
-  g_string_append(wire, "\n");   /* blank: opens a file */
-  GString *body = filler(4000, 168703);
-  g_string_append_len(wire, body->str, body->len);
-
-  mysqldump = TRUE;
-  GString *got = run_stream("mysqldump header", wire, "mydumper_tmp.table_0.sql");
-  mysqldump = FALSE;
-
-  /* set_buffer is written first, so the file must start with the whole block */
-  expect_prefix("mysqldump: header line across the buffer boundary", head, got, hdr_size);
-
-  g_string_free(wire, TRUE);
-  g_string_free(body, TRUE);
-  g_string_free(head, TRUE);
-}
-
 int main(void)
 {
   fprintf(stdout, "=== test_stream_carryover ===\n");
   test_mydumper_short_tail();
   test_mydumper_chance_header();
-  test_mysqldump_short_tail();
-  test_mysqldump_header_line();
 
   fprintf(stdout, "\n");
   if (failed)

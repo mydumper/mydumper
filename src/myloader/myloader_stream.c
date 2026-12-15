@@ -23,6 +23,7 @@
 #include "myloader/myloader_common.h"
 #include "myloader/myloader_control_job.h"
 #include "myloader/myloader_global.h"
+#include "myloader/myloader_mysqldump.h"
 #include "myloader/myloader_process_filename.h"
 
 GThread *stream_thread = NULL;
@@ -94,26 +95,25 @@ void *process_stream(struct configuration *stream_conf)
 {
   (void)stream_conf;
   set_thread_name("STT");
-  char    *filename = NULL, *real_filename = NULL, *previous_filename = NULL;
-  guint    stream_buffer_size = no_stream ? STREAM_BUFFER_SIZE_NO_STREAM : STREAM_BUFFER_SIZE;
-  char    *buffer = g_new(char, stream_buffer_size);
-  FILE    *file = NULL;
-  guint    pos = 0, buffer_len = 0;
-  guint    diff = 0, i = 0, line_from = 0, line_end = 0;
-  guint    initial_pos = 0;
-  guint    total_size = 0;
-  guint    file_size_from_stream = 0;
-  GString *set_buffer = g_string_new_len("", 1000);
-  g_string_set_size(set_buffer, 0);
-  gboolean writing_set = TRUE;
-  gchar   *database_name = target_db ? g_strdup(target_db) : NULL;
-  gchar   *table_name = NULL;
+  if (mysqldump)
+  {
+    process_mysqldump_stream(stdin);
+    process_filename_queue_end();
+    return NULL;
+  }
+  char *filename = NULL, *real_filename = NULL, *previous_filename = NULL;
+  guint stream_buffer_size = no_stream ? STREAM_BUFFER_SIZE_NO_STREAM : STREAM_BUFFER_SIZE;
+  char *buffer = g_new(char, stream_buffer_size);
+  FILE *file = NULL;
+  guint pos = 0, buffer_len = 0;
+  guint diff = 0, i = 0, line_from = 0, line_end = 0;
+  guint initial_pos = 0;
+  guint total_size = 0;
+  guint file_size_from_stream = 0;
   for (i = 0; i < stream_buffer_size; i++)
   {
     buffer[i] = '\0';
   }
-  gchar *new_filename, *new_real_filename, *kind = NULL;
-  int    num = 0;
   while (TRUE)
   {
     // Reads from stdin and fills the buffer from last position
@@ -132,175 +132,6 @@ void *process_stream(struct configuration *stream_conf)
       // We read nothing, we have to EXIT
       break;
 
-    if (mysqldump)
-    {
-      // We have data to process
-      // we always start reading from the begining of the buffer
-      pos = 0;
-      diff = 0;
-      while (pos < buffer_len)
-      {
-        initial_pos = pos;
-        if (buffer[pos] == '\n')
-        {
-          // new lines means new file header, new header of file content or new file content
-          pos++;
-
-          if (set_buffer->len > 0)
-          {
-            // SET has been written
-            writing_set = FALSE;
-            if (file == NULL)
-            {
-              if (g_str_has_prefix(&(buffer[line_from]), "--"))
-              {
-                // after writing the SET and when file is NULL, we should be reading the header of the file
-                // we create a temporary filename
-                if (g_str_has_prefix(&(buffer[initial_pos]), "\nUSE "))
-                {
-                  gchar **sp = g_strsplit(&(buffer[initial_pos]), "`", 3);
-                  database_name = g_strdup(sp[1]);
-                  g_strfreev(sp);
-                }
-                else
-                {
-                  filename = g_strdup_printf("mydumper_tmp.table_%d.sql", num);
-                  num++;
-
-                  real_filename = g_build_filename(directory, filename, NULL);
-
-                  file = g_fopen(real_filename, "w");
-                  table_name = NULL;
-                  kind = NULL;
-
-                  flush(set_buffer->str, 0, set_buffer->len - 1, file, &total_size);
-                  flush(buffer, initial_pos, line_end - 1, file, &total_size);
-                }
-              }
-            }
-            else
-            {
-              // File content was being written, we might need to flush from initial_pos to line_from
-              if (initial_pos < line_from)
-              {
-                // flushing from initial_pos to line_from - 1
-                flush(buffer, initial_pos, line_from - 1, file, &total_size);
-              }
-              fclose(file);
-              file = NULL;
-              if (table_name)
-              {
-                new_filename = g_strdup_printf("%s%s%s%s.sql", database_name ? database_name : "", table_name ? "." : "", table_name ? table_name : "", kind ? kind : "");
-                new_real_filename = g_build_filename(directory, new_filename, NULL);
-                g_rename(real_filename, new_real_filename);
-                trace("renaming: %s -> %s", real_filename, new_real_filename);
-              }
-              else
-              {
-                new_filename = g_strdup(filename);
-              }
-              g_free(filename);
-              filename = NULL;
-              // sending previous file for processing
-              if (!g_str_has_prefix(new_filename, "mydumper_tmp"))
-                process_filename_push(new_filename);
-              new_filename = NULL;
-            }
-          }
-        }
-
-        // we need to determine the right line_from
-        if (initial_pos != pos)
-        {
-          line_from = pos - 1;
-        }
-        else
-        {
-          line_from = pos;
-        }
-
-        // We process by line to correctly detect the new file
-        while (pos < buffer_len && buffer[pos] != '\n')
-        {
-          pos++;
-        }
-
-        line_end = pos;
-        // At this point we know:
-        // - line_from
-        // - line_end
-
-        if (file)
-        {
-          if ((line_end - line_from < 20) && (buffer[pos] != '\n') && (line_from >= 20))
-          {
-            // this is not a line, which means pos == buffer_len, so we are at the end of the buffer
-            // we need to copy the first 20 chars to the begining of the buffer to get relevant info
-            g_message("Copying");
-            diff = line_end - line_from;
-            memmove(buffer, &(buffer[line_from]), diff);
-            continue;
-          }
-          // Can we get relevant info?
-          if (g_str_has_prefix(&(buffer[line_from]), "CREATE TABLE ") || g_str_has_prefix(&(buffer[line_from]), "/*!50001 CREATE VIEW") || g_str_has_prefix(&(buffer[line_from]), "/*!50001 VIEW"))
-          {
-            g_free(table_name);
-            gchar **sp = g_strsplit(&(buffer[line_from]), "`", 3);
-            table_name = g_strdup(sp[1]);
-            g_strfreev(sp);
-            kind = g_strdup("-schema");
-          }
-          else if (g_str_has_prefix(&(buffer[line_from]), "INSERT INTO "))
-          {
-            g_free(table_name);
-            gchar **sp = g_strsplit(&(buffer[line_from]), "`", 3);
-            table_name = g_strdup(sp[1]);
-            g_strfreev(sp);
-            kind = g_strdup_printf(".000%d", num);
-          }
-
-          char c = buffer[line_end];
-          buffer[line_end] = '\0';
-          buffer[line_end] = c;
-          if (buffer[line_end] == '\n')
-          {
-            flush(buffer, initial_pos, line_end, file, &total_size);
-            pos++;
-          }
-          else
-          {
-            flush(buffer, initial_pos, line_end - 1, file, &total_size);
-          }
-          continue;
-        }
-        else
-        {
-          if (writing_set)
-          {
-            // file was NULL, this must be the header of the mysqldump
-            if (buffer[line_end] == '\n')
-            {
-              if (!g_str_has_prefix(&(buffer[line_from]), "--") && initial_pos != line_end)
-              {
-                g_string_append_len(set_buffer, &(buffer[initial_pos]), line_end - initial_pos + 1);
-              }
-              pos++;
-            }
-            else
-            {
-              diff = buffer_len - initial_pos;
-              memmove(buffer, &(buffer[initial_pos]), diff);
-              goto read_more;
-            }
-          }
-          else
-          {
-            pos++;
-          }
-        }
-      }
-    }
-    else
     {
       // mydumper stream
 
@@ -484,22 +315,11 @@ void *process_stream(struct configuration *stream_conf)
       }
     }
   }
-  if (mysqldump)
-  {
-    if (file)
-      fclose(file);
-    if (!no_stream && filename)
-      process_filename_push(filename);
-    g_free(filename);
-  }
-  else
-  {
-    if (file)
-      fclose(file);
-    if (!no_stream && filename)
-      process_filename_push(filename);
-    g_free(filename);
-  }
+  if (file)
+    fclose(file);
+  if (!no_stream && filename)
+    process_filename_push(filename);
+  g_free(filename);
   process_filename_queue_end();
   return NULL;
 }

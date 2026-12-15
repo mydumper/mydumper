@@ -93,7 +93,7 @@ MESSAGE(STATUS "Default configuration file: ${DEFAULTS_FILE}")
 CONFIGURE_FILE(${CMAKE_CURRENT_SOURCE_DIR}/config.h.in ${CMAKE_CURRENT_SOURCE_DIR}/src/config.h )
 SET( SHARED_SRCS src/server_detect.c src/connection.c src/logging.c src/set_verbose.c src/common.c src/tables_skiplist.c src/tables_includelist.c src/regex.c src/common_options.c src/pmm_thread.c src/checksum.c src/signal_prompt.c )
 SET( MYDUMPER_SRCS src/mydumper/mydumper.c ${SHARED_SRCS} src/mydumper/mydumper_pmm.c src/mydumper/mydumper_start_dump.c src/mydumper/mydumper_jobs.c src/mydumper/mydumper_common.c src/mydumper/mydumper_stream.c src/mydumper/mydumper_database.c src/mydumper/mydumper_table.c src/mydumper/mydumper_working_thread.c src/mydumper/mydumper_daemon_thread.c src/mydumper/mydumper_exec_command.c src/mydumper/mydumper_masquerade.c src/mydumper/mydumper_chunks.c src/mydumper/mydumper_write.c src/mydumper/mydumper_escape.c src/mydumper/mydumper_arguments.c src/mydumper/mydumper_integer_chunks.c src/mydumper/mydumper_string_chunks.c src/mydumper/mydumper_string_planner.c src/mydumper/mydumper_string_planner_utils.c src/mydumper/mydumper_partition_chunks.c src/mydumper/mydumper_file_handler.c src/mydumper/mydumper_create_jobs.c )
-SET( MYLOADER_SRCS src/myloader/myloader.c ${SHARED_SRCS} src/myloader/myloader_pmm.c src/myloader/myloader_stream.c src/myloader/myloader_stream.c src/myloader/myloader_process.c src/myloader/myloader_common.c src/myloader/myloader_directory.c src/myloader/myloader_restore.c src/myloader/myloader_restore_job.c src/myloader/myloader_checkpoint.c src/myloader/myloader_control_job.c src/myloader/myloader_process_filename.c src/myloader/myloader_process_file_type.c src/myloader/myloader_arguments.c src/myloader/myloader_worker_index.c src/myloader/myloader_worker_schema.c src/myloader/myloader_worker_loader.c src/myloader/myloader_worker_post.c src/myloader/myloader_database.c src/myloader/myloader_worker_loader_main.c src/myloader/myloader_table.c src/myloader/myloader_view.c src/myloader/myloader_encryption_utils.c)
+SET( MYLOADER_SRCS src/myloader/myloader.c ${SHARED_SRCS} src/myloader/myloader_pmm.c src/myloader/myloader_stream.c src/myloader/myloader_mysqldump.c src/myloader/myloader_process.c src/myloader/myloader_common.c src/myloader/myloader_directory.c src/myloader/myloader_restore.c src/myloader/myloader_restore_job.c src/myloader/myloader_checkpoint.c src/myloader/myloader_control_job.c src/myloader/myloader_process_filename.c src/myloader/myloader_process_file_type.c src/myloader/myloader_arguments.c src/myloader/myloader_worker_index.c src/myloader/myloader_worker_schema.c src/myloader/myloader_worker_loader.c src/myloader/myloader_worker_post.c src/myloader/myloader_database.c src/myloader/myloader_worker_loader_main.c src/myloader/myloader_table.c src/myloader/myloader_view.c src/myloader/myloader_encryption_utils.c)
 
 add_executable(mydumper ${MYDUMPER_SRCS})
 add_executable(myloader ${MYLOADER_SRCS})
@@ -304,17 +304,28 @@ add_test(NAME myloader_checkpoint_resume
 add_test(NAME myloader_insert_ignore
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_insert_ignore.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 
+# myloader --mysqldump --stream restores a dump taken by mysqldump with its
+# default options (issues #1859, #1291). Needs a MySQL-compatible server and
+# mysqldump; skipped without them.
+add_test(NAME myloader_mysqldump_stream
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_mysqldump_stream.sh $<TARGET_FILE:myloader>)
+
 add_test(NAME string_pk_chunk_validation
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_string_pk_chunk_validation.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # Unit test: myloader --stream buffer carry-over (issue #1687)
-# Links the real process_stream() and drives it over hand-built streams, so it
-# reaches all four carry-over sites, including the two on the --mysqldump path
-# that cannot be reached end to end. Needs GLib, and the MySQL headers to
+# Links the real process_stream() and drives it over hand-built streams.
+# Needs GLib, and the MySQL headers to
 # compile myloader_stream.c -- it calls nothing from the client library, so
 # there is no server and no libmysqlclient at run time.
-add_executable(test_stream_carryover test/unit/test_stream_carryover.c src/myloader/myloader_stream.c)
+add_executable(test_stream_carryover test/unit/test_stream_carryover.c src/myloader/myloader_stream.c src/myloader/myloader_mysqldump.c)
 target_link_libraries(test_stream_carryover ${GLIB2_LIBRARIES} ${GTHREAD2_LIBRARIES})
 add_test(NAME stream_carryover COMMAND test_stream_carryover)
+# Unit test: the split of SQL dumps of mysqldump, mariadb-dump and mysqlpump
+# into the files of mydumper by myloader --mysqldump --stream (issues #1859,
+# #1291). Links the real process_mysqldump_stream(); no server.
+add_executable(test_mysqldump_stream test/unit/test_mysqldump_stream.c src/myloader/myloader_mysqldump.c)
+target_link_libraries(test_mysqldump_stream ${GLIB2_LIBRARIES} ${GTHREAD2_LIBRARIES})
+add_test(NAME mysqldump_stream_split COMMAND test_mysqldump_stream)
 
 # Lock-discipline checker (test/glibguard): an LD_PRELOAD library that reports
 # misuse of GLib mutexes, which ThreadSanitizer and Helgrind cannot see because
