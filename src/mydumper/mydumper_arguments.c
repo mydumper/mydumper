@@ -545,6 +545,10 @@ static GOptionEntry statement_entries[] = {
         "Table engine to be used for the CREATE TABLE statement for temporary tables when using views", NULL},
     {NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL}};
 
+// Options removed since v1.0 that are still accepted with a warning (#2282)
+static const struct removed_option removed_options[] = {
+    {NULL, 0, FALSE, NULL, NULL, NULL}};
+
 GOptionContext *load_contex_entries()
 {
   GOptionContext *context = g_option_context_new("multi-threaded MySQL dumping");
@@ -601,6 +605,8 @@ GOptionContext *load_contex_entries()
   GOptionGroup *daemon_group = g_option_group_new("daemongroup", "Daemon Options", "daemon", NULL, NULL);
   g_option_group_add_entries(daemon_group, daemon_entries);
   g_option_context_add_group(context, daemon_group);
+
+  add_removed_option_entries(context, removed_options);
 
   g_option_context_set_help_enabled(context, FALSE);
 

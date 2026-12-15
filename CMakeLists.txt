@@ -170,6 +170,16 @@ set_property(TARGET test_threads_option APPEND_STRING PROPERTY LINK_FLAGS " -Wl,
 target_link_libraries(test_threads_option ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES})
 add_test(NAME threads_option COMMAND test_threads_option)
 
+# Issue #2282: removed options warn instead of failing, on the command line and
+# in the config file.
+add_executable(test_removed_options test/unit/test_removed_options.c src/common.c src/common_options.c src/logging.c)
+target_compile_options(test_removed_options PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)
+set_property(TARGET test_removed_options APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
+target_link_libraries(test_removed_options ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES})
+add_test(NAME removed_options COMMAND test_removed_options)
+add_test(NAME removed_options_binaries
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_removed_options.sh $<TARGET_FILE:myloader>)
+
 add_executable(test_checksum_routine test/unit/test_checksum_routine.c)
 target_link_libraries(test_checksum_routine ${GLIB2_LIBRARIES} ${ZLIB_LIBRARIES})
 add_test(NAME checksum_routine COMMAND test_checksum_routine)

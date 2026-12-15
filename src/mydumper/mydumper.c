@@ -392,6 +392,8 @@ int main(int argc, char *argv[])
 
   set_verbose(verbose);
 
+  print_removed_option_warnings();
+
   if (skip_ddl_locks_forced)
     g_message("DDL locks are not used with --sync-thread-lock-mode=%s, setting --skip-ddl-locks", syncthreadlockmode2str(sync_thread_lock_mode));
 
