@@ -1330,6 +1330,11 @@ void m_error(const char *fmt, ...)
   va_start(args, fmt);
   c = g_strdup_vprintf(fmt, args);
   va_end(args);
+  // g_error() is fatal, so glib skips the handler that writes to --logfile
+  // (it is not registered with G_LOG_FLAG_FATAL) and the message only reaches
+  // stderr. Write it to the log file first, so the reason is not lost.
+  if (logoutfile != NULL && !machine_log_json_enabled())
+    write_log_file(G_LOG_DOMAIN, G_LOG_LEVEL_ERROR, c, NULL);
   if (main_connection != NULL)
     execute_gstring(main_connection, set_global_back);
   if (machine_log_json_enabled())
