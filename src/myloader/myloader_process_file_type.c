@@ -184,13 +184,9 @@ void *process_file_type_worker(void *data)
         g_atomic_int_inc(&schema_processed_counter);
         break;
       case DATA:
-        if (!no_data)
-        {
-          if (process_data_filename(fti->filename))  // added to dbt->restore_job_list
-            wake_data_threads();
-        }
-        else
-          m_remove(directory, fti->filename);
+        // Ignored and removed if the table has no-data
+        if (process_data_filename(fti->filename))  // added to dbt->restore_job_list
+          wake_data_threads();
         total_data_sql_files++;
         break;
       case LOAD_DATA:
@@ -200,8 +196,7 @@ void *process_file_type_worker(void *data)
         process_schema_view_filename(fti->filename);  // pushed to view_queue
         break;
       case SCHEMA_TRIGGER:
-        if (!skip_triggers)
-          process_schema_post_filename(fti->filename, TRIGGER);  // pushed to post_queue
+        process_schema_post_filename(fti->filename, TRIGGER);  // pushed to post_queue, unless the triggers are skipped
         break;
       case SCHEMA_ROUTINES:
         if (!skip_routines)

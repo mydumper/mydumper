@@ -1,0 +1,12 @@
+# Only the ALTER TABLE statements that add the secondary indexes and constraints are executed:
+# no CREATE DATABASE, CREATE TABLE, CREATE VIEW, triggers, routines or data. See PR #2276.
+[myloader]
+directory=/tmp/data
+skip-create-database
+skip-post
+
+[`specific_63`.``]
+skip-create-table=1
+skip-create-view=1
+skip-triggers=1
+no-data=1

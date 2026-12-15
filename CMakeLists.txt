@@ -201,6 +201,9 @@ add_executable(test_trigger_checksum_flags test/unit/test_trigger_checksum_flags
 target_link_libraries(test_trigger_checksum_flags ${GLIB2_LIBRARIES} ${GTHREAD2_LIBRARIES})
 add_test(NAME trigger_checksum_flags COMMAND test_trigger_checksum_flags)
 add_test(NAME trigger_checksum_skip_index COMMAND test_trigger_checksum_flags skip-index)
+add_executable(test_per_table_object_settings test/unit/test_per_table_object_settings.c src/myloader/myloader_table.c)
+target_link_libraries(test_per_table_object_settings ${GLIB2_LIBRARIES} ${GTHREAD2_LIBRARIES})
+add_test(NAME per_table_object_settings COMMAND test_per_table_object_settings)
 
 add_executable(test_cancel_dump test/unit/test_cancel_dump.c)
 target_compile_options(test_cancel_dump PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)

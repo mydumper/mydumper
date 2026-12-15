@@ -48,6 +48,7 @@ extern gboolean skip_routines;
 extern gboolean skip_events;
 extern gboolean skip_create_table;
 extern gboolean skip_create_database;
+extern gboolean skip_create_view;
 extern gboolean skip_triggers;
 extern gboolean skip_constraints;
 extern gboolean skip_indexes;

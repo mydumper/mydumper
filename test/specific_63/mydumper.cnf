@@ -1,0 +1,7 @@
+#
+# Restoring only the secondary indexes and constraints of tables that are already restored,
+# with the per table settings of myloader. See PR #2276.
+#
+[mydumper]
+database=specific_63
+outputdir=/tmp/data

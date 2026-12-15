@@ -67,6 +67,7 @@ gint                        enable_binlog = -1;
 gboolean                    disable_redo_log = FALSE;
 gboolean                    skip_create_table = FALSE;
 gboolean                    skip_create_database = FALSE;
+gboolean                    skip_create_view = FALSE;
 gboolean                    skip_triggers = FALSE;
 gboolean                    skip_constraints = FALSE;
 gboolean                    skip_indexes = FALSE;
@@ -326,6 +327,7 @@ static void print_defaults_arguments()
   print_string("source-db", source_db);
   print_bool("skip-create-database", skip_create_database);
   print_bool("skip-create-table", skip_create_table);
+  print_bool("skip-create-view", skip_create_view);
   print_bool("skip-triggers", skip_triggers);
   print_bool("skip-post", skip_post);
   print_bool("skip-routines", skip_routines);
@@ -687,6 +689,8 @@ int main(int argc, char *argv[])
   //  conf_per_table=g_hash_table_new ( g_str_hash, g_str_equal );
   if (key_file != NULL)
     load_per_table_info_from_key_file(key_file, conf_per_table, NULL);
+  if (g_hash_table_lookup(conf_per_table, OBJECT_TO_IMPORT))
+    g_warning("%s is deprecated, use skip-create-table, skip-create-view, skip-triggers, skip-indexes, skip-constraints and no-data in the table section instead", OBJECT_TO_IMPORT);
   // The schema files are parsed before the variables are set on the server,
   // so the default engine is taken from the configuration first.
   initialize_default_storage_engine(conn, set_global_hash);

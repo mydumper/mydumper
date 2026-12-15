@@ -390,6 +390,26 @@ void load_per_table_info_from_key_file(GKeyFile *kf, GHashTable *cpt, struct fun
             }
             g_hash_table_insert(local_cpt, g_strdup(groups[i]), GINT_TO_POINTER(g_ascii_strtoull(value, NULL, 10) != 0));
           }
+
+          if ((g_strcmp0(keys[j], SKIP_CREATE_TABLE) == 0) ||
+              (g_strcmp0(keys[j], SKIP_CREATE_VIEW) == 0) ||
+              (g_strcmp0(keys[j], SKIP_TRIGGERS) == 0) ||
+              (g_strcmp0(keys[j], SKIP_INDEXES) == 0) ||
+              (g_strcmp0(keys[j], SKIP_CONSTRAINTS) == 0) ||
+              (g_strcmp0(keys[j], NO_DATA) == 0))
+          {
+            GError  *bool_error = NULL;
+            gboolean b = g_key_file_get_boolean(kf, groups[i], keys[j], &bool_error);
+            if (bool_error)
+              m_critical("%s in [%s] accepts 1, 0, true or false: %s", keys[j], groups[i], bool_error->message);
+            local_cpt = g_hash_table_lookup(cpt, keys[j]);
+            if (!local_cpt)
+            {
+              local_cpt = g_hash_table_new(g_str_hash, g_str_equal);
+              g_hash_table_insert(cpt, g_strdup(keys[j]), local_cpt);
+            }
+            g_hash_table_insert(local_cpt, g_strdup(groups[i]), b ? PER_TABLE_TRUE : PER_TABLE_FALSE);
+          }
         }
       }
       local_cpt = g_hash_table_lookup(cpt, ANONYMIZED_FUNCTION);
