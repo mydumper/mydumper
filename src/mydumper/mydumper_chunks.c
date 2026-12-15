@@ -391,34 +391,32 @@ void set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt)
    * MIN/MAX and row count queries of the chunk planners only see the current
    * rows, and FOR SYSTEM_TIME ALL can not be used with PARTITION () on a table
    * partitioned by SYSTEM_TIME. */
-  if (rows > dbt->min_chunk_step_size && !dbt->dump_history)
+  GList *partitions = NULL;
+  /* #2451: the partitions are dumped whatever the row estimate is, as
+   * --partition-regex filters which rows are dumped: only the decision to
+   * split the table into chunks depends on the estimate. */
+  if ((split_partitions || dbt->partition_regex) && !dbt->dump_history)
+    partitions = get_partitions_for_table(conn, dbt);
+  if (partitions)
   {
-    GList *partitions = NULL;
-    if (split_partitions || dbt->partition_regex)
+    csi = new_real_partition_step_item(partitions, 0, 0);
+  }
+  else if (rows > dbt->min_chunk_step_size && !dbt->dump_history)
+  {
+    if (split_string_pk && string_pk_plan_prefix_chunks(conn, dbt, rows))
     {
-      partitions = get_partitions_for_table(conn, dbt);
+      g_mutex_unlock(dbt->chunks_mutex);
+      return;
     }
-    if (partitions)
+    /* Tables without a usable key, including views exported as tables,
+     * must be dumped as one non-splittable chunk. */
+    if (dbt->split_integer_tables && dbt->primary_key)
     {
-      csi = new_real_partition_step_item(partitions, 0, 0);
+      csi = initialize_chunk_step_item(conn, dbt, 0, rows, NULL);
     }
     else
     {
-      if (split_string_pk && string_pk_plan_prefix_chunks(conn, dbt, rows))
-      {
-        g_mutex_unlock(dbt->chunks_mutex);
-        return;
-      }
-      /* Tables without a usable key, including views exported as tables,
-       * must be dumped as one non-splittable chunk. */
-      if (dbt->split_integer_tables && dbt->primary_key)
-      {
-        csi = initialize_chunk_step_item(conn, dbt, 0, rows, NULL);
-      }
-      else
-      {
-        csi = new_none_chunk_step();
-      }
+      csi = new_none_chunk_step();
     }
   }
   else
