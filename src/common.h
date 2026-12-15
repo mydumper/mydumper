@@ -196,6 +196,10 @@ void        parse_key_file_group(GKeyFile *kf, const gchar *group);
 #define AUTO_THREADS_PERCENT 80
 void check_num_threads();
 
+/* CPUs usable by the process: g_get_num_processors() capped by the cgroup CPU limit */
+guint get_available_cpus();
+guint cgroup_cpu_limit(const gchar *cpu_max, const gchar *quota, const gchar *period);
+
 void m_error(const char *fmt, ...);
 void m_critical(const char *fmt, ...);
 void m_warning(const char *fmt, ...);

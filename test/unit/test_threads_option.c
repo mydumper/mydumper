@@ -3,6 +3,8 @@
  * - Without --threads: AUTO_THREADS_PERCENT (80%) of the CPUs, minimum 2.
  * - --threads without value, or --threads 0: all the CPUs.
  * - --threads N and mydumper's --threads A:B work as before.
+ * - The CPUs are those allowed by the cgroup CPU limit, if lower: in a
+ *   container g_get_num_processors() returns the CPUs of the host.
  *
  * Each case parses an argument list with the real common_entries and then
  * runs check_num_threads(). */
@@ -70,7 +72,38 @@ static void expect(const gchar *name, const gchar *const *args, guint threads, g
 
 int main(void)
 {
-  guint cpus = g_get_num_processors();
+  struct
+  {
+    const gchar *cpu_max, *quota, *period;
+    guint        expected;
+  } limits[] = {
+      {"max 100000\n", NULL, NULL, 0},
+      {"400000 100000\n", NULL, NULL, 4},
+      {"150000 100000\n", NULL, NULL, 2},
+      {"50000 100000", NULL, NULL, 1},
+      {NULL, "-1\n", "100000\n", 0},
+      {NULL, "200000\n", "100000\n", 2},
+      {NULL, NULL, NULL, 0},
+      {"garbage", NULL, NULL, 0},
+  };
+  for (guint i = 0; i < G_N_ELEMENTS(limits); i++)
+  {
+    guint got = cgroup_cpu_limit(limits[i].cpu_max, limits[i].quota, limits[i].period);
+    if (got != limits[i].expected)
+    {
+      printf("FAIL cgroup_cpu_limit(%s, %s, %s) = %u, expected %u\n", limits[i].cpu_max, limits[i].quota,
+          limits[i].period, got, limits[i].expected);
+      failures++;
+    }
+  }
+  printf("ok   cgroup_cpu_limit\n");
+
+  guint cpus = get_available_cpus();
+  if (cpus < 1 || cpus > g_get_num_processors())
+  {
+    printf("FAIL get_available_cpus() = %u, g_get_num_processors() = %u\n", cpus, g_get_num_processors());
+    failures++;
+  }
   guint all = MAX(cpus, MIN_THREAD_COUNT);
   guint auto_threads = MAX(cpus * AUTO_THREADS_PERCENT / 100, MIN_THREAD_COUNT);
 
