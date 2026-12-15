@@ -100,6 +100,12 @@ gsize fused_load_data_escape(const gchar *src, gulong length, gchar *out, gchar 
   {
     guchar c = *p++;
     guchar sec = sql_escape_second[c];
+    /* With another escape character a backslash is an ordinary byte, and the
+     * escape character is the one to double. */
+    if ((gchar)c == esc)
+      sec = (guchar)esc;
+    else if (c == '\\')
+      sec = 0;
     if (sec)
     {
       /* the fixup pass rewrote every backslash byte to esc, including the
@@ -119,6 +125,34 @@ gsize fused_load_data_escape(const gchar *src, gulong length, gchar *out, gchar 
       if ((gchar)c == term)
         *o++ = esc;
       *o++ = (gchar)c;
+    }
+  }
+  *o = 0;
+  return o - out;
+}
+
+gsize load_data_reescape(const gchar *src, gulong length, gchar *out, gchar esc, gchar term)
+{
+  const guchar *p = (const guchar *)src;
+  const guchar *end = p + length;
+  gchar        *o = out;
+  while (p < end)
+  {
+    gchar c = (gchar)*p++;
+    if (c == '\\' && p < end)
+    {
+      gchar sec = (gchar)*p++;
+      /* an escaped backslash is a literal backslash, which esc does not treat
+       * as special */
+      if (sec != '\\')
+        *o++ = esc;
+      *o++ = sec;
+    }
+    else
+    {
+      if (c == esc || c == term)
+        *o++ = esc;
+      *o++ = c;
     }
   }
   *o = 0;

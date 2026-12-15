@@ -882,7 +882,9 @@ static void write_load_data_column_into_string(MYSQL *conn, gchar *column, MYSQL
 {
   if (!column)
   {
-    g_string_append(buffers.target_column, "\\N");
+    // NULL is the escape character followed by N
+    g_string_append_c(buffers.target_column, *fields_escaped_by);
+    g_string_append_c(buffers.target_column, 'N');
   }
   else if (!native_text && is_hex_blob(field))
   {
@@ -909,13 +911,21 @@ static void write_load_data_column_into_string(MYSQL *conn, gchar *column, MYSQL
       // plus the two fixup passes of the fallback branch
       final_len = fused_load_data_escape(column, length, tail, *fields_escaped_by, *fields_terminated_by);
     }
-    else
+    else if (*fields_escaped_by == '\\')
     {
       unsigned long new_length = mysql_real_escape_string(conn, tail, column, length);
       new_length++;
-      m_replace_char_with_char('\\', *fields_escaped_by, tail, new_length);
       m_escape_char_with_char(*fields_terminated_by, *fields_escaped_by, tail, new_length);
       final_len = strlen(tail);
+    }
+    else
+    {
+      // Escape into the second half of the reserved space, then rewrite the
+      // backslash escapes into the first half: the rewrite writes at most two
+      // bytes per source byte, so it never reaches what it still has to read
+      gchar        *escaped = tail + length * 2 + 1;
+      unsigned long new_length = mysql_real_escape_string(conn, escaped, column, length);
+      final_len = load_data_reescape(escaped, new_length, tail, *fields_escaped_by, *fields_terminated_by);
     }
     g_string_set_size(buffers.target_column, used + final_len);
     g_string_append(buffers.target_column, fields_enclosed_by);
