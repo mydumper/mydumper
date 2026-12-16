@@ -17,7 +17,7 @@ static int process(const gchar *statement, const gchar *default_engine)
   GString *alter_table = g_string_new(NULL);
   GString *alter_table_constraint = g_string_new(NULL);
   gchar    table[] = "t";
-  int      flag =global_process_create_table_statement(s, create_table, alter_table, alter_table_constraint, table, TRUE, NULL, default_engine);
+  int      flag =global_process_create_table_statement(s, create_table, alter_table, alter_table_constraint, table, TRUE, FALSE, NULL, default_engine);
   g_string_free(create_table, TRUE);
   g_string_free(alter_table, TRUE);
   g_string_free(alter_table_constraint, TRUE);
