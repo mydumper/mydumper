@@ -36,6 +36,13 @@ enum sync_thread_lock_mode
   SAFE_NO_LOCK
 };
 
+enum replica_status_consistency
+{
+  REPLICA_STATUS_NOT_CONSISTENT,
+  REPLICA_STATUS_CONSISTENT,
+  REPLICA_STATUS_DUMPED_TABLES_ONLY
+};
+
 static inline const char *syncthreadlockmode2str(enum sync_thread_lock_mode stlm)
 {
   switch (stlm)

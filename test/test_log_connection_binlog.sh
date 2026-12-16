@@ -23,7 +23,10 @@
 #    [replication] section and logged as "Written slave status". Nothing is
 #    written to the replica, but --replica-data stops and restarts its SQL
 #    thread, as in any such dump. Before MySQL 5.7 the replica status needs
-#    --replica-data.
+#    --replica-data. Without it, the log line and the block say how far the
+#    coordinates can be trusted, from the lock mode: "consistent: no, NO_LOCK
+#    does not block the replica commits" with --sync-thread-lock-mode NO_LOCK,
+#    "consistent: yes" or "GTID set only" (multi-threaded replica) with FTWRL.
 #  - myloader log: the Connection and Server lines.
 #  - The password is in no log and in no stderr.
 #  - --verbose 0 still writes none of them.
@@ -214,14 +217,28 @@ if [[ -n "${replica_port}" ]]; then
           fail "replica, --replica-data: no [replication] section in the metadata"
       else
         expect_line "${replica_log}" "replica, no --replica-data: replica coordinates logged" \
-          "\[INFO\] - Replica status \(SQL thread not stopped, use --replica-data for exact coordinates\): channel: '[^']*' source host: [^ ]+ source binlog file: '[^']*' position: [0-9]+ GTID set: '[^']*'$"
+          "\[INFO\] - Replica status \(SQL thread not stopped, consistent: (yes|no|GTID set only|dumped tables only), [^()]+\): channel: '[^']*' source host: [^ ]+ source binlog file: '[^']*' position: [0-9]+ GTID set: '[^']*'$"
         expect_line "${workdir}/dump-replica-no/metadata" "replica, no --replica-data: commented replica status in the metadata" \
           "^# \[replication[^]]*\]$"
+        expect_line "${workdir}/dump-replica-no/metadata" "replica, no --replica-data: consistency in the metadata" \
+          "^# Replica SQL thread not stopped, consistent: "
         grep -q '^\[replication' "${workdir}/dump-replica-no/metadata" &&
           fail "replica, no --replica-data: a [replication] section myloader would use" ||
           pass "replica, no --replica-data: no [replication] section for myloader"
       fi
     done
+    # The consistency label follows the lock mode.
+    for mode in NO_LOCK FTWRL; do
+      mode_log="${workdir}/mydumper-replica-${mode}.log"
+      "${mydumper_bin}" "${replica_args[@]}" --tables-list mysql.db --trx-tables 0 --threads 2 \
+        --sync-thread-lock-mode "${mode}" \
+        --outputdir "${workdir}/dump-replica-${mode}" --logfile "${mode_log}" 2>/dev/null ||
+        fail "mydumper on the replica (--sync-thread-lock-mode ${mode}) failed: $(cat "${mode_log}")"
+    done
+    expect_line "${workdir}/mydumper-replica-NO_LOCK.log" "replica, NO_LOCK: not consistent" \
+      "Replica status \(SQL thread not stopped, consistent: no, NO_LOCK does not block the replica commits; use --replica-data for exact coordinates\)"
+    expect_line "${workdir}/mydumper-replica-FTWRL.log" "replica, FTWRL: consistent (GTID set only on a multi-threaded replica)" \
+      "Replica status \(SQL thread not stopped, consistent: (yes, FTWRL blocks the replica commits|GTID set only, FTWRL blocks the replica commits but [^()]+)\)"
   fi
 else
   echo "skip: LOG_CONNECTION_TEST_REPLICA_PORT not set, no replica checks"

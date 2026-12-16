@@ -164,6 +164,9 @@ extern guint                      trx_tables;
 extern gboolean                   replica_stopped;
 extern guint                      isms;
 
+extern const gchar                    *replica_status_lock;
+extern enum replica_status_consistency replica_status_consistency;
+
 extern guint64 max_statement_size;
 extern gchar  *set_names_in_conn_for_sct, *set_names_in_file_for_sct, *set_names_in_file_by_default;
 extern guint   num_sequences;

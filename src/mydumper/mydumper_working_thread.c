@@ -672,6 +672,48 @@ static void write_source_info(FILE *file)
   fflush(file);
 }
 
+/* On a multi-threaded replica, Exec_Source_Log_Pos is the last checkpoint:
+ * it can be behind the transactions already committed. */
+static gboolean is_multi_threaded_replica(MYSQL *conn)
+{
+  const gchar *queries[] = {"SELECT @@replica_parallel_workers", "SELECT @@slave_parallel_workers", NULL};
+  if (get_product() == SERVER_TYPE_MARIADB)
+  {
+    queries[0] = "SELECT @@slave_parallel_threads";
+    queries[1] = NULL;
+  }
+  for (guint i = 0; queries[i]; i++)
+  {
+    if (mysql_query(conn, queries[i]))
+      continue;
+    MYSQL_RES *res = mysql_store_result(conn);
+    MYSQL_ROW  row = res ? mysql_fetch_row(res) : NULL;
+    gboolean   multi_threaded = row && row[0] && g_ascii_strtoull(row[0], NULL, 10) > 0;
+    if (res)
+      mysql_free_result(res);
+    return multi_threaded;
+  }
+  return FALSE;
+}
+
+/* How far the replica status read without stopping the SQL thread can be
+ * trusted: it depends on whether the global lock blocks the replica commits. */
+static gchar *replica_status_consistency_label(MYSQL *conn)
+{
+  const gchar *lock = replica_status_lock ? replica_status_lock : "no global lock";
+  switch (replica_status_consistency)
+  {
+    case REPLICA_STATUS_CONSISTENT:
+      if (is_multi_threaded_replica(conn))
+        return g_strdup_printf("consistent: GTID set only, %s blocks the replica commits but the file/position of a multi-threaded replica may be behind; use --replica-data for exact coordinates", lock);
+      return g_strdup_printf("consistent: yes, %s blocks the replica commits", lock);
+    case REPLICA_STATUS_DUMPED_TABLES_ONLY:
+      return g_strdup_printf("consistent: dumped tables only, %s blocks the replica commits only on them; use --replica-data for exact coordinates", lock);
+    default:
+      return g_strdup_printf("consistent: no, %s does not block the replica commits; use --replica-data for exact coordinates", lock);
+  }
+}
+
 /* With --replica-data the SQL thread was stopped before the lock, and the
  * [replication] sections are written to the metadata for myloader.
  * Without it (#2296), the replica's source coordinates are still logged and
@@ -714,6 +756,7 @@ static void write_replica_info(MYSQL *conn, FILE *file, gboolean write_metadata)
   slave = mysql_store_result(conn);
 
   GString *replication_section_str = g_string_sized_new(100);
+  gchar   *consistency = NULL;
 
   while (slave && (row = mysql_fetch_row(slave)))
   {
@@ -759,14 +802,16 @@ static void write_replica_info(MYSQL *conn, FILE *file, gboolean write_metadata)
     if (slavehost && !write_metadata)
     {
       slave_count++;
+      if (!consistency)
+        consistency = replica_status_consistency_label(conn);
       fprintf(file,
-          "\n# The replica SQL thread was not stopped: these coordinates may not match the backup\n"
-          "# and myloader does not use them. Use --replica-data to get them as a [replication] section.\n"
+          "\n# Replica SQL thread not stopped, %s.\n"
+          "# myloader does not use this block: --replica-data writes a [replication] section.\n"
           "# [replication%s%s]\n",
-          channel_name != NULL ? "." : "", channel_name != NULL ? channel_name : "");
+          consistency, channel_name != NULL ? "." : "", channel_name != NULL ? channel_name : "");
       fprintf(file, "%s", replication_section_str->str);
-      m_message_always("replication_status", "Replica status (SQL thread not stopped, use --replica-data for exact coordinates): channel: '%s' source host: %s source binlog file: '%s' position: %s GTID set: '%s'",
-          channel_name ? channel_name : "", slavehost, slavelog ? slavelog : "", slavepos ? slavepos : "", slavegtid ? slavegtid : "");
+      m_message_always("replication_status", "Replica status (SQL thread not stopped, %s): channel: '%s' source host: %s source binlog file: '%s' position: %s GTID set: '%s'",
+          consistency, channel_name ? channel_name : "", slavehost, slavelog ? slavelog : "", slavepos ? slavepos : "", slavegtid ? slavegtid : "");
     }
     else if (slavehost)
     {
@@ -823,6 +868,7 @@ static void write_replica_info(MYSQL *conn, FILE *file, gboolean write_metadata)
     }
   }
   g_string_free(replication_section_str, TRUE);
+  g_free(consistency);
   if (write_metadata && slave_count > 1)
     emit_dump_thread_event(G_LOG_LEVEL_WARNING, "multisource replication detected",
         "replication_status", "replica_status", "warning",
