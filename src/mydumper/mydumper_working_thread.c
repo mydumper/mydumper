@@ -672,7 +672,11 @@ static void write_source_info(FILE *file)
   fflush(file);
 }
 
-static void write_replica_info(MYSQL *conn, FILE *file)
+/* With --replica-data the [replication] sections are written to the metadata.
+ * Without it, the replica's source coordinates are only logged, so that the log
+ * has both the source and the replica coordinates when dumping a replica
+ * (#2296): SHOW REPLICA STATUS is then optional and must not stop the dump. */
+static void write_replica_info(MYSQL *conn, FILE *file, gboolean write_metadata)
 {
   MYSQL_RES   *slave = NULL;
   MYSQL_FIELD *fields;
@@ -687,10 +691,16 @@ static void write_replica_info(MYSQL *conn, FILE *file)
   const char *gtid_title = NULL;
   guint       i;
   guint       slave_count = 0;
-  if (isms)
-    m_query_critical(conn, show_all_replicas_status, "Error executing %s", show_all_replicas_status);
-  else
-    m_query_critical(conn, show_replica_status, "Error executing %s", show_replica_status);
+  // Only MariaDB's SHOW ALL SLAVES STATUS has Gtid_Slave_Pos
+  gboolean     all_status = show_all_replicas_status && (isms || (!write_metadata && get_product() == SERVER_TYPE_MARIADB));
+  const gchar *show_status = all_status ? show_all_replicas_status : show_replica_status;
+  if (write_metadata)
+    m_query_critical(conn, show_status, "Error executing %s", show_status);
+  else if (mysql_query(conn, show_status))
+  {
+    g_debug("Replica status not logged: %s: %s", show_status, mysql_error(conn));
+    return;
+  }
 
   slave = mysql_store_result(conn);
 
@@ -737,7 +747,13 @@ static void write_replica_info(MYSQL *conn, FILE *file)
       g_string_append_printf(replication_section_str, "# %s = ", fields[i].name);
       (fields[i].type != MYSQL_TYPE_LONG && fields[i].type != MYSQL_TYPE_LONGLONG && fields[i].type != MYSQL_TYPE_INT24 && fields[i].type != MYSQL_TYPE_SHORT) ? g_string_append_printf(replication_section_str, "'%s'\n", remove_new_line(row[i])) : g_string_append_printf(replication_section_str, "%s\n", remove_new_line(row[i]));
     }
-    if (slavehost)
+    if (slavehost && !write_metadata)
+    {
+      slave_count++;
+      m_message_always("replication_status", "Replica status (not in the metadata, use --replica-data): channel: '%s' source host: %s source binlog file: '%s' position: %s GTID set: '%s'",
+          channel_name ? channel_name : "", slavehost, slavelog ? slavelog : "", slavepos ? slavepos : "", slavegtid ? slavegtid : "");
+    }
+    else if (slavehost)
     {
       slave_count++;
       fprintf(file, "\n[replication%s%s]\n", channel_name != NULL ? "." : "", channel_name != NULL ? channel_name : "");
@@ -792,11 +808,11 @@ static void write_replica_info(MYSQL *conn, FILE *file)
     }
   }
   g_string_free(replication_section_str, TRUE);
-  if (slave_count > 1)
+  if (write_metadata && slave_count > 1)
     emit_dump_thread_event(G_LOG_LEVEL_WARNING, "multisource replication detected",
         "replication_status", "replica_status", "warning",
         0, NULL, NULL);
-  if (slave_count > 1)
+  if (write_metadata && slave_count > 1)
     g_warning("Multisource replication found. Do not trust in the exec_master_log_pos as it might cause data inconsistencies. Search 'Replication and Transaction Inconsistencies' on MySQL Documentation");
 
   fflush(file);
@@ -826,8 +842,8 @@ gboolean    process_job_builder_job(struct thread_data *td, struct job *job)
       //      if (source_data.enabled)
       write_source_info(job->job_data);
       // Write replica information
-      if ((get_product() != SERVER_TYPE_TIDB) && replica_data.enabled)
-        write_replica_info(td->thrconn, job->job_data);
+      if (get_product() != SERVER_TYPE_TIDB)
+        write_replica_info(td->thrconn, job->job_data, replica_data.enabled);
       g_async_queue_push(td->conf->source_and_replica_status_queue, GINT_TO_POINTER(1));
       g_free(job);
       break;

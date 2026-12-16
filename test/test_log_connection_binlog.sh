@@ -14,6 +14,13 @@
 #    when the binary log is on, "Written master status: binlog file: '...'
 #    position: N GTID set: '...'" with the values of the metadata. When the
 #    server is a replica, "Written slave status: ..." too.
+#  - On a replica, given by LOG_CONNECTION_TEST_REPLICA_PORT (and
+#    LOG_CONNECTION_TEST_REPLICA_HOST, default $MYSQL_HOST), both the source
+#    and the replica coordinates: without --replica-data the replica's source
+#    coordinates are only logged ("Replica status (not in the metadata ...)"),
+#    with it they are written to the metadata and logged ("Written slave
+#    status"). Nothing is written to the replica, but --replica-data stops
+#    and restarts its SQL thread, as in any such dump.
 #  - myloader log: the Connection and Server lines.
 #  - The password is in no log and in no stderr.
 #  - --verbose 0 still writes none of them.
@@ -163,7 +170,7 @@ fi
 
 if [[ "${is_replica}" == "1" ]]; then
   expect_line "${dump_log}" "mydumper logs the replica's source coordinates" \
-    "\[INFO\] - Written slave status: channel: '[^']*' source host: [^ ]+ source binlog file: '[^']+' position: [0-9]+ GTID set: '[^']*'$"
+    "\[INFO\] - Written slave status: channel: '[^']*' source host: [^ ]+ source binlog file: '[^']*' position: [0-9]+ GTID set: '[^']*'$"
 else
   echo "skip: server is not a replica, no slave status to log"
 fi
@@ -172,7 +179,50 @@ for f in "${dump_log}" "${load_log}" "${dump_err}" "${load_err}"; do
   expect_no_line "${f}" "no password in $(basename "${f}")" "${test_password}"
 done
 
-# 2. --verbose 0 silences them.
+# 2. On a replica: the source and the replica coordinates.
+replica_port="${LOG_CONNECTION_TEST_REPLICA_PORT:-}"
+if [[ -n "${replica_port}" ]]; then
+  replica_host="${LOG_CONNECTION_TEST_REPLICA_HOST:-${mysql_host}}"
+  replica_cmd=(mysql --protocol=tcp --host "${replica_host}" --port "${replica_port}" --user "${mysql_user}"
+               --batch --skip-column-names)
+  if [[ -z "$("${replica_cmd[@]}" -e "SHOW REPLICA STATUS" 2>/dev/null || "${replica_cmd[@]}" -e "SHOW SLAVE STATUS" 2>/dev/null)" ]]; then
+    fail "${replica_host}:${replica_port} is not a replica"
+  else
+    replica_log_bin="$("${replica_cmd[@]}" -e "SELECT @@log_bin" 2>/dev/null || echo 0)"
+    # The admin user: the test user and database may not have replicated.
+    replica_args=(--host "${replica_host}" --port "${replica_port}" --user "${mysql_user}")
+    [[ -n "${mysql_password}" ]] && replica_args+=(--password "${mysql_password}")
+    for replica_data in no yes; do
+      replica_log="${workdir}/mydumper-replica-${replica_data}.log"
+      extra=()
+      [[ "${replica_data}" == "yes" ]] && extra=(--replica-data)
+      "${mydumper_bin}" "${replica_args[@]}" --tables-list mysql.db --trx-tables 0 --threads 2 "${extra[@]}" \
+        --outputdir "${workdir}/dump-replica-${replica_data}" --logfile "${replica_log}" 2>/dev/null ||
+        fail "mydumper on the replica (--replica-data ${replica_data}) failed: $(cat "${replica_log}")"
+      if [[ "${replica_log_bin}" == "1" ]]; then
+        expect_line "${replica_log}" "replica, --replica-data ${replica_data}: source coordinates logged" \
+          "\[INFO\] - Written master status: binlog file: '[^']+' position: [0-9]+ GTID set: '[^']*'$"
+      fi
+      if [[ "${replica_data}" == "yes" ]]; then
+        expect_line "${replica_log}" "replica, --replica-data: replica coordinates written and logged" \
+          "\[INFO\] - Written slave status: channel: '[^']*' source host: [^ ]+ source binlog file: '[^']*' position: [0-9]+ GTID set: '[^']*'$"
+        grep -q '^\[replication' "${workdir}/dump-replica-yes/metadata" &&
+          pass "replica, --replica-data: [replication] in the metadata" ||
+          fail "replica, --replica-data: no [replication] section in the metadata"
+      else
+        expect_line "${replica_log}" "replica, no --replica-data: replica coordinates logged" \
+          "\[INFO\] - Replica status \(not in the metadata, use --replica-data\): channel: '[^']*' source host: [^ ]+ source binlog file: '[^']*' position: [0-9]+ GTID set: '[^']*'$"
+        grep -q '^\[replication' "${workdir}/dump-replica-no/metadata" &&
+          fail "replica, no --replica-data: [replication] written to the metadata" ||
+          pass "replica, no --replica-data: no [replication] in the metadata"
+      fi
+    done
+  fi
+else
+  echo "skip: LOG_CONNECTION_TEST_REPLICA_PORT not set, no replica checks"
+fi
+
+# 3. --verbose 0 silences them.
 quiet_log="${workdir}/mydumper-quiet.log"
 "${mydumper_bin}" "${conn_args[@]}" --database "${src_db}" --threads 2 --verbose 0 \
   --outputdir "${workdir}/dump-quiet" --logfile "${quiet_log}" 2>/dev/null ||
