@@ -317,6 +317,11 @@ add_test(NAME myloader_checkpoint_resume
 # Needs a MySQL-compatible server; skipped without one.
 add_test(NAME myloader_insert_ignore
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_insert_ignore.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# --ignore-errors=ALL (#2327): myloader goes on after a broken row, restores
+# the other rows and logs where the error is, never the rows. Needs a
+# MySQL-compatible server; skipped without one.
+add_test(NAME ignore_errors_all
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_ignore_errors_all.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 
 # myloader --mysqldump --stream restores a dump taken by mysqldump with its
 # default options (issues #1859, #1291). Needs a MySQL-compatible server and

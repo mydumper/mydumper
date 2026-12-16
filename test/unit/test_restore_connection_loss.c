@@ -94,6 +94,8 @@ gboolean should_ignore_error_code(guint code)
   (void)code;
   return FALSE;
 }
+GHashTable *ignore_errors_set = NULL;
+void        count_ignored_error() {}
 // Linked through m_commit, never reached by these tests.
 int STDCALL mysql_query(MYSQL *conn, const char *query)
 {
@@ -150,7 +152,7 @@ static void lost_connection(gconstpointer mode)
     cd.transaction = TRUE;
     GString *data = g_string_new("INSERT INTO t VALUES(1)");
     guint    counter = 4;
-    restore_data_in_gstring_by_statement(&cd, data, FALSE, &counter, 12, 14);
+    restore_data_in_gstring_by_statement(&cd, data, FALSE, &counter, NULL, 12, 14);
     _Exit(0);
   }
   g_test_trap_subprocess(NULL, 2000000, 0);
@@ -168,7 +170,7 @@ static void autocommit_retry(void)
   GString *data = g_string_new("INSERT INTO t VALUES(1)");
   guint    counter = 0;
   g_test_expect_message(NULL, G_LOG_LEVEL_WARNING, "*ERROR 2013*");
-  g_assert_cmpint(restore_data_in_gstring_by_statement(&cd, data, FALSE, &counter, 1, 1), ==, 0);
+  g_assert_cmpint(restore_data_in_gstring_by_statement(&cd, data, FALSE, &counter, NULL, 1, 1), ==, 0);
   g_test_assert_expected_messages();
   g_assert_cmpuint(queries, ==, 2);
   g_assert_cmpuint(connects, ==, 1);

@@ -440,6 +440,18 @@ static gboolean transaction_rolled_back(guint error_code)
          error_code == 3101;    // ER_TRANSACTION_ROLLBACK_DURING_COMMIT (Group Replication)
 }
 
+/* --ignore-errors=ALL does not cover a transaction that the server rolled back:
+ * it is replayed as without --ignore-errors. An error number given explicitly is
+ * still ignored, as before. */
+static gboolean restore_should_ignore_error(struct connection_data *cd, guint error_code)
+{
+  if (!should_ignore_error_code(error_code))
+    return FALSE;
+  if (ignore_errors_set != NULL && g_hash_table_contains(ignore_errors_set, GINT_TO_POINTER(error_code)))
+    return TRUE;
+  return !(cd->transaction && transaction_rolled_back(error_code));
+}
+
 static gboolean is_load_data_statement(GString *data)
 {
   return g_strstr_len(data->str, data->len < 64 ? data->len : 64, "LOAD DATA ") != NULL;
@@ -553,44 +565,59 @@ static void commit_if_transaction_too_big(struct connection_data *cd, GString *d
     m_commit_and_start_transaction(cd, query_counter);
 }
 
-static int restore_data_in_gstring_by_statement(struct connection_data *cd, GString *data, gboolean is_schema, guint *query_counter, guint offset_line, guint current_offset_line)
+static int restore_data_in_gstring_by_statement(struct connection_data *cd, GString *data, gboolean is_schema, guint *query_counter, const gchar *filename, guint offset_line, guint current_offset_line)
 {
+  gboolean ignored = FALSE;
   if (!dry_run)
   {
     commit_if_transaction_too_big(cd, data, query_counter);
     guint en = mysql_real_query(cd->thrconn, data->str, data->len);
     if (en)
     {
+      ignored = restore_should_ignore_error(cd, mysql_errno(cd->thrconn));
       if (machine_log_json_enabled())
       {
         gchar *thread_id = g_strdup_printf("%lu", cd->thread_id);
         gchar *connection_id = g_strdup_printf("%lu", cd->connection_id);
         gchar *mysql_errno_text = g_strdup_printf("%u", mysql_errno(cd->thrconn));
         machine_log_event(G_LOG_DOMAIN, G_LOG_LEVEL_WARNING,
-            "MESSAGE", "restore statement failed",
+            "MESSAGE", ignored ? "restore statement failed, error ignored" : "restore statement failed",
             "EVENT", "restore_sql",
             "PHASE", is_schema ? "restore_schema" : "restore_data",
-            "STATUS", "failed",
+            "STATUS", ignored ? "ignored" : "failed",
             "THREAD_ID", thread_id,
             "CONNECTION_ID", connection_id,
             "MYSQL_ERRNO", mysql_errno_text,
             "SQLSTATE", mysql_sqlstate(cd->thrconn),
-            "STATEMENT", data->str,
-            "RETRYABLE", "true",
+            "FILENAME", filename ? filename : "",
+            // The rows of a data statement may hold sensitive values: they are never logged
+            "STATEMENT", is_schema ? data->str : "",
+            "RETRYABLE", ignored ? "false" : "true",
             "FATAL", "false",
             NULL);
         g_free(thread_id);
         g_free(connection_id);
         g_free(mysql_errno_text);
       }
-      if (is_schema)
+      if (ignored)
+      {
+        // Only the error and where it is, the file and its lines: the statement may hold sensitive values
+        const gchar *file = filename ? filename : "the statement";
+        gchar       *location = current_offset_line > offset_line
+                                    ? g_strdup_printf("lines %u to %u of %s", offset_line, current_offset_line, file)
+                                    : g_strdup_printf("line %u of %s", offset_line, file);
+        g_warning("Thread %ld using connection %ld - ERROR %d ignored by --ignore-errors: %s, in %s", cd->thread_id, cd->connection_id, mysql_errno(cd->thrconn), mysql_error(cd->thrconn), location);
+        g_free(location);
+        count_ignored_error();
+      }
+      else if (is_schema)
         g_warning("Thread %ld using connection %ld - ERROR %d: Error occurs between lines: %d and %d: %s\n%s", cd->thread_id, cd->connection_id, mysql_errno(cd->thrconn), offset_line, current_offset_line, mysql_error(cd->thrconn), data->str);
       else
       {
         g_warning("Thread %ld using connection %ld - ERROR %d: Error occurs between lines: %d and %d: %s", cd->thread_id, cd->connection_id, mysql_errno(cd->thrconn), offset_line, current_offset_line, mysql_error(cd->thrconn));
       }
 
-      if (cd->transaction && transaction_rolled_back(mysql_errno(cd->thrconn)) && !should_ignore_error_code(mysql_errno(cd->thrconn)))
+      if (!ignored && cd->transaction && transaction_rolled_back(mysql_errno(cd->thrconn)))
       {
         // The server rolled back the whole transaction, not only this statement.
         if (is_load_data_statement(data) || !replay_transaction(cd, data, FALSE))
@@ -602,7 +629,7 @@ static int restore_data_in_gstring_by_statement(struct connection_data *cd, GStr
           return 1;
         }
       }
-      else if (mysql_errno(cd->thrconn) != 0 && !should_ignore_error_code(mysql_errno(cd->thrconn)))
+      else if (!ignored && mysql_errno(cd->thrconn) != 0)
       {
         /* Ping and reconnect overwrite the error that caused the restore to fail. */
         guint  original_errno = mysql_errno(cd->thrconn);
@@ -661,7 +688,8 @@ static int restore_data_in_gstring_by_statement(struct connection_data *cd, GStr
                 "CONNECTION_ID", connection_id,
                 "MYSQL_ERRNO", mysql_errno_text,
                 "SQLSTATE", mysql_sqlstate(cd->thrconn),
-                "STATEMENT", data->str,
+                "FILENAME", filename ? filename : "",
+                "STATEMENT", is_schema ? data->str : "",
                 "RETRYABLE", "false",
                 "FATAL", "true",
                 NULL);
@@ -683,7 +711,8 @@ static int restore_data_in_gstring_by_statement(struct connection_data *cd, GStr
   }
   if (query_counter)
     *query_counter = *query_counter + 1;
-  if (!dry_run)
+  // A replayed transaction would fail again on an ignored statement
+  if (!dry_run && !ignored)
     add_to_transaction_replay(cd, data, query_counter);
   g_string_set_size(data, 0);
   return 0;
@@ -783,7 +812,7 @@ gboolean        request_another_connection(struct thread_data *td, struct io_res
   return FALSE;
 }
 
-static int restore_insert(struct connection_data *cd, struct thread_data *td, GString *data, guint *query_counter, guint offset_line, struct db_table *dbt)
+static int restore_insert(struct connection_data *cd, struct thread_data *td, GString *data, guint *query_counter, const gchar *filename, guint offset_line, struct db_table *dbt)
 {
   // Perf: Find "VALUES" using strstr (only once, not in hot loop)
   char *next_line = strstr(data->str, "VALUES");
@@ -838,7 +867,7 @@ static int restore_insert(struct connection_data *cd, struct thread_data *td, GS
     if (current_rows > 1 || (current_rows == 1 && line_len > 0))
     {
       // --max-transaction-size is checked for every statement in restore_data_in_gstring_by_statement.
-      tr += restore_data_in_gstring_by_statement(cd, new_insert, FALSE, query_counter, offset_line, current_offset_line);
+      tr += restore_data_in_gstring_by_statement(cd, new_insert, FALSE, query_counter, filename, offset_line, current_offset_line);
       g_usleep(throttle_time);
       table_lock(dbt);
       dbt->rows_inserted += current_rows;
@@ -908,7 +937,7 @@ void *restore_thread(MYSQL *thrconn)
       }
       if (ir->kind_of_statement == INSERT)
       {
-        ir->result = restore_insert(cd, ir->td, ir->buffer, &query_counter, ir->preline, ir->dbt);
+        ir->result = restore_insert(cd, ir->td, ir->buffer, &query_counter, ir->filename, ir->preline, ir->dbt);
         if (ir->result > 0)
         {
           ir->error = g_strdup(mysql_error(cd->thrconn));
@@ -948,7 +977,7 @@ void *restore_thread(MYSQL *thrconn)
       else
       {
         // Only INSERTs count towards --queries-per-transaction; SET headers and other statements do not.
-        ir->result = restore_data_in_gstring_by_statement(cd, ir->buffer, ir->is_schema, NULL, ir->preline, 0);  // current_offset_line);
+        ir->result = restore_data_in_gstring_by_statement(cd, ir->buffer, ir->is_schema, NULL, ir->filename, ir->preline, 0);  // current_offset_line);
         if (ir->result > 0)
         {
           ir->error = g_strdup(mysql_error(cd->thrconn));
@@ -1090,11 +1119,12 @@ struct statement *new_statement()
   return stmt;
 }
 
-void assign_statement(struct statement *ir, struct thread_data *td, struct db_table *dbt, gchar *stmt, guint preline, gboolean is_schema, enum kind_of_statement kind_of_statement)
+void assign_statement(struct statement *ir, struct thread_data *td, struct db_table *dbt, gchar *stmt, const gchar *filename, guint preline, gboolean is_schema, enum kind_of_statement kind_of_statement)
 {
   initialize_statement(ir);
   g_assert(stmt);
   g_string_assign(ir->buffer, stmt);
+  ir->filename = filename;
   ir->preline = preline;
   ir->is_schema = is_schema;
   ir->kind_of_statement = kind_of_statement;
@@ -1174,7 +1204,7 @@ int restore_data_from_mysqldump_file(struct thread_data *td, const char *filenam
         update_definer(data, replace_definer_str, skip_definer);
         if (restore_job_statement_type == VIEW)
           rewrite_view_statement(data, use_database, cd->thrconn->server_status & SERVER_STATUS_NO_BACKSLASH_ESCAPES);
-        assign_statement(ir, td, td->dbt, data->str, preline, is_schema, OTHER);
+        assign_statement(ir, td, td->dbt, data->str, filename, preline, is_schema, OTHER);
         g_async_queue_push(cd->queue->restore, ir);
         ir = NULL;
         process_result_statement(cd->queue->result, &ir, m_critical, "(2)Error occurs processing file %s", filename);
@@ -1301,7 +1331,7 @@ int restore_data_from_mydumper_file(struct thread_data *td, const char *filename
               g_async_queue_push(cd->queue->result, initialize_statement(other_ir));
             }
           }
-          assign_statement(ir, td, td->dbt, data->str, preline, FALSE, INSERT);
+          assign_statement(ir, td, td->dbt, data->str, filename, preline, FALSE, INSERT);
           g_async_queue_push(cd->queue->restore, ir);
           ir = NULL;
           process_result_statement(cd->queue->result, &ir, m_critical, "(2)Error occurs processing file %s", filename);
@@ -1380,7 +1410,7 @@ int restore_data_from_mydumper_file(struct thread_data *td, const char *filename
             if (into)
               g_string_insert(data, into - data->str + 1, "IGNORE ");
           }
-          assign_statement(ir, td, td->dbt, data->str, preline, FALSE, OTHER);
+          assign_statement(ir, td, td->dbt, data->str, filename, preline, FALSE, OTHER);
           g_async_queue_push(cd->queue->restore, ir);
 
           /*
@@ -1438,7 +1468,7 @@ int restore_data_from_mydumper_file(struct thread_data *td, const char *filename
             if (database_modifier)
               database_modifier(data);
           }
-          assign_statement(ir, td, td->dbt, data->str, preline, is_schema, OTHER);
+          assign_statement(ir, td, td->dbt, data->str, filename, preline, is_schema, OTHER);
           g_async_queue_push(cd->queue->restore, ir);
           ir = NULL;
           process_result_statement(cd->queue->result, &ir, m_critical, "(2)Error occurs processing file %s", filename);
@@ -1513,7 +1543,7 @@ int restore_data_in_gstring_extended(struct thread_data *td, GString *data, gboo
     {
       if (strlen(line[i]) > 2)
       {
-        assign_statement(ir, td, td->dbt, line[i], i, is_schema, OTHER);
+        assign_statement(ir, td, td->dbt, line[i], NULL, i, is_schema, OTHER);
         if (ir->error)
           g_free(ir->error);
         ir->error = NULL;

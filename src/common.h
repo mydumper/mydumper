@@ -98,6 +98,7 @@
 
 extern GList                      *ignore_errors_list;
 extern GHashTable                 *ignore_errors_set;
+extern gboolean                    ignore_all_errors;
 extern const gchar                *start_replica;
 extern const gchar                *stop_replica;
 extern const gchar                *start_replica_sql_thread;
@@ -211,6 +212,8 @@ void load_hash_of_all_variables_perproduct_from_key_file(
 GRecMutex  *g_rec_mutex_new();
 gboolean    read_data(FILE *file, GString *data, gboolean *eof, guint *line);
 gboolean    should_ignore_error_code(guint error_code);
+void        count_ignored_error();
+guint       get_ignored_errors();
 gchar      *m_date_time_new_now_local();
 const char *get_thread_name(void);
 gboolean    machine_log_json_enabled(void);

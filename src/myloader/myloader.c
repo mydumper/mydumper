@@ -474,6 +474,8 @@ void print_errors()
         detailed_errors.data_warnings,
         detailed_errors.skip_errors,
         detailed_errors.retries);
+  if (get_ignored_errors())
+    g_warning("Errors ignored by --ignore-errors: %u", get_ignored_errors());
 }
 
 int main(int argc, char *argv[])
@@ -1132,6 +1134,7 @@ int main(int argc, char *argv[])
     gchar *retries_text = g_strdup_printf("%u", summary_retries);
     gchar *skipped_text = g_strdup_printf("%u", summary_skipped);
     gchar *exit_code_text = g_strdup_printf("%d", exit_code);
+    gchar *ignored_errors_text = g_strdup_printf("%u", get_ignored_errors());
     machine_log_event(G_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE,
         "MESSAGE", "restore completed",
         "EVENT", "restore_completed",
@@ -1144,11 +1147,13 @@ int main(int argc, char *argv[])
         "FILES", files_text,
         "BYTES", bytes_text,
         "ERRORS", errors_text,
+        "IGNORED_ERRORS", ignored_errors_text,
         "WARNINGS", warnings_text,
         "RETRIES", retries_text,
         "SKIPPED", skipped_text,
         "EXIT_CODE", exit_code_text,
         NULL);
+    g_free(ignored_errors_text);
     g_free(duration_ms);
     g_free(errors_text);
     g_free(warnings_text);

@@ -465,6 +465,8 @@ int main(int argc, char *argv[])
   g_free(output_directory);
   //  g_strfreev(tables);
 
+  if (get_ignored_errors())
+    g_warning("Errors ignored by --ignore-errors: %u", get_ignored_errors());
   free_log_handlers();
 
   if (key_file)
@@ -483,6 +485,7 @@ int main(int argc, char *argv[])
     gchar *retries_text = g_strdup_printf("%u", dump_summary_get_retries());
     gchar *skipped_text = g_strdup_printf("%u", dump_summary_get_skipped());
     gchar *exit_code_text = g_strdup_printf("%d", exit_code);
+    gchar *ignored_errors_text = g_strdup_printf("%u", get_ignored_errors());
     machine_log_event(G_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE,
         "MESSAGE", "dump completed",
         "EVENT", "dump_completed",
@@ -495,11 +498,13 @@ int main(int argc, char *argv[])
         "FILES", files_text,
         "BYTES", bytes_text,
         "ERRORS", errors_text,
+        "IGNORED_ERRORS", ignored_errors_text,
         "WARNINGS", warnings_text,
         "RETRIES", retries_text,
         "SKIPPED", skipped_text,
         "EXIT_CODE", exit_code_text,
         NULL);
+    g_free(ignored_errors_text);
     g_free(duration_ms);
     g_free(errors_text);
     g_free(warnings_text);
