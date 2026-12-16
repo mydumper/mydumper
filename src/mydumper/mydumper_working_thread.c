@@ -672,10 +672,14 @@ static void write_source_info(FILE *file)
   fflush(file);
 }
 
-/* With --replica-data the [replication] sections are written to the metadata.
- * Without it, the replica's source coordinates are only logged, so that the log
- * has both the source and the replica coordinates when dumping a replica
- * (#2296): SHOW REPLICA STATUS is then optional and must not stop the dump. */
+/* With --replica-data the SQL thread was stopped before the lock, and the
+ * [replication] sections are written to the metadata for myloader.
+ * Without it (#2296), the replica's source coordinates are still logged and
+ * written to the metadata, but as comments: the SQL thread was not stopped, so
+ * they may not match the backup, and myloader must not use them (it would add
+ * them to --set-gtid-purged). SHOW REPLICA STATUS is then optional: it must
+ * not stop the dump, and it is skipped before MySQL 5.7, where it can block
+ * behind a SQL thread waiting for our global read lock (MySQL bug #68460). */
 static void write_replica_info(MYSQL *conn, FILE *file, gboolean write_metadata)
 {
   MYSQL_RES   *slave = NULL;
@@ -691,6 +695,11 @@ static void write_replica_info(MYSQL *conn, FILE *file, gboolean write_metadata)
   const char *gtid_title = NULL;
   guint       i;
   guint       slave_count = 0;
+  if (!write_metadata && get_product() != SERVER_TYPE_MARIADB && (get_major() < 5 || (get_major() == 5 && get_secondary() < 7)))
+  {
+    g_debug("Replica status not logged: it needs --replica-data before MySQL 5.7");
+    return;
+  }
   // Only MariaDB's SHOW ALL SLAVES STATUS has Gtid_Slave_Pos
   gboolean     all_status = show_all_replicas_status && (isms || (!write_metadata && get_product() == SERVER_TYPE_MARIADB));
   const gchar *show_status = all_status ? show_all_replicas_status : show_replica_status;
@@ -750,7 +759,13 @@ static void write_replica_info(MYSQL *conn, FILE *file, gboolean write_metadata)
     if (slavehost && !write_metadata)
     {
       slave_count++;
-      m_message_always("replication_status", "Replica status (not in the metadata, use --replica-data): channel: '%s' source host: %s source binlog file: '%s' position: %s GTID set: '%s'",
+      fprintf(file,
+          "\n# The replica SQL thread was not stopped: these coordinates may not match the backup\n"
+          "# and myloader does not use them. Use --replica-data to get them as a [replication] section.\n"
+          "# [replication%s%s]\n",
+          channel_name != NULL ? "." : "", channel_name != NULL ? channel_name : "");
+      fprintf(file, "%s", replication_section_str->str);
+      m_message_always("replication_status", "Replica status (SQL thread not stopped, use --replica-data for exact coordinates): channel: '%s' source host: %s source binlog file: '%s' position: %s GTID set: '%s'",
           channel_name ? channel_name : "", slavehost, slavelog ? slavelog : "", slavepos ? slavepos : "", slavegtid ? slavegtid : "");
     }
     else if (slavehost)

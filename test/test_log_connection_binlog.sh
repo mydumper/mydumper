@@ -16,11 +16,14 @@
 #    server is a replica, "Written slave status: ..." too.
 #  - On a replica, given by LOG_CONNECTION_TEST_REPLICA_PORT (and
 #    LOG_CONNECTION_TEST_REPLICA_HOST, default $MYSQL_HOST), both the source
-#    and the replica coordinates: without --replica-data the replica's source
-#    coordinates are only logged ("Replica status (not in the metadata ...)"),
-#    with it they are written to the metadata and logged ("Written slave
-#    status"). Nothing is written to the replica, but --replica-data stops
-#    and restarts its SQL thread, as in any such dump.
+#    and the replica coordinates: without --replica-data the SQL thread is not
+#    stopped, and the replica's source coordinates are logged ("Replica status
+#    (SQL thread not stopped ...)") and written to the metadata as a commented
+#    "# [replication]" block that myloader ignores; with it they are a
+#    [replication] section and logged as "Written slave status". Nothing is
+#    written to the replica, but --replica-data stops and restarts its SQL
+#    thread, as in any such dump. Before MySQL 5.7 the replica status needs
+#    --replica-data.
 #  - myloader log: the Connection and Server lines.
 #  - The password is in no log and in no stderr.
 #  - --verbose 0 still writes none of them.
@@ -211,10 +214,12 @@ if [[ -n "${replica_port}" ]]; then
           fail "replica, --replica-data: no [replication] section in the metadata"
       else
         expect_line "${replica_log}" "replica, no --replica-data: replica coordinates logged" \
-          "\[INFO\] - Replica status \(not in the metadata, use --replica-data\): channel: '[^']*' source host: [^ ]+ source binlog file: '[^']*' position: [0-9]+ GTID set: '[^']*'$"
+          "\[INFO\] - Replica status \(SQL thread not stopped, use --replica-data for exact coordinates\): channel: '[^']*' source host: [^ ]+ source binlog file: '[^']*' position: [0-9]+ GTID set: '[^']*'$"
+        expect_line "${workdir}/dump-replica-no/metadata" "replica, no --replica-data: commented replica status in the metadata" \
+          "^# \[replication[^]]*\]$"
         grep -q '^\[replication' "${workdir}/dump-replica-no/metadata" &&
-          fail "replica, no --replica-data: [replication] written to the metadata" ||
-          pass "replica, no --replica-data: no [replication] in the metadata"
+          fail "replica, no --replica-data: a [replication] section myloader would use" ||
+          pass "replica, no --replica-data: no [replication] section for myloader"
       fi
     done
   fi
