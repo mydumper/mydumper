@@ -656,3 +656,25 @@ guint machine_log_warning_count_get(void)
 {
   return (guint)g_atomic_int_get(&machine_warning_count);
 }
+
+/* A message that must reach the log at the default verbosity (2) too, not only
+ * with --verbose 3: what a backup needs to be used or audited later (#2296).
+ * --verbose 0 and 1 still silence it. With --machine-log-json it is an event. */
+void m_message_always(const gchar *event, const gchar *format, ...)
+{
+  if (current_log_verbosity < 2)
+    return;
+  va_list args;
+  va_start(args, format);
+  gchar *message = g_strdup_vprintf(format, args);
+  va_end(args);
+  if (machine_log_json_enabled())
+    machine_log_event(G_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE, "MESSAGE", message, "EVENT", event, NULL);
+  else if (current_log_verbosity >= 3)
+    g_message("%s", message);
+  else if (logoutfile)
+    write_log_file(G_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE, message, NULL);
+  else
+    g_log_default_handler(G_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE, message, NULL);
+  g_free(message);
+}

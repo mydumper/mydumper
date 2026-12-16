@@ -32,5 +32,6 @@ void write_log_file(const gchar *log_domain, GLogLevelFlags log_level, const gch
 void  configure_log_output(guint verbosity);
 void  machine_log_event(const gchar *log_domain, GLogLevelFlags log_level, ...);
 guint machine_log_warning_count_get(void);
+void  m_message_always(const gchar *event, const gchar *format, ...) G_GNUC_PRINTF(2, 3);
 
 #endif

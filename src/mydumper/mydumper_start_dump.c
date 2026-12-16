@@ -77,6 +77,12 @@ gchar      *initial_source_log = NULL;
 gchar      *initial_source_pos = NULL;
 gchar      *initial_source_gtid = NULL;
 
+/* Without --replica-data the replica status is read inside the global lock
+ * without stopping the SQL thread: it matches the backup only if that lock
+ * blocks the replica commits (#2296). */
+const gchar                    *replica_status_lock = NULL;
+enum replica_status_consistency replica_status_consistency = REPLICA_STATUS_NOT_CONSISTENT;
+
 // Program options used only on this file
 extern gboolean show_config;
 extern guint    ftwrl_max_wait_time;
@@ -560,7 +566,7 @@ static MYSQL *create_main_connection()
   server_detect(conn);
   if (key_file)
     load_options_for_product_from_key_file(key_file, MYDUMPER, get_major(), get_secondary(), get_revision());
-  g_message_connection_details_once();
+  g_message_connection_details_once(conn);
   GHashTable *set_session_hash = mydumper_initialize_hash_of_session_variables();
   GHashTable *set_global_hash = g_hash_table_new(g_str_hash, g_str_equal);
   if (key_file != NULL)
@@ -1191,6 +1197,37 @@ static void send_lock_all_tables(MYSQL *conn)
   g_list_free(tables_lock);
 }
 
+static void set_replica_status_consistency(MYSQL *conn)
+{
+  replica_status_consistency = REPLICA_STATUS_NOT_CONSISTENT;
+  if (acquire_global_write_lock_function == &send_flush_table_with_read_lock)
+  {
+    replica_status_lock = "FTWRL";
+    replica_status_consistency = REPLICA_STATUS_CONSISTENT;
+  }
+  else if (acquire_global_write_lock_function == &send_backup_stage_on_block_commit)
+  {
+    replica_status_lock = "BACKUP STAGE BLOCK_COMMIT";
+    replica_status_consistency = REPLICA_STATUS_CONSISTENT;
+  }
+  else if (acquire_global_write_lock_function == &send_percona57_lock_binlog_for_backup)
+  {
+    // It only blocks the replica commits that are written to the binary log
+    replica_status_lock = "LOCK BINLOG FOR BACKUP";
+    struct M_ROW *mr = m_store_result_single_row(conn, "SELECT @@log_slave_updates", "Error getting log_slave_updates", NULL);
+    if (mr->res && mr->row && mr->row[0] && g_ascii_strtoull(mr->row[0], NULL, 10) == 1)
+      replica_status_consistency = REPLICA_STATUS_CONSISTENT;
+    m_store_result_row_free(mr);
+  }
+  else if (acquire_global_write_lock_function == &send_lock_all_tables)
+  {
+    replica_status_lock = "LOCK_ALL";
+    replica_status_consistency = REPLICA_STATUS_DUMPED_TABLES_ONLY;
+  }
+  else
+    replica_status_lock = syncthreadlockmode2str(sync_thread_lock_mode);
+}
+
 guint       isms = 0;
 static void m_stop_replica(MYSQL *conn)
 {
@@ -1649,6 +1686,9 @@ void start_dump(struct configuration *conf)
 
   if (sync_thread_lock_mode == SNAP_CLONE)
     check_snap_clone_mode();
+
+  if (get_product() != SERVER_TYPE_TIDB && !replica_data.enabled)
+    set_replica_status_consistency(conn);
 
   // LOCK TABLES FOR BACKUP (Percona Server 5.7) also blocks writes on
   // non-transactional tables. Taken before FTWRL, such a write waits for it
