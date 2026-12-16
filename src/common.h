@@ -201,6 +201,10 @@ void check_num_threads();
 guint get_available_cpus();
 guint cgroup_cpu_limit(const gchar *cpu_max, const gchar *quota, const gchar *period);
 
+// --strict-config: set by mydumper to check the masking functions of the
+// table sections of the config files
+extern gboolean (*strict_config_masking_function_exists)(const gchar *value);
+
 void m_error(const char *fmt, ...);
 void m_critical(const char *fmt, ...);
 void m_warning(const char *fmt, ...);

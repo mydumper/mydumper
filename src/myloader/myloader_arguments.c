@@ -403,38 +403,38 @@ GOptionContext *load_contex_entries()
   GOptionGroup   *main_group =
       g_option_group_new("main", "Main Options", "Main Options", NULL, NULL);
 
-  g_option_group_add_entries(main_group, first_common_entries);
-  g_option_group_add_entries(main_group, entries);
-  g_option_group_add_entries(main_group, common_entries);
+  m_option_group_add_entries(main_group, first_common_entries);
+  m_option_group_add_entries(main_group, entries);
+  m_option_group_add_entries(main_group, common_entries);
 
   load_connection_entries(context);
 
   GOptionGroup *filter_group = load_regex_entries(context);
-  g_option_group_add_entries(filter_group, filter_entries);
-  g_option_group_add_entries(filter_group, common_filter_entries);
+  m_option_group_add_entries(filter_group, filter_entries);
+  m_option_group_add_entries(filter_group, common_filter_entries);
 
   GOptionGroup *pmm_group = g_option_group_new("pmm", "PMM Options", "PMM Options", NULL, NULL);
-  g_option_group_add_entries(pmm_group, pmm_entries);
+  m_option_group_add_entries(pmm_group, pmm_entries);
   g_option_context_add_group(context, pmm_group);
 
   GOptionGroup *execution_group = g_option_group_new("execution", "Execution Options", "Execution Options", NULL, NULL);
-  g_option_group_add_entries(execution_group, execution_entries);
+  m_option_group_add_entries(execution_group, execution_entries);
   g_option_context_add_group(context, execution_group);
 
   GOptionGroup *threads_group = g_option_group_new("threads", "Threads Options", "Threads Options", NULL, NULL);
-  g_option_group_add_entries(threads_group, threads_entries);
+  m_option_group_add_entries(threads_group, threads_entries);
   g_option_context_add_group(context, threads_group);
 
   GOptionGroup *statement_group = g_option_group_new("statement", "Statement Options", "Statement Options", NULL, NULL);
-  g_option_group_add_entries(statement_group, statement_entries);
+  m_option_group_add_entries(statement_group, statement_entries);
   g_option_context_add_group(context, statement_group);
 
   GOptionGroup *checksum_group = g_option_group_new("checksum", "Checksum Options", "Checksum Options", NULL, NULL);
-  g_option_group_add_entries(checksum_group, common_checksum_entries);
+  m_option_group_add_entries(checksum_group, common_checksum_entries);
   g_option_context_add_group(context, checksum_group);
 
   GOptionGroup *load_from_metadata_group = g_option_group_new("load_from_metadata", "Load from metadata Options", "Load from metadata Options", NULL, NULL);
-  g_option_group_add_entries(load_from_metadata_group, load_from_metadata_entries);
+  m_option_group_add_entries(load_from_metadata_group, load_from_metadata_entries);
   g_option_context_add_group(context, load_from_metadata_group);
 
   add_removed_option_entries(context, removed_options);

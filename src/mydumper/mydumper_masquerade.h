@@ -62,5 +62,6 @@ gboolean identity_function(GString *str, gchar *row, gulong *length, struct func
 // fun_ptr get_function_pointer_for (gchar *function_char);
 void                     finalize_masquerade();
 struct function_pointer *init_function_pointer(gchar *value);
+gboolean                 masking_function_exists(const gchar *function_char);
 
 #endif

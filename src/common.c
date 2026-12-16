@@ -864,6 +864,209 @@ GList *m_glistsplit(const gchar *str)
   return l;
 }
 
+// --strict-config (#2361)
+
+// Set by mydumper: tells whether a masking function in a table section exists.
+// myloader does not read the masking functions, so it leaves it NULL.
+gboolean (*strict_config_masking_function_exists)(const gchar *value) = NULL;
+
+// The products of get_product_name(), lower case, as in the per-product groups
+static const gchar *const config_products[] = {"mysql", "percona", "mariadb", "tidb", "clickhouse", "dolt", "rds", "google", "unknown", NULL};
+
+// The keys of a table section that load_per_table_info_from_key_file() reads,
+// besides the masked `column` keys and columns_on_select_replace_`column`
+static const gchar *const config_table_keys[] = {WHERE, LIMIT, NUM_THREADS, COLUMNS_ON_SELECT, COLUMNS_ON_INSERT,
+    OBJECT_TO_EXPORT, OBJECT_TO_IMPORT, ENGINE, ROWS, COLUMNS_ON_SELECT_REPLACE, PARTITION_REGEX,
+    SKIP_INDEX_CHECKSUMS, SKIP_DATABASE_CHECKSUMS, SKIP_VIEW_CHECKSUMS, SKIP_TABLE_CHECKSUMS, SKIP_DATA_CHECKSUMS,
+    SKIP_TRIGGER_CHECKSUMS, SKIP_ROUTINE_CHECKSUMS, SKIP_EVENT_CHECKSUMS, SKIP_CREATE_TABLE, SKIP_CREATE_VIEW,
+    SKIP_TRIGGERS, SKIP_INDEXES, SKIP_CONSTRAINTS, NO_DATA, SPLIT_PARTITIONS, NULL};
+
+static gboolean is_all_digits(const gchar *s)
+{
+  if (*s == '\0')
+    return FALSE;
+  for (; *s; s++)
+    if (!g_ascii_isdigit(*s))
+      return FALSE;
+  return TRUE;
+}
+
+// TRUE when suffix is empty or _<product>[_<major>[_<secondary>[_<revision>]]],
+// the groups that load_options_for_product_from_key_file() and
+// load_hash_of_all_variables_perproduct_from_key_file() read
+static gboolean is_product_group_suffix(const gchar *suffix)
+{
+  if (*suffix == '\0')
+    return TRUE;
+  if (*suffix != '_')
+    return FALSE;
+  gchar  **parts = g_strsplit(suffix + 1, "_", -1);
+  guint    n = g_strv_length(parts);
+  gboolean ok = n >= 1 && n <= 4 && g_strv_contains(config_products, parts[0]);
+  for (guint i = 1; ok && i < n; i++)
+    ok = is_all_digits(parts[i]);
+  g_strfreev(parts);
+  return ok;
+}
+
+// The values that the key of an option without argument can have: the
+// pre-processor gives a key without value the value 1. Any other value, 0
+// included, is ignored and the option is enabled.
+static gboolean is_enabling_value(const gchar *value)
+{
+  return value[0] == '\0' || !g_strcmp0(value, "1") || !g_ascii_strcasecmp(value, "true") ||
+         !g_ascii_strcasecmp(value, "yes") || !g_ascii_strcasecmp(value, "on");
+}
+
+static void strict_config_problem(guint *problems, const gchar *config_file, const gchar *fmt, ...) G_GNUC_PRINTF(3, 4);
+
+static void strict_config_problem(guint *problems, const gchar *config_file, const gchar *fmt, ...)
+{
+  va_list args;
+  va_start(args, fmt);
+  gchar *message = g_strdup_vprintf(fmt, args);
+  va_end(args);
+  g_warning("--strict-config: %s: %s", config_file, message);
+  g_free(message);
+  (*problems)++;
+}
+
+// Checks a key of a [<program>] or [<program>_<product>...] group of the
+// program that is running, as parse_key_file_group() will give it to GLib
+static void check_strict_config_option(guint *problems, const gchar *config_file, const gchar *group, const gchar *key, const gchar *value)
+{
+  if (!g_strcmp0(key, "host") || !g_strcmp0(key, "user") || !g_strcmp0(key, "password"))
+    return;
+  const GOptionEntry *entry = find_option_entry(key);
+  if (entry == NULL)
+  {
+    strict_config_problem(problems, config_file, "unknown option '%s' in [%s]", key, group);
+    return;
+  }
+  if (entry->arg == G_OPTION_ARG_NONE || (entry->arg == G_OPTION_ARG_CALLBACK && (entry->flags & G_OPTION_FLAG_NO_ARG)))
+  {
+    if (!is_enabling_value(value))
+      strict_config_problem(problems, config_file,
+          "'%s = %s' in [%s]: --%s takes no value, so the value is ignored and the option is enabled; "
+          "remove the line to leave it disabled, or use '%s = 1'",
+          key, value, group, key, key);
+    return;
+  }
+  if (value[0] == '-')
+  {
+    strict_config_problem(problems, config_file,
+        "'%s = %s' in [%s]: a value starting with '-' is read as another option", key, value, group);
+    return;
+  }
+  if (entry->arg == G_OPTION_ARG_INT || entry->arg == G_OPTION_ARG_INT64)
+  {
+    const gchar *digits = value[0] == '+' ? value + 1 : value;
+    if (digits[0] == '0' && digits[1] != '\0')
+      strict_config_problem(problems, config_file,
+          "'%s = %s' in [%s]: a number starting with 0 is read as octal or hexadecimal", key, value, group);
+  }
+}
+
+static void check_strict_config_table_section(guint *problems, const gchar *config_file, GKeyFile *kf, const gchar *group)
+{
+  gsize   len = 0;
+  gchar **keys = g_key_file_get_keys(kf, group, &len, NULL);
+  for (gsize i = 0; i < len; i++)
+  {
+    gchar *value = g_key_file_get_value(kf, group, keys[i], NULL);
+    if (keys[i][0] == '`' && g_strstr_len(keys[i] + 1, -1, "`"))
+    {
+      if (strict_config_masking_function_exists != NULL && value != NULL && !strict_config_masking_function_exists(value))
+        strict_config_problem(problems, config_file, "unknown masking function '%s' for %s in [%s]", value, keys[i], group);
+    }
+    else if (!g_strv_contains(config_table_keys, keys[i]) &&
+             !(g_str_has_prefix(keys[i], COLUMNS_ON_SELECT_REPLACE "_`") && g_str_has_suffix(keys[i], "`")))
+    {
+      strict_config_problem(problems, config_file, "unknown key '%s' in table section [%s]", keys[i], group);
+    }
+    g_free(value);
+  }
+  g_strfreev(keys);
+}
+
+// With --strict-config, reports everything in a loaded config file that would
+// be ignored or misread, and fails if there is any. Only the table sections and
+// the mydumper* and myloader* groups are checked: the file can also be a MySQL
+// option file, with groups for other programs.
+static void check_strict_config(GKeyFile *kf, const gchar *config_file, const gchar *program)
+{
+  static const gchar *const programs[] = {"mydumper", "myloader", NULL};
+  guint                     problems = 0;
+  gsize                     len = 0;
+  gchar                   **groups = g_key_file_get_groups(kf, &len);
+  for (gsize i = 0; i < len; i++)
+  {
+    const gchar *group = groups[i];
+    if (group[0] == '`')
+    {
+      // As load_per_table_info_from_key_file() recognizes them
+      if (strlen(group) > 1 && g_strstr_len(group, -1, "`.`") && g_str_has_suffix(group, "`"))
+        check_strict_config_table_section(&problems, config_file, kf, group);
+      else
+        strict_config_problem(&problems, config_file, "table section [%s] is not named [`database`.`table`]", group);
+      continue;
+    }
+    for (guint p = 0; programs[p] != NULL; p++)
+    {
+      gsize prefix_len = strlen(programs[p]);
+      if (g_ascii_strncasecmp(group, programs[p], prefix_len))
+        continue;
+      if (strncmp(group, programs[p], prefix_len))
+      {
+        strict_config_problem(&problems, config_file, "group [%s] is ignored: group names are case-sensitive", group);
+        break;
+      }
+      const gchar *suffix = group + prefix_len;
+      gboolean     variables = FALSE;
+      if (g_str_has_prefix(suffix, "_session_variables"))
+      {
+        suffix += strlen("_session_variables");
+        variables = TRUE;
+      }
+      else if (g_str_has_prefix(suffix, "_global_variables"))
+      {
+        suffix += strlen("_global_variables");
+        variables = TRUE;
+      }
+      if (!is_product_group_suffix(suffix))
+      {
+        strict_config_problem(&problems, config_file, "group [%s] is not read by %s", group, programs[p]);
+        break;
+      }
+      // The options of the other program are not known here
+      if (!variables && !g_strcmp0(programs[p], program))
+      {
+        gsize   key_len = 0;
+        gchar **keys = g_key_file_get_keys(kf, group, &key_len, NULL);
+        for (gsize k = 0; k < key_len; k++)
+        {
+          gchar *value = g_key_file_get_value(kf, group, keys[k], NULL);
+          check_strict_config_option(&problems, config_file, group, keys[k], value ? value : "");
+          g_free(value);
+        }
+        g_strfreev(keys);
+      }
+      break;
+    }
+  }
+  g_strfreev(groups);
+  if (problems > 0)
+    m_critical("--strict-config: %u problem(s) in config file %s, see the warnings above", problems, config_file);
+}
+
+static GKeyFile *load_common_config_file(gchar *config_file)
+{
+  GKeyFile *kf = load_config_file(config_file);
+  if (kf == NULL && strict_config)
+    m_critical("--strict-config: config file %s could not be loaded, see the warning above", config_file);
+  return kf;
+}
+
 void initialize_common_options(option_context_factory factory, const gchar *group)
 {
   new_option_context = factory;
@@ -921,7 +1124,7 @@ void initialize_common_options(option_context_factory factory, const gchar *grou
     defaults_file = g_build_filename(pwd, defaults_file, NULL);
   }
 
-  key_file = load_config_file(defaults_file);
+  key_file = load_common_config_file(defaults_file);
 
   if (key_file != NULL)
   {
@@ -934,6 +1137,9 @@ void initialize_common_options(option_context_factory factory, const gchar *grou
     {
       set_connection_defaults_file_and_group(defaults_file, NULL);
     }
+    // After the parse, so that strict-config can be set in the file itself
+    if (strict_config)
+      check_strict_config(key_file, defaults_file, group);
   }
   else
     set_connection_defaults_file_and_group(defaults_file, NULL);
@@ -947,7 +1153,7 @@ void initialize_common_options(option_context_factory factory, const gchar *grou
     defaults_extra_file = g_build_filename(pwd, defaults_extra_file, NULL);
   }
 
-  GKeyFile *extra_key_file = load_config_file(defaults_extra_file);
+  GKeyFile *extra_key_file = load_common_config_file(defaults_extra_file);
 
   if (extra_key_file != NULL)
   {
@@ -961,6 +1167,8 @@ void initialize_common_options(option_context_factory factory, const gchar *grou
     {
       set_connection_defaults_file_and_group(defaults_extra_file, NULL);
     }
+    if (strict_config)
+      check_strict_config(extra_key_file, defaults_extra_file, group);
   }
   else
     set_connection_defaults_file_and_group(defaults_extra_file, NULL);

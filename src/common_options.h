@@ -51,6 +51,7 @@ extern gboolean    stream;
 extern gboolean    no_delete;
 extern gchar      *defaults_file;
 extern char       *defaults_extra_file;
+extern gboolean    strict_config;
 extern GKeyFile   *key_file;
 extern guint       num_threads;
 extern guint       num_non_transactional_threads;
@@ -101,6 +102,11 @@ struct removed_option
 
 void add_removed_option_entries(GOptionContext *context, const struct removed_option *options);
 void print_removed_option_warnings(void);
+
+// g_option_group_add_entries() that also records the entries, for
+// find_option_entry(): use it to add every option of the programs.
+void                m_option_group_add_entries(GOptionGroup *group, const GOptionEntry *entries);
+const GOptionEntry *find_option_entry(const gchar *long_name);
 #endif
 
 gboolean common_arguments_callback(const gchar *option_name, const gchar *value, gpointer data, GError **error);
