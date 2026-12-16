@@ -19,6 +19,10 @@ myloader_bin="${2:-./myloader}"
 workdir="$(mktemp -d)"
 trap 'rm -rf "${workdir}"' EXIT
 
+# Every run names its --defaults-file: otherwise /etc/mydumper.cnf, if any, is read
+empty="${workdir}/empty.cnf"
+: > "${empty}"
+
 failures=0
 
 fail()
@@ -169,7 +173,7 @@ for program in mydumper myloader; do
 
   expect 0 '' "${program}: good file" "${bin}" --defaults-file "${good}"
   expect 0 '' "${program}: good file, --strict-config" "${bin}" --strict-config --defaults-file "${good}"
-  expect 0 '' "${program}: good extra file, --strict-config" "${bin}" --strict-config --defaults-extra-file "${good}"
+  expect 0 '' "${program}: good extra file, --strict-config" "${bin}" --strict-config --defaults-file "${empty}" --defaults-extra-file "${good}"
 
   expect 0 'Failed to load config file' "${program}: bad syntax" "${bin}" --defaults-file "${bad_syntax}"
   expect fail 'strict-config: config file .*bad_syntax.cnf could not be loaded' \
