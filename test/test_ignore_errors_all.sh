@@ -10,8 +10,9 @@
 #     its line, reports how many errors were ignored and never logs the values
 #     of the rows, neither in the text log nor with --machine-log-json (only
 #     the server's error message, which names the broken value);
-#   - 0 is a synonym of ALL and ALL is case insensitive;
-#   - an explicit error number keeps working;
+#   - --ignore-errors without a value and 0 are synonyms of ALL, and ALL is
+#     case insensitive;
+#   - an explicit error number keeps working, also as a separate argument;
 #   - a value that is neither a number nor ALL is rejected.
 #
 # Usage: test/test_ignore_errors_all.sh <mydumper> <myloader>
@@ -125,12 +126,12 @@ else
 fi
 
 # ALL with one row per INSERT: only the broken row is lost
-for value in ALL all 0; do
-  label="all_${value}"
+for value in "" ALL all 0; do
+  label="all_${value:-no_value}"
   log="${workdir}/${label}.log"
   failures_before=${failures}
-  if ! load "${log}" --ignore-errors="${value}" --rows 1; then
-    fail "${label}" "myloader --ignore-errors=${value} failed:"
+  if ! load "${log}" --ignore-errors${value:+=${value}} --rows 1; then
+    fail "${label}" "myloader --ignore-errors${value:+=${value}} failed:"
     grep -E 'CRITICAL|ERROR' "${log}" | head -3 | sed 's/^/       /'
     continue
   fi
@@ -174,6 +175,14 @@ if load "${log}" --ignore-errors=1062,1054 --rows 1 && [[ "$(count)" == "$((rows
   ok "${label}" "--ignore-errors=1062,1054 ignores the broken row"
 else
   fail "${label}" "--ignore-errors=1062,1054 did not ignore the broken row"
+fi
+
+label=explicit_separate
+log="${workdir}/${label}.log"
+if load "${log}" --ignore-errors 1054 --rows 1 && [[ "$(count)" == "$((rows - 1))" ]]; then
+  ok "${label}" "--ignore-errors 1054 ignores the broken row"
+else
+  fail "${label}" "--ignore-errors 1054 did not ignore the broken row"
 fi
 
 # Another error number does not ignore it
