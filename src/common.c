@@ -1837,10 +1837,51 @@ void set_create_table_engine(GString *statement, const gchar *engine)
   g_regex_unref(regex);
 }
 
+// Tells if a '  CONSTRAINT <name> ...' line of SHOW CREATE TABLE defines a
+// CHECK constraint: the keyword after the (quoted) constraint name is CHECK.
+gboolean is_check_constraint_line(const gchar *line)
+{
+  const gchar *p = line;
+  while (g_ascii_isspace(*p))
+    p++;
+  if (g_ascii_strncasecmp(p, "CONSTRAINT", 10) != 0)
+    return FALSE;
+  p += 10;
+  while (g_ascii_isspace(*p))
+    p++;
+  if (*p == '`' || *p == '"')
+  {
+    gchar q = *p++;
+    while (*p)
+    {
+      if (*p == q && *(p + 1) == q)
+        p += 2;
+      else if (*p == q)
+        break;
+      else
+        p++;
+    }
+    if (*p != q)
+      return FALSE;
+    p++;
+  }
+  else
+  {
+    while (*p && !g_ascii_isspace(*p) && *p != '(')
+      p++;
+  }
+  while (g_ascii_isspace(*p))
+    p++;
+  return g_ascii_strncasecmp(p, "CHECK", 5) == 0 && (g_ascii_isspace(p[5]) || p[5] == '(');
+}
+
 // default_engine is the engine the table is created with when the statement
 // has no ENGINE= (SHOW CREATE TABLE omits it in ANSI mode, #2301): the target's
 // default_storage_engine. NULL when unknown.
-int global_process_create_table_statement(gchar *statement, GString *create_table_statement, GString *alter_table_statement, GString *alter_table_constraint_statement, gchar *real_table, gboolean split_indexes, gboolean table_option_modifier(GString *), const gchar *default_engine)
+// With keep_check_constraints, CHECK constraints stay in the CREATE TABLE and
+// only the other constraints (FOREIGN KEY) go to alter_table_constraint_statement:
+// adding a CHECK constraint afterwards rebuilds the table (#2326).
+int global_process_create_table_statement(gchar *statement, GString *create_table_statement, GString *alter_table_statement, GString *alter_table_constraint_statement, gchar *real_table, gboolean split_indexes, gboolean keep_check_constraints, gboolean table_option_modifier(GString *), const gchar *default_engine)
 {
   int     flag = 0;
   gchar **split_file = g_strsplit(statement, "\n", -1);
@@ -1891,7 +1932,7 @@ int global_process_create_table_statement(gchar *statement, GString *create_tabl
     }
     else
     {
-      if (g_strstr_len(split_file[i], 12, "  CONSTRAINT"))
+      if (g_strstr_len(split_file[i], 12, "  CONSTRAINT") && !(keep_check_constraints && is_check_constraint_line(split_file[i])))
       {
         flag |= INCLUDE_CONSTRAINT;
         g_string_append(alter_table_constraint_statement, "\n ADD");

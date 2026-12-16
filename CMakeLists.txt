@@ -153,6 +153,11 @@ target_compile_options(test_create_table_engine PRIVATE -ffunction-sections -fda
 set_property(TARGET test_create_table_engine APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
 target_link_libraries(test_create_table_engine ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY})
 add_test(NAME create_table_engine COMMAND test_create_table_engine)
+add_executable(test_check_constraint_split test/unit/test_check_constraint_split.c src/common.c)
+target_compile_options(test_check_constraint_split PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)
+set_property(TARGET test_check_constraint_split APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
+target_link_libraries(test_check_constraint_split ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY})
+add_test(NAME check_constraint_split COMMAND test_check_constraint_split)
 
 # Issue #2302: a failed config file section parse must not revert options set
 # by earlier parses.
@@ -322,6 +327,11 @@ add_test(NAME myloader_insert_ignore
 # MySQL-compatible server; skipped without one.
 add_test(NAME ignore_errors_all
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_ignore_errors_all.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# myloader keeps CHECK constraints in the CREATE TABLE and only adds the
+# FOREIGN KEY constraints after the data load (#2326). Needs a MySQL-compatible
+# server with CHECK constraints; skipped without one.
+add_test(NAME myloader_check_constraint_split
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_check_constraint_split.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 
 # myloader --mysqldump --stream restores a dump taken by mysqldump with its
 # default options (issues #1859, #1291). Needs a MySQL-compatible server and
