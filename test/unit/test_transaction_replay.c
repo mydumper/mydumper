@@ -114,6 +114,8 @@ gboolean should_ignore_error_code(guint code)
   (void)code;
   return FALSE;
 }
+GHashTable *ignore_errors_set = NULL;
+void        count_ignored_error() {}
 gboolean machine_log_json_enabled(void) { return FALSE; }
 void     machine_log_event(const gchar *domain, GLogLevelFlags level, ...)
 {
@@ -134,7 +136,7 @@ static struct connection_data *new_transaction(void)
 static int insert(struct connection_data *cd, const gchar *statement, guint *counter)
 {
   GString *data = g_string_new(statement);
-  int      r = restore_data_in_gstring_by_statement(cd, data, FALSE, counter, 1, 1);
+  int      r = restore_data_in_gstring_by_statement(cd, data, FALSE, counter, NULL, 1, 1);
   g_string_free(data, TRUE);
   return r;
 }

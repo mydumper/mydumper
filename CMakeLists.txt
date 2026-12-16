@@ -322,6 +322,11 @@ add_test(NAME myloader_checkpoint_resume
 # Needs a MySQL-compatible server; skipped without one.
 add_test(NAME myloader_insert_ignore
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_insert_ignore.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# --ignore-errors=ALL (#2327): myloader goes on after a broken row, restores
+# the other rows and logs where the error is, never the rows. Needs a
+# MySQL-compatible server; skipped without one.
+add_test(NAME ignore_errors_all
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_ignore_errors_all.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # myloader keeps CHECK constraints in the CREATE TABLE and only adds the
 # FOREIGN KEY constraints after the data load (#2326). Needs a MySQL-compatible
 # server with CHECK constraints; skipped without one.

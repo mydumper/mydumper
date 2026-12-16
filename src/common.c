@@ -50,6 +50,8 @@ guint           optimize_keys_batchsize = 0;
 guint           errors = 0;
 GList          *ignore_errors_list = NULL;
 GHashTable     *ignore_errors_set = NULL;
+gboolean        ignore_all_errors = FALSE;
+volatile gint   ignored_errors = 0;
 GAsyncQueue    *stream_queue = NULL;
 gboolean        use_defer = FALSE;
 gboolean        check_row_count = FALSE;
@@ -2091,11 +2093,30 @@ void discard_mysql_output(MYSQL *conn)
   }
 }
 
+/* Client errors (CR_*, 2000-2999), such as a lost connection, are not SQL
+ * errors of a statement: --ignore-errors=ALL does not cover them. */
+static gboolean is_client_error_code(guint error_code)
+{
+  return error_code >= 2000 && error_code < 3000;
+}
+
 gboolean should_ignore_error_code(guint error_code)
 {
+  if (ignore_all_errors && error_code != 0 && !is_client_error_code(error_code))
+    return TRUE;
   if (ignore_errors_set == NULL)
     return FALSE;
   return g_hash_table_contains(ignore_errors_set, GINT_TO_POINTER(error_code));
+}
+
+void count_ignored_error()
+{
+  g_atomic_int_inc(&ignored_errors);
+}
+
+guint get_ignored_errors()
+{
+  return (guint)g_atomic_int_get(&ignored_errors);
 }
 
 static void m_log(MYSQL *conn, void log_fun_1(const char *, ...), void log_fun_2(const char *, ...), const char *fmt, va_list args)
@@ -2129,11 +2150,14 @@ static void m_log(MYSQL *conn, void log_fun_1(const char *, ...), void log_fun_2
           NULL);
       if (!ignored_error && log_fun_1 != m_message)
         errors++;
+      if (ignored_error)
+        count_ignored_error();
       g_free(mysql_errno_text);
     }
     else if (ignored_error)
     {
       log_fun_2("%s - ERROR %d: %s", c, mysql_error_code, mysql_error(conn));
+      count_ignored_error();
     }
     else
     {

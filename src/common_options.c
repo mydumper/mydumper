@@ -241,18 +241,34 @@ gboolean common_arguments_callback(const gchar *option_name, const gchar *value,
   else if (!strcmp(option_name, "--ignore-errors"))
   {
     guint   n = 0;
-    gchar **tmp_ignore_errors_list = g_strsplit(value, ",", 0);
+    gchar **tmp_ignore_errors_list = g_strsplit(value == NULL ? "ALL" : value, ",", 0);
     if (ignore_errors_set == NULL)
     {
       ignore_errors_set = g_hash_table_new(g_direct_hash, g_direct_equal);
     }
-    while (tmp_ignore_errors_list[n] != NULL)
+    for (; tmp_ignore_errors_list[n] != NULL; n++)
     {
-      gint error_code = atoi(tmp_ignore_errors_list[n]);
-      ignore_errors_list = g_list_append(ignore_errors_list, GINT_TO_POINTER(error_code));
-      g_hash_table_add(ignore_errors_set, GINT_TO_POINTER(error_code));
-      n++;
+      gchar  *item = g_strstrip(tmp_ignore_errors_list[n]);
+      guint64 error_code = 0;
+      if (*item == '\0')
+        continue;
+      if (!g_ascii_strcasecmp(item, "ALL"))
+        error_code = 0;
+      else if (!g_ascii_string_to_unsigned(item, 10, 0, G_MAXINT, &error_code, NULL))
+      {
+        g_set_error(error, G_OPTION_ERROR, G_OPTION_ERROR_BAD_VALUE,
+            "--ignore-errors: '%s' is not an error number nor ALL", item);
+        g_strfreev(tmp_ignore_errors_list);
+        return FALSE;
+      }
+      // No value, ALL and 0 ignore every server error: they are kept as 0 in the list.
+      if (error_code == 0)
+        ignore_all_errors = TRUE;
+      else
+        g_hash_table_add(ignore_errors_set, GINT_TO_POINTER((gint)error_code));
+      ignore_errors_list = g_list_append(ignore_errors_list, GINT_TO_POINTER((gint)error_code));
     }
+    g_strfreev(tmp_ignore_errors_list);
     return TRUE;
   }
   else if (!strcmp(option_name, "--source-data"))
@@ -295,8 +311,11 @@ GOptionEntry common_entries[] = {
         NULL},
     {"machine-log-json", 0, 0, G_OPTION_ARG_NONE, &machine_log_json,
         "Emit runtime logs as JSON lines for machine consumption", NULL},
-    {"ignore-errors", 0, 0, G_OPTION_ARG_CALLBACK, &common_arguments_callback,
-        "Not increment error count and Warning instead of Critical in case of any of the comma-separated error number list", NULL},
+    {"ignore-errors", 0, G_OPTION_FLAG_OPTIONAL_ARG, G_OPTION_ARG_CALLBACK, &common_arguments_callback,
+        "Not increment error count and Warning instead of Critical in case of any of the comma-separated error number list. "
+        "Without a value, or with ALL or 0, it ignores every server error (not lost connections, nor transactions that myloader replays); "
+        "the number of ignored errors is reported at the end",
+        NULL},
     {"defaults-file", 0, 0, G_OPTION_ARG_FILENAME, &defaults_file,
         "Use a specific defaults file. Default: " DEFAULTS_FILE, NULL},
     {"defaults-extra-file", 0, 0, G_OPTION_ARG_FILENAME, &defaults_extra_file,
