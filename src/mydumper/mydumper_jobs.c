@@ -129,14 +129,14 @@ static gchar *get_checksum(MYSQL *conn, struct database *database, char *table, 
 // The columns are NAME, PATH, ZIP_PAGE_SIZE and ENCRYPTION. ZIP_PAGE_SIZE is
 // the FILE_BLOCK_SIZE of a compressed tablespace and 0 otherwise; FS_BLOCK_SIZE
 // is the block size of the filesystem, not of the tablespace (#2461).
-// MySQL 5.7 has no ENCRYPTION column.
+// MySQL 5.7 has no ENCRYPTION column; 8.0 and later share the same tables.
 static gchar *get_tablespace_query()
 {
   if (server_support_tablespaces())
   {
     if (get_major() == 5 && get_secondary() == 7)
       return g_strdup("select NAME, PATH, ZIP_PAGE_SIZE, 'N' from information_schema.INNODB_SYS_TABLESPACES join information_schema.INNODB_SYS_DATAFILES using (space) where SPACE_TYPE='General' and NAME != 'mysql';");
-    if (get_major() == 8)
+    if (get_major() >= 8)
       return g_strdup("select NAME,PATH,ZIP_PAGE_SIZE,ENCRYPTION from information_schema.INNODB_TABLESPACES join information_schema.INNODB_DATAFILES using (space) where SPACE_TYPE='General' and NAME != 'mysql';");
   }
   return NULL;
