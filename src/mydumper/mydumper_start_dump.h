@@ -113,4 +113,7 @@ void add_dump_signal_sources(struct configuration *conf);
 void set_disk_limits(guint p_at, guint r_at);
 void print_dbt_on_metadata_gstring(struct db_table *dbt, GString *data);
 
+// #1876: how the replica SQL thread of a channel was handled, for the metadata
+const gchar *replica_channel_sql_thread_note(const gchar *channel);
+
 #endif
