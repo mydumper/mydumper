@@ -157,6 +157,44 @@ GKeyFile *load_config_file(gchar *config_file)
 
 static option_context_factory new_option_context = NULL;
 
+// With --strict-config, the values that GLib left in argv after parsing a
+// config file section: the value of an option that takes none (no-data = 0
+// enables --no-data), or the keys after a value starting with '-' that ended
+// the options. 1, true, yes, on and an empty value are accepted: a key without
+// value gets the value 1 from load_config_file().
+static void check_strict_config_leftovers(GKeyFile *kf, const gchar *group, gchar **leftovers)
+{
+  guint problems = 0;
+  for (guint i = 1; leftovers[i] != NULL; i++)
+  {
+    const gchar *value = leftovers[i];
+    if (value[0] == '\0' || !g_strcmp0(value, "1") || !g_ascii_strcasecmp(value, "true") ||
+        !g_ascii_strcasecmp(value, "yes") || !g_ascii_strcasecmp(value, "on"))
+      continue;
+    problems++;
+    gchar **keys = g_key_file_get_keys(kf, group, NULL, NULL);
+    gchar  *key = NULL;
+    for (guint k = 0; keys != NULL && keys[k] != NULL && key == NULL; k++)
+    {
+      gchar *key_value = g_key_file_get_value(kf, group, keys[k], NULL);
+      if (!g_strcmp0(key_value, value))
+        key = g_strdup(keys[k]);
+      g_free(key_value);
+    }
+    g_strfreev(keys);
+    if (key != NULL)
+      g_warning(
+          "--strict-config: '%s = %s' in [%s]: --%s takes no value, so the value is ignored and the option is enabled; "
+          "remove the line to leave it disabled, or use '%s = 1'",
+          key, value, group, key, key);
+    else
+      g_warning("--strict-config: '%s' in [%s] is not applied: a value starting with '-' ended the options before it", value, group);
+    g_free(key);
+  }
+  if (problems > 0)
+    m_critical("--strict-config: %u value(s) in [%s] of the config file are not applied as written, see the warnings above", problems, group);
+}
+
 // Parses one config file section as if its keys were command line options.
 //
 // Each call uses a new GOptionContext. When a parse fails, GLib reverts every
@@ -204,15 +242,18 @@ void parse_key_file_group(GKeyFile *kf, const gchar *group)
     }
     gclist[j] = NULL;
     GOptionContext *context = new_option_context();
-    g_option_context_set_ignore_unknown_options(context, TRUE);
+    // With --strict-config, an unknown option in the section is fatal
+    g_option_context_set_ignore_unknown_options(context, !strict_config);
     // Second parse over the options
     if (!g_option_context_parse_strv(context, &gclist, &error))
     {
-      m_critical("option parsing failed: %s, try --help\n", error->message);
+      m_critical("option parsing failed in [%s] of the config file: %s, try --help\n", group, error->message);
     }
     else
     {
       trace("Config file loaded");
+      if (strict_config)
+        check_strict_config_leftovers(kf, group, gclist);
     }
     g_option_context_free(context);
     //    g_slist_free(list);
@@ -866,6 +907,15 @@ GList *m_glistsplit(const gchar *str)
   return l;
 }
 
+// With --strict-config, a config file that cannot be loaded is fatal (#2361)
+static GKeyFile *load_common_config_file(gchar *config_file)
+{
+  GKeyFile *kf = load_config_file(config_file);
+  if (kf == NULL && strict_config)
+    m_critical("--strict-config: config file %s could not be loaded, see the warning above", config_file);
+  return kf;
+}
+
 void initialize_common_options(option_context_factory factory, const gchar *group)
 {
   new_option_context = factory;
@@ -923,7 +973,7 @@ void initialize_common_options(option_context_factory factory, const gchar *grou
     defaults_file = g_build_filename(pwd, defaults_file, NULL);
   }
 
-  key_file = load_config_file(defaults_file);
+  key_file = load_common_config_file(defaults_file);
 
   if (key_file != NULL)
   {
@@ -949,7 +999,7 @@ void initialize_common_options(option_context_factory factory, const gchar *grou
     defaults_extra_file = g_build_filename(pwd, defaults_extra_file, NULL);
   }
 
-  GKeyFile *extra_key_file = load_config_file(defaults_extra_file);
+  GKeyFile *extra_key_file = load_common_config_file(defaults_extra_file);
 
   if (extra_key_file != NULL)
   {

@@ -184,6 +184,9 @@ target_link_libraries(test_removed_options ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} $
 add_test(NAME removed_options COMMAND test_removed_options)
 add_test(NAME removed_options_binaries
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_removed_options.sh $<TARGET_FILE:myloader>)
+# --strict-config (#2361): needs no server, --print-defaults exits before connecting
+add_test(NAME strict_config
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_strict_config.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 
 add_executable(test_checksum_routine test/unit/test_checksum_routine.c)
 target_link_libraries(test_checksum_routine ${GLIB2_LIBRARIES} ${ZLIB_LIBRARIES})

@@ -29,6 +29,7 @@ char *defaults_file = NULL;
 char *defaults_extra_file = NULL;
 
 gboolean  help = FALSE;
+gboolean  strict_config = FALSE;
 gboolean  print_defaults = FALSE;
 gboolean  show_config = FALSE;
 GString  *set_session = NULL;
@@ -320,6 +321,10 @@ GOptionEntry common_entries[] = {
         "Use a specific defaults file. Default: " DEFAULTS_FILE, NULL},
     {"defaults-extra-file", 0, 0, G_OPTION_ARG_FILENAME, &defaults_extra_file,
         "Use an additional defaults file. This is loaded after --defaults-file, replacing previous defined values", NULL},
+    {"strict-config", 0, 0, G_OPTION_ARG_NONE, &strict_config,
+        "Fail, instead of warning or ignoring, when --defaults-file or --defaults-extra-file cannot be loaded, "
+        "has an unknown option or a value for an option that takes none",
+        NULL},
     {"source-control-command", 0, 0, G_OPTION_ARG_CALLBACK, &common_arguments_callback,
         "Instruct the proper commands to execute depending where are configuring the replication. Options: TRADITIONAL, AWS", NULL},
     {"optimize-keys-engines", 0, 0, G_OPTION_ARG_CALLBACK, &common_arguments_callback,

@@ -51,6 +51,7 @@ extern gboolean    stream;
 extern gboolean    no_delete;
 extern gchar      *defaults_file;
 extern char       *defaults_extra_file;
+extern gboolean    strict_config;
 extern GKeyFile   *key_file;
 extern guint       num_threads;
 extern guint       num_non_transactional_threads;

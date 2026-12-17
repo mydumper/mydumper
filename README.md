@@ -122,6 +122,21 @@ sync_binlog = 0
 innodb_flush_log_at_trx_commit = 0
 ```
 
+### Checking the config files: --strict-config
+
+By default, a `--defaults-file` or `--defaults-extra-file` that cannot be loaded only logs a warning and the
+run goes on without it, and unknown options in the `[mydumper]` / `[myloader]` groups are ignored. With
+`--strict-config` (on the command line, or `strict-config = 1` in the `[mydumper]` or `[myloader]` group of the
+defaults file) they stop with an error when:
+
+- a config file cannot be loaded (for instance a UTF-8 BOM, or a key before the first group);
+- the program's group has an unknown option;
+- a value is not applied as written: a value for an option that takes none (`no-data = 0` enables
+  `--no-data`), or the keys after a value starting with `-`, which ends the options (`routines = --`).
+
+The per-product groups, such as `[myloader_mysql_8]`, are checked the same way when they are read, after
+connecting, and only the ones that match the server. Use `--print-defaults` to check the other groups without connecting.
+
 ### Binary log during restore
 
 By default myloader runs `SET SESSION SQL_LOG_BIN = 0`, so the restore is not written to the binary log. `--enable-binlog` (or `enable-binlog` in the `[myloader]` section) changes this, and overrides any `SQL_LOG_BIN` in `[myloader_session_variables]`:
