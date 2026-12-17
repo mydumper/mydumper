@@ -6,8 +6,8 @@
 # by hand, and then myloader restores the tables into their tablespaces.
 # Two tablespaces are tested: one with the default block size, and one with
 # FILE_BLOCK_SIZE=8192, which holds compressed tables only.
-# The restore fails until #2461 is fixed: mydumper writes the filesystem block
-# size as FILE_BLOCK_SIZE.
+# The restore failed while mydumper wrote the filesystem block size as
+# FILE_BLOCK_SIZE (#2461).
 #
 # Usage: test/test_option_all_tablespaces.sh <mydumper> <myloader>
 # See test/option_test_lib.sh for the connection; the environment variables are
