@@ -1257,6 +1257,36 @@ int restore_data_from_mysqldump_file(struct thread_data *td, const char *filenam
   return r;
 }
 
+/* --format=CLICKHOUSE writes the rows to a .dat file of INSERT statements and
+ * puts in the .sql file `INSERT INTO t FROM INFILE '<.dat>' FORMAT MySQLDump`,
+ * which only clickhouse-client runs, as it reads the file on the client side.
+ * Returns the .dat file name of such a statement in sql_filename, or NULL.
+ * The statement names the .dat file without the compression extension, which
+ * is the one of the .sql file: both are compressed the same way. */
+static gchar *clickhouse_infile_filename(GString *data, const gchar *sql_filename)
+{
+  gchar *from = g_strstr_len(data->str, data->len, " FROM INFILE '");
+  if (from == NULL || g_strstr_len(data->str, data->len, " FORMAT MySQLDump") == NULL)
+    return NULL;
+  from += strlen(" FROM INFILE '");
+  gchar *to = strchr(from, '\'');
+  if (to == NULL)
+    return NULL;
+  gchar       *dat = g_strndup(from, to - from);
+  const gchar *extension = NULL;
+  if (g_str_has_suffix(sql_filename, ZSTD_EXTENSION))
+    extension = ZSTD_EXTENSION;
+  else if (g_str_has_suffix(sql_filename, GZIP_EXTENSION))
+    extension = GZIP_EXTENSION;
+  if (extension != NULL && !g_str_has_suffix(dat, extension))
+  {
+    gchar *compressed = g_strconcat(dat, extension, NULL);
+    g_free(dat);
+    dat = compressed;
+  }
+  return dat;
+}
+
 int restore_data_from_mydumper_file(struct thread_data *td, const char *filename, gboolean is_schema, struct database *use_database, enum restore_job_statement_type restore_job_statement_type)
 {
   FILE    *infile = NULL;
@@ -1292,6 +1322,10 @@ int restore_data_from_mydumper_file(struct thread_data *td, const char *filename
   gboolean          results_added = FALSE;
   GString          *header = g_string_sized_new(256);
   gboolean          rep = TRUE;
+  GSList           *infiles = NULL, *restored_infiles = NULL;
+  gchar            *infile_name = NULL, *next_infile_name = NULL;
+  const char       *current_filename = filename;
+read_file:
   while (eof == FALSE)
   {
     if (read_data(infile, data, &eof, &line))
@@ -1318,7 +1352,14 @@ int restore_data_from_mydumper_file(struct thread_data *td, const char *filename
           if (replace_definer_str)
             replace_definer_from_string(data, replace_definer_str);
         }
-        if (g_strrstr_len(data->str, 6, "INSERT"))
+        if (g_strrstr_len(data->str, 6, "INSERT") && (next_infile_name = clickhouse_infile_filename(data, filename)) != NULL)
+        {
+          // Its INSERT statements are restored once this file is closed, so that
+          // no two decompressor slots are held at once
+          infiles = g_slist_append(infiles, next_infile_name);
+          goto STMT_IGNORED;
+        }
+        else if (g_strrstr_len(data->str, 6, "INSERT"))
         {
           request_another_connection(td, cd->queue, cd->transaction, use_database, header);
           if (!results_added)
@@ -1331,7 +1372,7 @@ int restore_data_from_mydumper_file(struct thread_data *td, const char *filename
               g_async_queue_push(cd->queue->result, initialize_statement(other_ir));
             }
           }
-          assign_statement(ir, td, td->dbt, data->str, filename, preline, FALSE, INSERT);
+          assign_statement(ir, td, td->dbt, data->str, current_filename, preline, FALSE, INSERT);
           g_async_queue_push(cd->queue->restore, ir);
           ir = NULL;
           process_result_statement(cd->queue->result, &ir, m_critical, "(2)Error occurs processing file %s", filename);
@@ -1467,6 +1508,9 @@ int restore_data_from_mydumper_file(struct thread_data *td, const char *filename
             header = NULL;
             if (database_modifier)
               database_modifier(data);
+            // ClickHouse takes /*!32312 IF NOT EXISTS*/ as a comment
+            if (restore_job_statement_type == CREATE_DATABASE && get_product() == SERVER_TYPE_CLICKHOUSE)
+              g_string_replace(data, "/*!32312 IF NOT EXISTS*/", "IF NOT EXISTS", 1);
           }
           assign_statement(ir, td, td->dbt, data->str, filename, preline, is_schema, OTHER);
           g_async_queue_push(cd->queue->restore, ir);
@@ -1498,6 +1542,28 @@ int restore_data_from_mydumper_file(struct thread_data *td, const char *filename
       return errno;
     }
   }
+  if (infiles != NULL)
+  {
+    myl_close(current_filename, infile, TRUE);
+    // Kept until the end: the statements restored in parallel point to it
+    infile_name = infiles->data;
+    infiles = g_slist_delete_link(infiles, infiles);
+    restored_infiles = g_slist_prepend(restored_infiles, infile_name);
+    if (stream && !load_data_mutex_locate(infile_name))
+      m_critical("%s: the stream ended without %s, which its INSERT ... FROM INFILE statement reads", filename, infile_name);
+    g_free(path);
+    path = g_build_filename(directory, infile_name, NULL);
+    current_filename = infile_name;
+    infile = myl_open(path, "r");
+    if (!infile)
+      m_critical("cannot open file %s, which %s reads (%d)", infile_name, filename, errno);
+    trace("Restoring the INSERT statements of %s, read by %s", infile_name, filename);
+    eof = FALSE;
+    line = 0;
+    preline = 0;
+    g_string_set_size(data, 0);
+    goto read_file;
+  }
   struct io_restore_result *queue = cd->queue;
   g_async_queue_push(free_results_queue, ir);
   if (results_added)
@@ -1520,7 +1586,8 @@ int restore_data_from_mydumper_file(struct thread_data *td, const char *filename
   g_string_free(data, TRUE);
   g_free(load_data_filename);
 
-  myl_close(filename, infile, TRUE);
+  myl_close(current_filename, infile, TRUE);
+  g_slist_free_full(restored_infiles, g_free);
   g_free(path);
   return r;
 }

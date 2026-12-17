@@ -30,6 +30,7 @@
 #include "myloader/myloader.h"
 #include "myloader/myloader_arguments.h"
 #include "myloader/myloader_checkpoint.h"
+#include "myloader/myloader_clickhouse.h"
 #include "myloader/myloader_common.h"
 #include "myloader/myloader_control_job.h"
 #include "myloader/myloader_database.h"
@@ -287,7 +288,8 @@ static gboolean parse_create_table_from_file(struct db_table *dbt, gchar *filena
   g_string_set_size(create_table_statement, 0);
   guint line = 0;
   // The table encryption options are not portable between MySQL and MariaDB (issue #2367)
-  table_option_modifier_func table_option_modifier = get_table_encryption_modifier(encryption_option_mode, get_product() == SERVER_TYPE_MARIADB);
+  table_option_modifier_func table_option_modifier =
+      get_product() == SERVER_TYPE_CLICKHOUSE ? NULL : get_table_encryption_modifier(encryption_option_mode, get_product() == SERVER_TYPE_MARIADB);
   infile = myl_open(filename, "r");
   trace("parse_create_table_from_file starting on %s", filename);
   if (!infile)
@@ -371,8 +373,16 @@ static gboolean parse_create_table_from_file(struct db_table *dbt, gchar *filena
           }
           if (dbt->engine)
             set_create_table_engine(data, dbt->engine);
+          if (get_product() == SERVER_TYPE_CLICKHOUSE)
+          {
+            gchar *clickhouse = clickhouse_create_table(data->str, identifier_quote_character);
+            if (clickhouse == NULL)
+              m_critical("Cannot translate the CREATE TABLE statement of %s into ClickHouse: create the table in ClickHouse and use --no-schemas", filename);
+            g_string_assign(data, clickhouse);
+            g_free(clickhouse);
+          }
         }
-        if (optimize_keys || dbt->object_to_import.no_constraint || dbt->object_to_import.no_index)
+        if (get_product() != SERVER_TYPE_CLICKHOUSE && (optimize_keys || dbt->object_to_import.no_constraint || dbt->object_to_import.no_index))
         {
           GString *alter_table_statement = g_string_sized_new(512);
           GString *alter_table_constraint_statement = g_string_sized_new(512);
@@ -854,6 +864,8 @@ void process_metadata_global_filename(gchar *file, GOptionContext *local_context
     g_message("myloader_session_variables found on metadata");
     load_hash_of_all_variables_perproduct_from_key_file(kf, local_set_session_hash, "myloader_session_variables");
     refresh_set_session_from_hash(set_session, local_set_session_hash);
+    if (get_product() == SERVER_TYPE_CLICKHOUSE)
+      g_string_set_size(set_session, 0);
   }
 
   for (j = 0; j < length; j++)

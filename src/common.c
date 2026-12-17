@@ -1485,20 +1485,11 @@ gboolean read_data(FILE *file, GString *data, gboolean *eof, guint *line)
 
   while (fgets(buffer, sizeof(buffer), file))
   {
-    // Perf: Use memchr to find newline - SIMD optimized, O(n/16) vs O(n)
-    // This is faster than strlen() which must scan to NUL terminator
-    char *newline = memchr(buffer, '\n', sizeof(buffer));
-
-    if (newline)
-    {
-      // Found newline - calculate exact length
-      l = newline - buffer + 1;
-    }
-    else
-    {
-      // No newline found - use strlen for partial line
-      l = strlen(buffer);
-    }
+    // fgets() stops after a newline, so a line read whole ends with it. The
+    // newline is not searched in the whole buffer: past the string it holds
+    // bytes of earlier lines, found before when the last line has no newline.
+    l = strlen(buffer);
+    gboolean newline = l > 0 && buffer[l - 1] == '\n';
     // Perf: Use g_string_append_len with known length (avoids strlen inside append)
     g_string_append_len(data, buffer, l);
     if (newline)
@@ -1512,6 +1503,13 @@ gboolean read_data(FILE *file, GString *data, gboolean *eof, guint *line)
   if (feof(file))
   {
     *eof = TRUE;
+    // A last statement without a newline, as the companion .sql file of
+    // --format=CLICKHOUSE, is ended as the others are
+    if (data->len > 0 && data->str[data->len - 1] == ';')
+    {
+      g_string_append_c(data, '\n');
+      (*line)++;
+    }
     return TRUE;
   }
 

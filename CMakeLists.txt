@@ -93,7 +93,7 @@ MESSAGE(STATUS "Default configuration file: ${DEFAULTS_FILE}")
 CONFIGURE_FILE(${CMAKE_CURRENT_SOURCE_DIR}/config.h.in ${CMAKE_CURRENT_SOURCE_DIR}/src/config.h )
 SET( SHARED_SRCS src/server_detect.c src/connection.c src/logging.c src/set_verbose.c src/common.c src/tables_skiplist.c src/tables_includelist.c src/regex.c src/common_options.c src/pmm_thread.c src/checksum.c src/signal_prompt.c )
 SET( MYDUMPER_SRCS src/mydumper/mydumper.c ${SHARED_SRCS} src/mydumper/mydumper_pmm.c src/mydumper/mydumper_start_dump.c src/mydumper/mydumper_jobs.c src/mydumper/mydumper_common.c src/mydumper/mydumper_stream.c src/mydumper/mydumper_database.c src/mydumper/mydumper_table.c src/mydumper/mydumper_working_thread.c src/mydumper/mydumper_daemon_thread.c src/mydumper/mydumper_exec_command.c src/mydumper/mydumper_masquerade.c src/mydumper/mydumper_chunks.c src/mydumper/mydumper_write.c src/mydumper/mydumper_escape.c src/mydumper/mydumper_arguments.c src/mydumper/mydumper_integer_chunks.c src/mydumper/mydumper_string_chunks.c src/mydumper/mydumper_string_planner.c src/mydumper/mydumper_string_planner_utils.c src/mydumper/mydumper_partition_chunks.c src/mydumper/mydumper_file_handler.c src/mydumper/mydumper_create_jobs.c )
-SET( MYLOADER_SRCS src/myloader/myloader.c ${SHARED_SRCS} src/myloader/myloader_pmm.c src/myloader/myloader_stream.c src/myloader/myloader_mysqldump.c src/myloader/myloader_process.c src/myloader/myloader_common.c src/myloader/myloader_directory.c src/myloader/myloader_restore.c src/myloader/myloader_restore_job.c src/myloader/myloader_checkpoint.c src/myloader/myloader_control_job.c src/myloader/myloader_process_filename.c src/myloader/myloader_process_file_type.c src/myloader/myloader_arguments.c src/myloader/myloader_worker_index.c src/myloader/myloader_worker_schema.c src/myloader/myloader_worker_loader.c src/myloader/myloader_worker_post.c src/myloader/myloader_database.c src/myloader/myloader_worker_loader_main.c src/myloader/myloader_table.c src/myloader/myloader_view.c src/myloader/myloader_encryption_utils.c)
+SET( MYLOADER_SRCS src/myloader/myloader.c ${SHARED_SRCS} src/myloader/myloader_pmm.c src/myloader/myloader_stream.c src/myloader/myloader_mysqldump.c src/myloader/myloader_process.c src/myloader/myloader_common.c src/myloader/myloader_directory.c src/myloader/myloader_restore.c src/myloader/myloader_restore_job.c src/myloader/myloader_checkpoint.c src/myloader/myloader_control_job.c src/myloader/myloader_process_filename.c src/myloader/myloader_process_file_type.c src/myloader/myloader_arguments.c src/myloader/myloader_worker_index.c src/myloader/myloader_worker_schema.c src/myloader/myloader_worker_loader.c src/myloader/myloader_worker_post.c src/myloader/myloader_database.c src/myloader/myloader_worker_loader_main.c src/myloader/myloader_table.c src/myloader/myloader_view.c src/myloader/myloader_encryption_utils.c src/myloader/myloader_clickhouse.c)
 
 add_executable(mydumper ${MYDUMPER_SRCS})
 add_executable(myloader ${MYLOADER_SRCS})
@@ -194,6 +194,9 @@ add_test(NAME checksum_routine COMMAND test_checksum_routine)
 add_executable(test_view_database_mapping test/unit/test_view_database_mapping.c src/myloader/myloader_view.c)
 target_link_libraries(test_view_database_mapping ${GLIB2_LIBRARIES})
 add_test(NAME view_database_mapping COMMAND test_view_database_mapping)
+add_executable(test_clickhouse_create_table test/unit/test_clickhouse_create_table.c src/myloader/myloader_clickhouse.c)
+target_link_libraries(test_clickhouse_create_table ${GLIB2_LIBRARIES})
+add_test(NAME clickhouse_create_table COMMAND test_clickhouse_create_table)
 add_executable(test_checksum_view test/unit/test_checksum_view.c)
 target_link_libraries(test_checksum_view ${GLIB2_LIBRARIES} ${ZLIB_LIBRARIES})
 add_test(NAME checksum_view COMMAND test_checksum_view)
@@ -298,6 +301,11 @@ add_test(NAME log_connection_binlog
 # Needs a MySQL-compatible server and a ClickHouse server; skipped without them.
 add_test(NAME clickhouse_format
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_clickhouse_format.sh $<TARGET_FILE:mydumper> ${CMAKE_SOURCE_DIR}/mydumper.cnf)
+
+# myloader into ClickHouse through its MySQL protocol port (issue #886).
+# Needs a MySQL-compatible server and a ClickHouse server; skipped without them.
+add_test(NAME clickhouse_myloader
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_clickhouse_myloader.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 
 # A --stream restore of a compressed LOAD_DATA dump must not deadlock, and must
 # fail when the stream lacks a .dat file. Needs a MySQL-compatible server;

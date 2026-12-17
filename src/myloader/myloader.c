@@ -146,7 +146,7 @@ static void set_sql_log_bin_in_session_hash(MYSQL *conn, GHashTable *set_session
   // TiDB has no sql_log_bin: setting it fails on every connection, and
   // every failed SET counts as an error that makes the restore exit 1.
   // On AWS, mysql.rds_disable_session_binlog() disables the binlog instead.
-  if (source_control_command == AWS || get_product() == SERVER_TYPE_TIDB)
+  if (source_control_command == AWS || get_product() == SERVER_TYPE_TIDB || get_product() == SERVER_TYPE_CLICKHOUSE)
   {
     g_hash_table_remove(set_session_hash, "SQL_LOG_BIN");
     return;
@@ -175,6 +175,25 @@ static void set_sql_log_bin_in_session_hash(MYSQL *conn, GHashTable *set_session
       set_session_hash_insert(set_session_hash, "SQL_LOG_BIN", g_strdup("1"));
       break;
   }
+}
+
+/* Issue #886: ClickHouse, through its MySQL protocol port, runs only the
+ * INSERT statements of the data files and the CREATE statements, which
+ * myloader translates. It has no transactions, no session or global variable
+ * of MySQL, no secondary indexes, triggers or routines, and the checksums of
+ * MySQL can not be computed on it. */
+static void configure_clickhouse_target()
+{
+  g_message(
+      "Restoring into ClickHouse: the tables are created with ENGINE = MergeTree ORDER BY the primary key, "
+      "without transactions, session and global variables, indexes, constraints, triggers, routines and checksums");
+  commit_count = 1;
+  optimize_keys = FALSE;
+  optimize_keys_per_table = FALSE;
+  optimize_keys_all_tables = FALSE;
+  skip_triggers = TRUE;
+  skip_post = TRUE;
+  checksum_mode = CHECKSUM_SKIP;
 }
 
 void execute_aws_session_setup(MYSQL *conn)
@@ -680,6 +699,8 @@ int main(int argc, char *argv[])
   server_detect(conn);
   if (key_file)
     load_options_for_product_from_key_file(key_file, MYLOADER, get_major(), get_secondary(), get_revision());
+  if (get_product() == SERVER_TYPE_CLICKHOUSE)
+    configure_clickhouse_target();
   g_message_connection_details_once(conn);
   GHashTable *set_session_hash = myloader_initialize_hash_of_session_variables();
   GHashTable *set_global_hash = g_hash_table_new(g_str_hash, g_str_equal);
@@ -697,10 +718,12 @@ int main(int argc, char *argv[])
     g_warning("%s is deprecated, use skip-create-table, skip-create-view, skip-triggers, skip-indexes, skip-constraints and no-data in the table section instead", OBJECT_TO_IMPORT);
   // The schema files are parsed before the variables are set on the server,
   // so the default engine is taken from the configuration first.
-  initialize_default_storage_engine(conn, set_global_hash);
+  if (get_product() != SERVER_TYPE_CLICKHOUSE)
+    initialize_default_storage_engine(conn, set_global_hash);
   if (max_transaction_size == 0)
     m_critical("--max-transaction-size must be at least 1 (MB)");
-  cap_transaction_size_to_server_limit(conn);
+  if (get_product() != SERVER_TYPE_CLICKHOUSE)
+    cap_transaction_size_to_server_limit(conn);
 
   initialize_process(&conf, set_session_hash);
 
@@ -787,6 +810,12 @@ int main(int argc, char *argv[])
   remove_ignore_set_session_from_hash(set_session_hash);
   refresh_set_session_from_hash(set_session, set_session_hash);
   refresh_set_global_from_hash(set_global, set_global_back, set_global_hash);
+  if (get_product() == SERVER_TYPE_CLICKHOUSE)
+  {
+    g_string_set_size(set_session, 0);
+    g_string_set_size(set_global, 0);
+    g_string_set_size(set_global_back, 0);
+  }
   execute_gstring(conn, set_session);
   execute_aws_session_setup(conn);
   if (aws_session_commands != NULL && aws_session_commands->len > 0)
