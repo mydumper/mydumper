@@ -63,7 +63,7 @@ ok merge "the directory has the files and the metadata of both backups"
 # myloader restores the two backups
 "${mysql_cmd[@]}" -e "DROP DATABASE ${db1}; DROP DATABASE ${db2}"
 if run_myloader "${workdir}/myloader.log" -d "${dump}"; then
-  rows=$("${mysql_cmd[@]}" -e "SELECT (SELECT COUNT(*) FROM ${db1}.t1), (SELECT COUNT(*) FROM ${db2}.t2)" 2>&1)
+  rows=$("${mysql_cmd[@]}" -e "SELECT (SELECT COUNT(*) FROM ${db1}.t1), (SELECT COUNT(*) FROM ${db2}.t2)")
   if [[ "${rows}" == $'1\t2' ]]; then
     ok myloader "both backups are restored"
   else
