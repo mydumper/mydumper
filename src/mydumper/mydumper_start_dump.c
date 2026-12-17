@@ -433,6 +433,8 @@ static gboolean pop_or_cancel(GAsyncQueue *queue)
   return FALSE;
 }
 
+static void m_start_replica(MYSQL *conn);
+
 /* Called while the locks may be held and the workers can not be trusted to
    finish: release everything, mark the dump as failed and leave metadata.partial
    as it is. */
@@ -444,11 +446,7 @@ static void cancel_dump(MYSQL *conn, MYSQL *second_conn)
   if (release_ddl_lock_function != NULL)
     release_ddl_lock_function(second_conn);
   if (is_mysql_like() && replica_stopped)
-  {
-    replica_stopped = m_query_warning(conn, start_replica_sql_thread, "Not able to start replica", NULL);
-    if (source_control_command == AWS)
-      discard_mysql_output(conn);
-  }
+    m_start_replica(conn);
   execute_gstring(conn, set_global_back);
   if (second_conn != conn)
     mysql_close(second_conn);
@@ -1228,7 +1226,132 @@ static void set_replica_status_consistency(MYSQL *conn)
     replica_status_lock = syncthreadlockmode2str(sync_thread_lock_mode);
 }
 
-guint       isms = 0;
+guint isms = 0;
+
+/* The channels whose SQL thread m_stop_replica() stopped. */
+struct stopped_replica_channel
+{
+  gchar *name;
+  gchar *start;
+};
+static GPtrArray *stopped_replica_channels = NULL;
+
+static void free_stopped_replica_channel(gpointer data)
+{
+  struct stopped_replica_channel *c = data;
+  g_free(c->name);
+  g_free(c->start);
+  g_free(c);
+}
+
+/* channel name -> GINT_TO_POINTER(1) if mydumper stopped its SQL thread, 2 if
+   the SQL thread was not running. */
+static GHashTable *replica_channel_sql_thread = NULL;
+
+static void record_replica_channel(const gchar *channel, gboolean stopped)
+{
+  if (!replica_channel_sql_thread)
+    replica_channel_sql_thread = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  g_hash_table_insert(replica_channel_sql_thread, g_strdup(channel), GINT_TO_POINTER(stopped ? 1 : 2));
+}
+
+const gchar *replica_channel_sql_thread_note(const gchar *channel)
+{
+  if (!replica_channel_sql_thread)
+    return NULL;
+  switch (GPOINTER_TO_INT(g_hash_table_lookup(replica_channel_sql_thread, channel ? channel : "")))
+  {
+    case 1:
+      return "running, stopped by mydumper during the dump and started again";
+    case 2:
+      return "not running, left stopped by mydumper";
+  }
+  return NULL;
+}
+
+static gboolean first_channel_named(MYSQL_RES *res, guint channel_field)
+{
+  mysql_data_seek(res, 0);
+  MYSQL_ROW row = mysql_fetch_row(res);
+  mysql_data_seek(res, 0);
+  return row && row[channel_field] && *row[channel_field];
+}
+
+/* Builds the STOP/START SQL_THREAD statement for one channel. Without
+   per_channel (a single unnamed channel) it is the plain statement, as before
+   #1876. MariaDB names the connection after the SLAVE/REPLICA keyword; MySQL
+   uses FOR CHANNEL. RDS has its own procedures for a named channel. */
+static gchar *replica_channel_command(const gchar *command, const gchar *channel, gboolean per_channel, gboolean start)
+{
+  if (!per_channel)
+    return g_strdup(command);
+  GString *q = g_string_new(NULL);
+  for (const gchar *c = channel; *c; c++)
+  {
+    if (*c == '\'' || *c == '\\')
+      g_string_append_c(q, *c);
+    g_string_append_c(q, *c);
+  }
+  gchar *quoted = g_string_free(q, FALSE);
+  gchar *r = NULL;
+  if (source_control_command == AWS)
+    r = *channel ? g_strdup_printf("CALL mysql.rds_%s_replication_for_channel('%s')", start ? "start" : "stop", quoted) : g_strdup(command);
+  else if (get_product() == SERVER_TYPE_MARIADB)
+  {
+    // "STOP SLAVE SQL_THREAD" -> "STOP SLAVE 'name' SQL_THREAD"
+    const gchar *thread = g_strrstr(command, " SQL_THREAD");
+    r = thread ? g_strdup_printf("%.*s '%s'%s", (int)(thread - command), command, quoted, thread) : g_strdup(command);
+  }
+  else
+    r = g_strdup_printf("%s FOR CHANNEL '%s'", command, quoted);
+  g_free(quoted);
+  return r;
+}
+
+static void log_replica_channel(const gchar *channel, const gchar *status, const gchar *command, const gchar *fmt, ...)
+{
+  va_list args;
+  va_start(args, fmt);
+  gchar *msg = g_strdup_vprintf(fmt, args);
+  va_end(args);
+  if (machine_log_json_enabled())
+  {
+    machine_log_event(G_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE,
+        "MESSAGE", msg,
+        "EVENT", command ? "replication_command" : "replication_status",
+        "PHASE", "replication",
+        "STATUS", status,
+        "CHANNEL", channel,
+        command ? "COMMAND" : NULL, command,
+        NULL);
+  }
+  else
+  {
+    g_message("%s", msg);
+  }
+  g_free(msg);
+}
+
+/* Starts again the SQL thread of the channels that m_stop_replica() stopped,
+   and only those. A channel that fails to start stays in the list. */
+static void m_start_replica(MYSQL *conn)
+{
+  guint i = 0;
+  while (stopped_replica_channels && i < stopped_replica_channels->len)
+  {
+    struct stopped_replica_channel *c = g_ptr_array_index(stopped_replica_channels, i);
+    log_replica_channel(c->name, "finished", "start_replica", "Starting replica SQL thread of channel '%s': %s", c->name, c->start);
+    gboolean failed = m_query_warning(conn, c->start, "Not able to start replica: channel '%s'", c->name);
+    if (source_control_command == AWS)
+      discard_mysql_output(conn);
+    if (failed)
+      i++;
+    else
+      g_ptr_array_remove_index(stopped_replica_channels, i);
+  }
+  replica_stopped = stopped_replica_channels && stopped_replica_channels->len > 0;
+}
+
 static void m_stop_replica(MYSQL *conn)
 {
   MYSQL_RES *slave = NULL;
@@ -1257,10 +1380,8 @@ static void m_stop_replica(MYSQL *conn)
     }
   }
 
-  if (isms)
-    m_query_critical(conn, show_all_replicas_status, "Error executing %s", show_all_replicas_status);
-  else
-    m_query_critical(conn, show_replica_status, "Error executing %s", show_replica_status);
+  const gchar *show_status = isms ? show_all_replicas_status : show_replica_status;
+  m_query_critical(conn, show_status, "Error executing %s", show_status);
 
   slave = mysql_store_result(conn);
 
@@ -1268,24 +1389,49 @@ static void m_stop_replica(MYSQL *conn)
   {
     goto cleanup;
   }
-  if (machine_log_json_enabled())
+
+  /* One row per channel (MySQL) or connection (MariaDB): stop only the SQL
+     threads that are running, so that m_start_replica() does not start a
+     channel that was stopped on purpose (#1876). */
+  MYSQL_FIELD *fields = mysql_fetch_fields(slave);
+  guint        num_fields = mysql_num_fields(slave);
+  gint         channel_field = -1, sql_running_field = -1;
+  for (guint i = 0; i < num_fields; i++)
   {
-    machine_log_event(G_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE,
-        "MESSAGE", "Stopping replica",
-        "EVENT", "replication_command",
-        "PHASE", "replication",
-        "STATUS", "started",
-        "COMMAND", "stop_replica",
-        NULL);
+    if (!strcasecmp("Channel_Name", fields[i].name) || !strcasecmp("Connection_name", fields[i].name))
+      channel_field = i;
+    else if (!strcasecmp("Replica_SQL_Running", fields[i].name) || !strcasecmp("Slave_SQL_Running", fields[i].name))
+      sql_running_field = i;
   }
-  else
+  /* A single unnamed channel keeps the statements without channel name. */
+  gboolean  per_channel = channel_field >= 0 && (mysql_num_rows(slave) > 1 || first_channel_named(slave, channel_field));
+  MYSQL_ROW row;
+  while ((row = mysql_fetch_row(slave)))
   {
-    g_message("Stopping replica");
-  }
-  replica_stopped = !m_query_warning(conn, stop_replica_sql_thread, "Not able to stop replica", NULL);
-  if (source_control_command == AWS)
-  {
-    discard_mysql_output(conn);
+    const gchar *channel = channel_field >= 0 && row[channel_field] ? row[channel_field] : "";
+    gboolean     running = sql_running_field < 0 || (row[sql_running_field] && !strcasecmp(row[sql_running_field], "Yes"));
+    if (!running)
+    {
+      log_replica_channel(channel, "not_running", NULL, "Replica channel '%s': SQL thread is not running, it will not be stopped nor started", channel);
+      record_replica_channel(channel, FALSE);
+      continue;
+    }
+    gchar *stop = replica_channel_command(stop_replica_sql_thread, channel, per_channel, FALSE);
+    log_replica_channel(channel, "started", "stop_replica", "Stopping replica SQL thread of channel '%s': %s", channel, stop);
+    if (!m_query_warning(conn, stop, "Not able to stop replica: channel '%s'", channel))
+    {
+      record_replica_channel(channel, TRUE);
+      struct stopped_replica_channel *c = g_new(struct stopped_replica_channel, 1);
+      c->name = g_strdup(channel);
+      c->start = replica_channel_command(start_replica_sql_thread, channel, per_channel, TRUE);
+      if (!stopped_replica_channels)
+        stopped_replica_channels = g_ptr_array_new_with_free_func(free_stopped_replica_channel);
+      g_ptr_array_add(stopped_replica_channels, c);
+      replica_stopped = TRUE;
+    }
+    if (source_control_command == AWS)
+      discard_mysql_output(conn);
+    g_free(stop);
   }
 
 cleanup:
@@ -1978,29 +2124,7 @@ void start_dump(struct configuration *conf)
     if (release_global_write_lock_function)
       release_global_write_lock_function(conn);
     if (is_mysql_like() && replica_stopped)
-    {
-      if (machine_log_json_enabled())
-      {
-        machine_log_event(G_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE,
-            "MESSAGE", "Starting replica",
-            "EVENT", "replication_command",
-            "PHASE", "replication",
-            "STATUS", "finished",
-            "COMMAND", "start_replica",
-            NULL);
-      }
-      else
-      {
-        g_message("Starting replica");
-      }
-      m_query_warning(conn, start_replica_sql_thread, "Not able to start replica", NULL);
-
-      if (source_control_command == AWS)
-      {
-        discard_mysql_output(conn);
-      }
-      replica_stopped = FALSE;
-    }
+      m_start_replica(conn);
   }
 
   // Every time a schema job is created a counter increases
@@ -2119,28 +2243,7 @@ void start_dump(struct configuration *conf)
 
   // At this point, we can start the replica if it was stopped
   if (is_mysql_like() && replica_stopped)
-  {
-    if (machine_log_json_enabled())
-    {
-      machine_log_event(G_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE,
-          "MESSAGE", "Starting replica",
-          "EVENT", "replication_command",
-          "PHASE", "replication",
-          "STATUS", "finished",
-          "COMMAND", "start_replica",
-          NULL);
-    }
-    else
-    {
-      g_message("Starting replica");
-    }
-    m_query_warning(conn, start_replica_sql_thread, "Not able to start replica", NULL);
-
-    if (source_control_command == AWS)
-    {
-      discard_mysql_output(conn);
-    }
-  }
+    m_start_replica(conn);
 
   // All the jobs related to post data has been created and enquequed
   // so, we can send the JOB_SHUTDOWN

@@ -734,6 +734,7 @@ static void write_replica_info(MYSQL *conn, FILE *file, gboolean write_metadata)
   char *slavegtid = NULL;
 
   char       *channel_name = NULL;
+  const char *raw_channel_name = NULL;
   const char *gtid_title = NULL;
   guint       i;
   guint       slave_count = 0;
@@ -767,6 +768,7 @@ static void write_replica_info(MYSQL *conn, FILE *file, gboolean write_metadata)
     slavehost = NULL;
     slavegtid = NULL;
     channel_name = NULL;
+    raw_channel_name = NULL;
     gtid_title = NULL;
     for (i = 0; i < mysql_num_fields(slave); i++)
     {
@@ -792,9 +794,11 @@ static void write_replica_info(MYSQL *conn, FILE *file, gboolean write_metadata)
         gtid_title = g_strdup(fields[i].name);
         slavegtid = remove_new_line(row[i]);
       }
-      else if ((!strcasecmp("connection_name", fields[i].name) || !strcasecmp("Channel_Name", fields[i].name)) && strlen(row[i]) > 1)
+      else if (!strcasecmp("connection_name", fields[i].name) || !strcasecmp("Channel_Name", fields[i].name))
       {
-        channel_name = row[i];
+        raw_channel_name = row[i];
+        if (strlen(row[i]) > 1)
+          channel_name = row[i];
       }
       g_string_append_printf(replication_section_str, "# %s = ", fields[i].name);
       (fields[i].type != MYSQL_TYPE_LONG && fields[i].type != MYSQL_TYPE_LONGLONG && fields[i].type != MYSQL_TYPE_INT24 && fields[i].type != MYSQL_TYPE_SHORT) ? g_string_append_printf(replication_section_str, "'%s'\n", remove_new_line(row[i])) : g_string_append_printf(replication_section_str, "%s\n", remove_new_line(row[i]));
@@ -817,6 +821,9 @@ static void write_replica_info(MYSQL *conn, FILE *file, gboolean write_metadata)
     {
       slave_count++;
       fprintf(file, "\n[replication%s%s]\n", channel_name != NULL ? "." : "", channel_name != NULL ? channel_name : "");
+      const gchar *sql_thread_note = replica_channel_sql_thread_note(raw_channel_name);
+      if (sql_thread_note)
+        fprintf(file, "# SQL thread before the dump: %s\n", sql_thread_note);
 
       if (slavegtid && strlen(slavegtid) > 0)
         fprintf(file, "%s = \"%s\"\n", gtid_title, slavegtid);
