@@ -29,6 +29,7 @@
 #include "mydumper/mydumper_chunks.h"
 #include "mydumper/mydumper_common.h"
 #include "mydumper/mydumper_create_jobs.h"
+#include "mydumper/mydumper_daemon_thread.h"
 #include "mydumper/mydumper_database.h"
 #include "mydumper/mydumper_exec_command.h"
 #include "mydumper/mydumper_file_handler.h"
@@ -402,6 +403,8 @@ static gboolean dump_can_ask()
 static void dump_cancelled()
 {
   g_message("Shutting down gracefully");
+  if (daemon_mode)
+    daemon_shutdown();
 }
 
 static struct signal_prompt dump_signal_prompt = {
@@ -1951,6 +1954,8 @@ void start_dump(struct configuration *conf)
   conf->are_all_threads_in_same_pos = g_async_queue_new();
   conf->db_ready = g_async_queue_new();
   conf->source_and_replica_status_queue = g_async_queue_new();
+  // The queues and table lists the PMM metrics read exist from here on.
+  start_pmm_thread(conf);
   ready_table_dump_mutex = g_rec_mutex_new();
   g_rec_mutex_lock(ready_table_dump_mutex);
 
@@ -2360,6 +2365,8 @@ void start_dump(struct configuration *conf)
   }
   g_list_free(table_schemas);
   table_schemas = NULL;
+  // Before the queues the PMM metrics read are freed.
+  stop_pmm_thread();
   g_async_queue_unref(conf->transactional.defer);
   conf->transactional.defer = NULL;
   g_async_queue_unref(conf->transactional.queue);

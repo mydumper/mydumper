@@ -22,6 +22,6 @@
 
 #include "myloader/myloader.h"
 
-void write_myloader_pmm_entries(const gchar *filename, GString *content, struct configuration *conf);
+void write_myloader_pmm_entries(const gchar *filename, GString *content, void *conf);
 
 #endif

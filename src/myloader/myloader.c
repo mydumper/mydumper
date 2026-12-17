@@ -636,7 +636,7 @@ int main(int argc, char *argv[])
   hide_password(argc, argv);
   ask_password();
 
-  initialize_pmm();
+  initialize_pmm("myloader", write_myloader_pmm_entries);
 
   initialize_restore_job();
   initialize_directories();

@@ -150,6 +150,9 @@ for f in "${workdir}"/sample.*.prom; do
     [[ -z "${line}" || "${line}" == \#* ]] && continue
     [[ "${line}" =~ ${metric_re} ]] || fail "$(basename "${f}"): not in the text exposition format: '${line}'"
     [[ "${line}" == mydumper_* ]] || fail "$(basename "${f}"): metric without the mydumper_ prefix: '${line}'"
+    # A queue length is small and may be negative (threads waiting): a huge
+    # value is a negative one printed as unsigned.
+    [[ "${line##* }" =~ ^-?[0-9]{1,12}$ ]] || fail "$(basename "${f}"): implausible value: '${line}'"
   done < "${f}"
 done
 
@@ -168,7 +171,7 @@ $(cat "${last}")"
 done
 found_table=0
 for f in "${workdir}"/sample.*.prom; do
-  grep -q '^mydumper_table{name="pmm_t[12]"} [0-9]' "${f}" && found_table=1
+  grep -q "^mydumper_table{database=\"${db}\",name=\"pmm_t[12]\"} [0-9]" "${f}" && found_table=1
 done
 [[ "${found_table}" == "1" ]] || fail "no mydumper_table metric for the dumped tables in any sample"
 

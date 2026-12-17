@@ -129,7 +129,7 @@ check_snapshot() {
   done
   # Every row of every table.
   for row in row-1 row-2 row-3 other-1 other-2; do
-    cat "${dir}/${db}".daemon_t*.sql 2>/dev/null | grep -qF "${row}" \
+    grep -qF -- "${row}" "${dir}/${db}".daemon_t*.sql 2>/dev/null \
       || fail "snapshot ${dir} lacks the row ${row}"
   done
 }

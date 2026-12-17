@@ -18,7 +18,11 @@
 #ifndef _src_pmm_thread_h
 #define _src_pmm_thread_h
 
-void initialize_pmm();
+#include <glib.h>
+
+typedef void (*pmm_write_entries_func)(const gchar *filename, GString *content, void *conf);
+
+void initialize_pmm(const gchar *program, pmm_write_entries_func write_entries);
 void start_pmm_thread(void *conf);
 void stop_pmm_thread();
 void print_pmm_help();

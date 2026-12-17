@@ -37,6 +37,7 @@
 #include "mydumper/mydumper_daemon_thread.h"
 #include "mydumper/mydumper_file_handler.h"
 #include "mydumper/mydumper_global.h"
+#include "mydumper/mydumper_pmm.h"
 #include "mydumper/mydumper_start_dump.h"
 #include "mydumper/mydumper_string_planner.h"
 #include "logging.h"
@@ -439,7 +440,7 @@ int main(int argc, char *argv[])
   hide_password(argc, argv);
   ask_password();
 
-  initialize_pmm();
+  initialize_pmm("mydumper", write_mydumper_pmm_entries);
 
   if (!show_config)
     create_dir(output_directory);
@@ -454,7 +455,6 @@ int main(int argc, char *argv[])
   {
     dump_directory = output_directory;
     struct configuration conf;
-    start_pmm_thread((void *)&conf);
     start_dump(&conf);
   }
 

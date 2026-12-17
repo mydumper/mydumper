@@ -108,6 +108,7 @@ struct db_table
 #endif
 void     initialize_table();
 void     finalize_table();
+guint    foreach_all_dbts(GHFunc func, gpointer user_data);
 void     prefetch_table_metadata(MYSQL *conn);
 void     free_db_table(struct db_table *dbt);
 gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *conf, struct database *database, char *table, char *table_collation, gboolean is_sequence, gboolean is_view);

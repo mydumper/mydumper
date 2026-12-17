@@ -20,22 +20,24 @@
 
 #include "common.h"
 
-const gchar *filename = NULL;
+#include "pmm_thread.h"
 
-gboolean pmm = FALSE;
-gboolean pause_pmm = FALSE;
-gchar   *pmm_resolution = NULL;
-gchar   *pmm_path = NULL;
+gchar *pmm_resolution = NULL;
+gchar *pmm_path = NULL;
 
-gint     kill_pmm = 0;
-GMutex  *pmm_mutex = NULL;
-GThread *pmm_thread = NULL;
+static gboolean pmm = FALSE;
+static gchar   *filename = NULL;
+static GMutex  *pmm_mutex = NULL;
+static GCond   *pmm_cond = NULL;
+static gboolean kill_pmm = FALSE;
+static gboolean pmm_announced = FALSE;
+static GThread *pmm_thread = NULL;
 
-void (*write_pmm_entries)(GString *content, void *conf);
+static pmm_write_entries_func write_pmm_entries = NULL;
 
-void *worker_pmm_thread(void *conf);
-
-void initialize_pmm(void _write_pmm_entries(GString *content, void *conf))
+/* program names the metrics file, <pmm_path>/<program>.prom, so that mydumper
+   and myloader running at the same time do not overwrite each other. */
+void initialize_pmm(const gchar *program, pmm_write_entries_func _write_pmm_entries)
 {
   write_pmm_entries = _write_pmm_entries;
   if (pmm_path)
@@ -51,69 +53,66 @@ void initialize_pmm(void _write_pmm_entries(GString *content, void *conf))
     pmm = TRUE;
     pmm_path = g_strdup_printf("/usr/local/percona/pmm2/collectors/textfile-collector/%s-resolution", pmm_resolution);
   }
-}
-
-void stop_pmm_thread()
-{
   if (pmm)
   {
-    g_mutex_lock(pmm_mutex);
-    kill_pmm = 1;
-    remove(filename);
-    g_mutex_unlock(pmm_mutex);
-    g_thread_join(pmm_thread);
+    gchar *base = g_strdup_printf("%s.prom", program);
+    filename = g_build_filename(pmm_path, base, NULL);
+    g_free(base);
+    pmm_mutex = g_mutex_new();
+    pmm_cond = g_cond_new();
   }
 }
 
-void pause_pmm_thread()
+/* Writes the metrics file every second until stop_pmm_thread(). */
+static void *worker_pmm_thread(void *conf)
 {
-  if (pmm)
-  {
-    g_mutex_lock(pmm_mutex);
-    pause_pmm = TRUE;
-    g_mutex_unlock(pmm_mutex);
-  }
-}
-
-void *worker_pmm_thread(void *conf)
-{
-  pmm_mutex = g_mutex_new();
-  g_mutex_lock(pmm_mutex);
-  filename = g_strdup_printf("%s/mydumper.prom", pmm_path);
-  g_mutex_unlock(pmm_mutex);
   GString *content = g_string_sized_new(200);
-  pmm_mutex = g_mutex_new();
+  g_mutex_lock(pmm_mutex);
   while (!kill_pmm)
   {
-    g_mutex_lock(pmm_mutex);
-    if (kill_pmm)
-    {
-      g_mutex_unlock(pmm_mutex);
-      break;
-    }
-    if (pause_pmm)
-      write_pmm_entries(content, conf);
     g_mutex_unlock(pmm_mutex);
-    sleep(1);
+    write_pmm_entries(filename, content, conf);
+    g_mutex_lock(pmm_mutex);
+    gint64 end_time = g_get_monotonic_time() + G_TIME_SPAN_SECOND;
+    while (!kill_pmm)
+      if (!g_cond_wait_until(pmm_cond, pmm_mutex, end_time))
+        break;
   }
+  g_mutex_unlock(pmm_mutex);
+  g_string_free(content, TRUE);
   return NULL;
 }
 
+/* conf must stay valid, and what write_pmm_entries reads from it allocated,
+   until stop_pmm_thread(). */
 void start_pmm_thread(void *conf)
 {
-  if (pmm)
+  if (!pmm || pmm_thread != NULL)
+    return;
+  if (!pmm_announced)
   {
-    if (pause_pmm)
-    {
-    }
-    else
-    {
-      g_message("Using PMM resolution %s at %s", pmm_resolution, pmm_path);
-      pmm_thread = m_thread_new("pmm", worker_pmm_thread, conf, "PMM thread could not be created");
-      if (pmm_thread == NULL)
-        m_critical("Could not create pmm thread");
-    }
+    g_message("Using PMM resolution %s at %s", pmm_resolution, pmm_path);
+    pmm_announced = TRUE;
   }
+  kill_pmm = FALSE;
+  pmm_thread = m_thread_new("pmm", worker_pmm_thread, conf, "PMM thread could not be created");
+  if (pmm_thread == NULL)
+    m_critical("Could not create pmm thread");
+}
+
+/* Stops the thread and removes the metrics file: PMM must not go on reporting
+   a process that is no longer working. */
+void stop_pmm_thread()
+{
+  if (!pmm || pmm_thread == NULL)
+    return;
+  g_mutex_lock(pmm_mutex);
+  kill_pmm = TRUE;
+  g_cond_signal(pmm_cond);
+  g_mutex_unlock(pmm_mutex);
+  g_thread_join(pmm_thread);
+  pmm_thread = NULL;
+  g_remove(filename);
 }
 
 void print_pmm_help()

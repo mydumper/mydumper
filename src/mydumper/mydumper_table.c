@@ -59,6 +59,17 @@ void initialize_table()
   column_types_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, (GDestroyNotify)g_hash_table_unref);
 }
 
+/* Calls func on every table of all_dbts, holding the lock that new_db_table()
+   takes to add one. Returns the number of tables. */
+guint foreach_all_dbts(GHFunc func, gpointer user_data)
+{
+  g_mutex_lock(all_dbts_mutex);
+  g_hash_table_foreach(all_dbts, func, user_data);
+  guint n = g_hash_table_size(all_dbts);
+  g_mutex_unlock(all_dbts_mutex);
+  return n;
+}
+
 void finalize_table()
 {
   g_hash_table_destroy(character_set_hash);
