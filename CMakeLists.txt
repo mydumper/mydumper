@@ -340,6 +340,11 @@ add_test(NAME ignore_errors_all
 # server with CHECK constraints; skipped without one.
 add_test(NAME myloader_check_constraint_split
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_check_constraint_split.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# --all-tablespaces writes the FILE_BLOCK_SIZE of compressed tablespaces only,
+# and the ENCRYPTION of encrypted ones, so the tables restore into them (#2461).
+# Needs a MySQL server with general tablespaces; skipped without one.
+add_test(NAME all_tablespaces_restore
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_all_tablespaces_restore.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 
 # myloader --mysqldump --stream restores a dump taken by mysqldump with its
 # default options (issues #1859, #1291). Needs a MySQL-compatible server and
