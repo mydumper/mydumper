@@ -555,55 +555,55 @@ GOptionContext *load_contex_entries()
 
   GOptionGroup *main_group =
       g_option_group_new("main", "Main Options", "Main Options", NULL, NULL);
-  m_option_group_add_entries(main_group, first_common_entries);
-  m_option_group_add_entries(main_group, entries);
-  m_option_group_add_entries(main_group, common_entries);
+  g_option_group_add_entries(main_group, first_common_entries);
+  g_option_group_add_entries(main_group, entries);
+  g_option_group_add_entries(main_group, common_entries);
 
   load_connection_entries(context);
 
   GOptionGroup *filter_group = load_regex_entries(context);
-  m_option_group_add_entries(filter_group, filter_entries);
-  m_option_group_add_entries(filter_group, common_filter_entries);
+  g_option_group_add_entries(filter_group, filter_entries);
+  g_option_group_add_entries(filter_group, common_filter_entries);
 
   GOptionGroup *lock_group = g_option_group_new("lock", "Lock Options", "Lock Options", NULL, NULL);
-  m_option_group_add_entries(lock_group, lock_entries);
+  g_option_group_add_entries(lock_group, lock_entries);
   g_option_context_add_group(context, lock_group);
 
   GOptionGroup *pmm_group = g_option_group_new("pmm", "PMM Options", "PMM Options", NULL, NULL);
-  m_option_group_add_entries(pmm_group, pmm_entries);
+  g_option_group_add_entries(pmm_group, pmm_entries);
   g_option_context_add_group(context, pmm_group);
 
   GOptionGroup *exec_group = g_option_group_new("exec", "Exec Options", "Exec Options", NULL, NULL);
-  m_option_group_add_entries(exec_group, exec_entries);
+  g_option_group_add_entries(exec_group, exec_entries);
   g_option_context_add_group(context, exec_group);
 
   GOptionGroup *query_running_group = g_option_group_new("query_running", "If long query running found:", "If long query running found:", NULL, NULL);
-  m_option_group_add_entries(query_running_group, query_running_entries);
+  g_option_group_add_entries(query_running_group, query_running_entries);
   g_option_context_add_group(context, query_running_group);
 
   GOptionGroup *chunks_group = g_option_group_new("job", "Job Options", "Job Options", NULL, NULL);
-  m_option_group_add_entries(chunks_group, chunks_entries);
+  g_option_group_add_entries(chunks_group, chunks_entries);
   g_option_context_add_group(context, chunks_group);
 
   GOptionGroup *checksum_group = g_option_group_new("checksum", "Checksum Options", "Checksum Options", NULL, NULL);
-  m_option_group_add_entries(checksum_group, common_checksum_entries);
-  //  m_option_group_add_entries(checksum_group, checksum_entries);
+  g_option_group_add_entries(checksum_group, common_checksum_entries);
+  //  g_option_group_add_entries(checksum_group, checksum_entries);
   g_option_context_add_group(context, checksum_group);
 
   GOptionGroup *objects_group = g_option_group_new("objects", "Objects Options", "Objects Options", NULL, NULL);
-  m_option_group_add_entries(objects_group, objects_entries);
+  g_option_group_add_entries(objects_group, objects_entries);
   g_option_context_add_group(context, objects_group);
 
   GOptionGroup *statement_group = g_option_group_new("statement", "Statement Options", "Statement Options", NULL, NULL);
-  m_option_group_add_entries(statement_group, statement_entries);
+  g_option_group_add_entries(statement_group, statement_entries);
   g_option_context_add_group(context, statement_group);
 
   GOptionGroup *extra_group = g_option_group_new("extra", "Extra Options", "Extra Options", NULL, NULL);
-  m_option_group_add_entries(extra_group, extra_entries);
+  g_option_group_add_entries(extra_group, extra_entries);
   g_option_context_add_group(context, extra_group);
 
   GOptionGroup *daemon_group = g_option_group_new("daemongroup", "Daemon Options", "daemon", NULL, NULL);
-  m_option_group_add_entries(daemon_group, daemon_entries);
+  g_option_group_add_entries(daemon_group, daemon_entries);
   g_option_context_add_group(context, daemon_group);
 
   add_removed_option_entries(context, removed_options);

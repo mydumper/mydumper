@@ -727,8 +727,7 @@ void parse_random_format(struct function_pointer *fp, gchar *val)
 
 // Function initializer
 
-// NULL when function_char names no masking function
-static fun_ptr find_function_pointer_for(const gchar *function_char)
+fun_ptr get_function_pointer_for(gchar *function_char)
 {
   if (g_str_has_prefix(function_char, "random_format"))
     return &random_format_function;
@@ -757,19 +756,8 @@ static fun_ptr find_function_pointer_for(const gchar *function_char)
   // TODO: more functions needs to be added.
   if (!g_strcmp0(function_char, ""))
     return &identity_function;
-  return NULL;
-}
-
-gboolean masking_function_exists(const gchar *function_char)
-{
-  return find_function_pointer_for(function_char) != NULL;
-}
-
-fun_ptr get_function_pointer_for(gchar *function_char)
-{
-  fun_ptr function = find_function_pointer_for(function_char);
-  if (function != NULL)
-    return function;
+  if (!g_strcmp0(function_char, ""))
+    return &identity_function;
   g_message("Function not found: Using default");
   return &identity_function;
 }

@@ -155,7 +155,7 @@ GOptionGroup *load_connection_entries(GOptionContext *context)
 {
   GOptionGroup *connection_group =
       g_option_group_new("connectiongroup", "Connection Options", "connection", NULL, NULL);
-  m_option_group_add_entries(connection_group, connection_entries);
+  g_option_group_add_entries(connection_group, connection_entries);
   g_option_context_add_group(context, connection_group);
   return connection_group;
 }

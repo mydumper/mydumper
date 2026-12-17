@@ -56,7 +56,7 @@ GOptionGroup *load_regex_entries(GOptionContext *context)
 {
   GOptionGroup *filter_group =
       g_option_group_new("filter", "Filter Options", "Filter Options", NULL, NULL);
-  m_option_group_add_entries(filter_group, regex_entries);
+  g_option_group_add_entries(filter_group, regex_entries);
   g_option_context_add_group(context, filter_group);
   return filter_group;
 }

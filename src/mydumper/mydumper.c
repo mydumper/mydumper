@@ -37,7 +37,6 @@
 #include "mydumper/mydumper_daemon_thread.h"
 #include "mydumper/mydumper_file_handler.h"
 #include "mydumper/mydumper_global.h"
-#include "mydumper/mydumper_masquerade.h"
 #include "mydumper/mydumper_start_dump.h"
 #include "mydumper/mydumper_string_planner.h"
 #include "logging.h"
@@ -276,7 +275,6 @@ int main(int argc, char *argv[])
   }
 
   // Loading the defaults file:
-  strict_config_masking_function_exists = &masking_function_exists;
   initialize_common_options(load_contex_entries, "mydumper");
 
   if (tmpargc > 1)

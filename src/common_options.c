@@ -303,8 +303,8 @@ GOptionEntry common_entries[] = {
     {"defaults-extra-file", 0, 0, G_OPTION_ARG_FILENAME, &defaults_extra_file,
         "Use an additional defaults file. This is loaded after --defaults-file, replacing previous defined values", NULL},
     {"strict-config", 0, 0, G_OPTION_ARG_NONE, &strict_config,
-        "Fail, instead of only warning or ignoring, when --defaults-file or --defaults-extra-file cannot be loaded, "
-        "or has an unknown option, group or table section key, an unknown masking function, or a value that would be ignored or misread",
+        "Fail, instead of warning or ignoring, when --defaults-file or --defaults-extra-file cannot be loaded, "
+        "has an unknown option or a value for an option that takes none",
         NULL},
     {"source-control-command", 0, 0, G_OPTION_ARG_CALLBACK, &common_arguments_callback,
         "Instruct the proper commands to execute depending where are configuring the replication. Options: TRADITIONAL, AWS", NULL},
@@ -339,29 +339,6 @@ GOptionEntry pmm_entries[] = {
     {"pmm-resolution", 0, 0, G_OPTION_ARG_STRING, &pmm_resolution,
         "which default will be high", NULL},
     {NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL}};
-
-// Every option entry added with m_option_group_add_entries(), by long name, so
-// that --strict-config can check the keys of the config file sections.
-static GHashTable *option_entries_by_name = NULL;
-
-void m_option_group_add_entries(GOptionGroup *group, const GOptionEntry *entries)
-{
-  if (option_entries_by_name == NULL)
-    option_entries_by_name = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
-  // Copies: the entries of the removed options are freed once added
-  for (const GOptionEntry *entry = entries; entry->long_name != NULL; entry++)
-  {
-    GOptionEntry *copy = g_new(GOptionEntry, 1);
-    *copy = *entry;
-    g_hash_table_replace(option_entries_by_name, g_strdup(entry->long_name), copy);
-  }
-  g_option_group_add_entries(group, entries);
-}
-
-const GOptionEntry *find_option_entry(const gchar *long_name)
-{
-  return option_entries_by_name ? g_hash_table_lookup(option_entries_by_name, long_name) : NULL;
-}
 
 // Names of the removed options already warned about, and the warnings that
 // print_removed_option_warnings() has not printed yet. An option given on the
@@ -421,7 +398,7 @@ void add_removed_option_entries(GOptionContext *context, const struct removed_op
     entries[i].description = "Removed option";
   }
   GOptionGroup *group = g_option_group_new("removed", "Removed Options", "Removed Options", (gpointer)options, NULL);
-  m_option_group_add_entries(group, entries);
+  g_option_group_add_entries(group, entries);
   g_free(entries);
   g_option_context_add_group(context, group);
 }
