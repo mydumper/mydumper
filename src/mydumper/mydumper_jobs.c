@@ -126,14 +126,18 @@ static gchar *get_checksum(MYSQL *conn, struct database *database, char *table, 
   return checksum;
 }
 
+// The columns are NAME, PATH, ZIP_PAGE_SIZE and ENCRYPTION. ZIP_PAGE_SIZE is
+// the FILE_BLOCK_SIZE of a compressed tablespace and 0 otherwise; FS_BLOCK_SIZE
+// is the block size of the filesystem, not of the tablespace (#2461).
+// MySQL 5.7 has no ENCRYPTION column; 8.0 and later share the same tables.
 static gchar *get_tablespace_query()
 {
   if (server_support_tablespaces())
   {
     if (get_major() == 5 && get_secondary() == 7)
-      return g_strdup("select NAME, PATH, FS_BLOCK_SIZE from information_schema.INNODB_SYS_TABLESPACES join information_schema.INNODB_SYS_DATAFILES using (space) where SPACE_TYPE='General' and NAME != 'mysql';");
-    if (get_major() == 8)
-      return g_strdup("select NAME,PATH,FS_BLOCK_SIZE,ENCRYPTION from information_schema.INNODB_TABLESPACES join information_schema.INNODB_DATAFILES using (space) where SPACE_TYPE='General' and NAME != 'mysql';");
+      return g_strdup("select NAME, PATH, ZIP_PAGE_SIZE, 'N' from information_schema.INNODB_SYS_TABLESPACES join information_schema.INNODB_SYS_DATAFILES using (space) where SPACE_TYPE='General' and NAME != 'mysql';");
+    if (get_major() >= 8)
+      return g_strdup("select NAME,PATH,ZIP_PAGE_SIZE,ENCRYPTION from information_schema.INNODB_TABLESPACES join information_schema.INNODB_DATAFILES using (space) where SPACE_TYPE='General' and NAME != 'mysql';");
   }
   return NULL;
 }
@@ -172,7 +176,12 @@ static void write_tablespace_definition_into_file(MYSQL *conn, char *filename)
 
   while ((row = mysql_fetch_row(result)))
   {
-    g_string_append_printf(statement, "CREATE TABLESPACE %c%s%c ADD DATAFILE '%s' FILE_BLOCK_SIZE = %s ENGINE=INNODB;\n", identifier_quote_character, row[0], identifier_quote_character, row[1], row[2]);
+    g_string_append_printf(statement, "CREATE TABLESPACE %c%s%c ADD DATAFILE '%s'", identifier_quote_character, row[0], identifier_quote_character, row[1]);
+    if (row[2] && g_strcmp0(row[2], "0"))
+      g_string_append_printf(statement, " FILE_BLOCK_SIZE = %s", row[2]);
+    if (row[3] && !g_ascii_strcasecmp(row[3], "Y"))
+      g_string_append(statement, " ENCRYPTION = 'Y'");
+    g_string_append(statement, " ENGINE=INNODB;\n");
     if (!write_data(outfile, statement))
     {
       emit_dump_file_event(G_LOG_LEVEL_CRITICAL, "could not write tablespace data",
