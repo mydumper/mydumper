@@ -16,10 +16,13 @@
 #   binary_values   VARBINARY and BLOB with every byte MySQL escapes
 #   json_values     JSON
 #   no_key          a table without a primary key
+# The source also has a view, a trigger and a function, which the [myloader_clickhouse]
+# section of mydumper.cnf skips, as ClickHouse does not run the SQL of MySQL:
+# myloader reads only that section, so the test also checks it.
 # The dump is restored from a directory, with several files per table, and
 # from a stream.
 #
-# Usage: test/test_clickhouse_myloader.sh <mydumper> <myloader>
+# Usage: test/test_clickhouse_myloader.sh <mydumper> <myloader> <mydumper.cnf>
 # Source server: $MYSQL_HOST, $MYSQL_TCP_PORT, $MYSQL_USER, $MYSQL_PASSWORD
 # (127.0.0.1:3306, root, no password).
 # ClickHouse: $CLICKHOUSE_HOST, $CLICKHOUSE_MYSQL_PORT (MySQL protocol port),
@@ -32,6 +35,7 @@ set -uo pipefail
 
 mydumper_bin="${1:-./mydumper}"
 myloader_bin="${2:-./myloader}"
+cnf_file="${3:-./mydumper.cnf}"
 
 skip() {
   echo "Skipping ClickHouse myloader test: $*" >&2
@@ -42,6 +46,7 @@ skip() {
 for bin in "${mydumper_bin}" "${myloader_bin}"; do
   [[ -x "${bin}" ]] || { echo "not executable: ${bin}" >&2; exit 1; }
 done
+[[ -f "${cnf_file}" ]] || { echo "not found: ${cnf_file}" >&2; exit 1; }
 mydumper_bin="$(cd "$(dirname "${mydumper_bin}")" && pwd)/$(basename "${mydumper_bin}")"
 myloader_bin="$(cd "$(dirname "${myloader_bin}")" && pwd)/$(basename "${myloader_bin}")"
 
@@ -139,6 +144,9 @@ CREATE TABLE no_key (
   s VARCHAR(10) NULL
 );
 INSERT INTO no_key VALUES (1, 'a'), (1, 'a'), (NULL, NULL), (2, 'b');
+CREATE VIEW text_summary AS SELECT GROUP_CONCAT(s ORDER BY id SEPARATOR '; ') AS names FROM text_values;
+CREATE TRIGGER no_key_bi BEFORE INSERT ON no_key FOR EACH ROW SET NEW.s = IFNULL(NEW.s, '');
+CREATE FUNCTION twice(x INT) RETURNS INT DETERMINISTIC RETURN 2 * x;
 SQL
 
 # <table> <source value expressions> <ClickHouse value expressions> <order>
@@ -177,9 +185,13 @@ hex_list() {
 
 # Empty: the options of /etc/mydumper.cnf, or any other default file, are not used
 : > "${workdir}/empty.cnf"
+# Only the [myloader_clickhouse] section of mydumper.cnf
+sed -n '/^\[myloader_clickhouse\]/,/^$/p' "${cnf_file}" > "${workdir}/clickhouse.cnf"
+grep -q '^skip-create-view=1$' "${workdir}/clickhouse.cnf" ||
+  { echo "the [myloader_clickhouse] section was not found in ${cnf_file}" >&2; exit 1; }
 dump_options=(--defaults-file "${workdir}/empty.cnf" "${src_conn[@]}" -B "${src_db}"
-              --format=CLICKHOUSE "--fields-enclosed-by='" --sync-thread-lock-mode NO_LOCK -t 2 -r 2 -c -v 3)
-load_options=(--defaults-file "${workdir}/empty.cnf" "${ch_conn[@]}" -B "${ch_db}" -t 2 -v 3)
+              --format=CLICKHOUSE "--fields-enclosed-by='" --triggers --routines --sync-thread-lock-mode NO_LOCK -t 2 -r 2 -c -v 3)
+load_options=(--defaults-file "${workdir}/clickhouse.cnf" "${ch_conn[@]}" -B "${ch_db}" -t 2 -v 3)
 
 failures=0
 
