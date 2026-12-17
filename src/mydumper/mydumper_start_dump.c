@@ -1340,7 +1340,7 @@ static void m_start_replica(MYSQL *conn)
   while (stopped_replica_channels && i < stopped_replica_channels->len)
   {
     struct stopped_replica_channel *c = g_ptr_array_index(stopped_replica_channels, i);
-    log_replica_channel(c->name, "finished", "start_replica", "Starting replica SQL thread: channel '%s'", c->name);
+    log_replica_channel(c->name, "finished", "start_replica", "Starting replica SQL thread of channel '%s': %s", c->name, c->start);
     gboolean failed = m_query_warning(conn, c->start, "Not able to start replica: channel '%s'", c->name);
     if (source_control_command == AWS)
       discard_mysql_output(conn);
@@ -1417,7 +1417,7 @@ static void m_stop_replica(MYSQL *conn)
       continue;
     }
     gchar *stop = replica_channel_command(stop_replica_sql_thread, channel, per_channel, FALSE);
-    log_replica_channel(channel, "started", "stop_replica", "Stopping replica SQL thread: channel '%s'", channel);
+    log_replica_channel(channel, "started", "stop_replica", "Stopping replica SQL thread of channel '%s': %s", channel, stop);
     if (!m_query_warning(conn, stop, "Not able to stop replica: channel '%s'", channel))
     {
       record_replica_channel(channel, TRUE);
