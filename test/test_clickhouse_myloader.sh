@@ -98,7 +98,8 @@ DROP DATABASE IF EXISTS \`${src_db}\`;
 CREATE DATABASE \`${src_db}\`;
 USE \`${src_db}\`;
 CREATE TABLE text_values (
-  id INT UNSIGNED NOT NULL PRIMARY KEY,
+  id INT NOT NULL PRIMARY KEY,
+  u   INT UNSIGNED NULL,
   big BIGINT NULL,
   n   DECIMAL(10,2) NULL,
   d   DATETIME(6) NULL,
@@ -108,12 +109,12 @@ CREATE TABLE text_values (
   KEY (s)
 ) DEFAULT CHARSET=utf8mb4;
 INSERT INTO text_values VALUES
-  (1, -9223372036854775808, 12.50, '2024-01-02 03:04:05.123456', '2024-01-02', 'red', 'O''Brien said "hi"'),
-  (2, 9223372036854775807, -3.00, '1999-12-31 23:59:59.000000', '1999-12-31', 'green', 'back\\\\slash\nnew line\ttab\rreturn'),
-  (3, 0, 0.00, '2000-01-01 00:00:00.5', '2000-01-01', NULL, ''),
-  (4, NULL, NULL, NULL, NULL, NULL, NULL),
-  (5, 42, 99999999.99, '2038-01-19 03:14:08', '2100-12-31', 'red', 'línea ñ 日本語 😀'),
-  (4294967295, 1, 1.00, '1970-01-01 00:00:00', '1970-01-01', 'green', 'max id');
+  (1, 4294967295, -9223372036854775808, 12.50, '2024-01-02 03:04:05.123456', '2024-01-02', 'red', 'O''Brien said "hi"'),
+  (2, 0, 9223372036854775807, -3.00, '1999-12-31 23:59:59.000000', '1999-12-31', 'green', 'back\\\\slash\nnew line\ttab\rreturn'),
+  (3, 1, 0, 0.00, '2000-01-01 00:00:00.5', '2000-01-01', NULL, ''),
+  (4, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+  (5, 7, 42, 99999999.99, '2038-01-19 03:14:08', '2100-12-31', 'red', 'línea ñ 日本語 😀'),
+  (6, 8, 1, 1.00, '1970-01-01 00:00:00', '1970-01-01', 'green', 'epoch');
 CREATE TABLE binary_values (
   id INT NOT NULL PRIMARY KEY,
   b  VARBINARY(16) NULL,
@@ -145,8 +146,8 @@ SQL
 # as the hex of its text form, 'N' for NULL.
 tables=(text_values binary_values json_values no_key)
 declare -A src_values ch_values order
-src_values[text_values]="id; big; n; d; dt; e; s"
-ch_values[text_values]="toString(id); toString(big); toDecimalString(n, 2); toString(d); toString(dt); e; s"
+src_values[text_values]="id; u; big; n; d; dt; e; s"
+ch_values[text_values]="toString(id); toString(u); toString(big); toDecimalString(n, 2); toString(d); toString(dt); e; s"
 order[text_values]="id"
 src_values[binary_values]="id; b; bl"
 ch_values[binary_values]="toString(id); b; bl"

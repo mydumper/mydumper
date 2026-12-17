@@ -383,7 +383,11 @@ void m_connect(MYSQL *conn)
   // print_connection_details_once();
 
   //  if (set_names_statement)
-  m_query_warning(conn, set_names_statement, "Not able to execute SET NAMES statement at connect", NULL);
+  // ClickHouse strings are bytes, and it takes the /*!40101 ...*/ statement as
+  // a comment: an empty query, which fails. The connection is checked as the
+  // first one is made before server_detect().
+  if (!g_strrstr(mysql_get_server_info(conn), "ClickHouse"))
+    m_query_warning(conn, set_names_statement, "Not able to execute SET NAMES statement at connect", NULL);
 }
 
 void hide_password(int argc, char *argv[])

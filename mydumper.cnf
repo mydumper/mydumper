@@ -39,7 +39,10 @@ load-data-character-set=binary
 # mydumper encloses values in double quotes unless the server uses ANSI_QUOTES,
 # so set fields-enclosed-by to a single quote. Create the tables in ClickHouse
 # first, then run the INSERT ... FROM INFILE statement in each companion .sql
-# file with clickhouse-client from the dump directory.
+# file with clickhouse-client from the dump directory. Or restore the dump with
+# myloader on the MySQL protocol port of ClickHouse (9004 by default): it
+# creates MergeTree tables ordered by the primary key and runs the INSERT
+# statements of the .dat files.
 # format=CLICKHOUSE
 # fields-enclosed-by='
 
