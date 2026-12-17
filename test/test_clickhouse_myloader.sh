@@ -79,8 +79,10 @@ ch_conn=(--host "${ch_host}" --port "${ch_port}" --user "${ch_user}")
 
 error=$("${mysql_cmd[@]}" -e "SELECT 1" 2>&1 >/dev/null) ||
   skip "cannot connect to ${mysql_host}:${mysql_port} with ${mysql_exe}: ${error}"
-ch_version=$("${ch_cmd[@]}" -e "SELECT version()" 2>&1) ||
-  skip "cannot connect to ClickHouse on ${ch_host}:${ch_port}: ${ch_version}"
+# Only stdout is read from the clients: some print warnings to stderr, as
+# the MariaDB 11.8 client about --ssl-verify-server-cert
+ch_version=$("${ch_cmd[@]}" -e "SELECT version()" 2>/dev/null) ||
+  skip "cannot connect to ClickHouse on ${ch_host}:${ch_port}: $("${ch_cmd[@]}" -e "SELECT 1" 2>&1 >/dev/null)"
 # A MySQL server on the ClickHouse port would make the test pointless
 "${ch_cmd[@]}" -e "SELECT hostName()" >/dev/null 2>&1 ||
   skip "${ch_host}:${ch_port} is not ClickHouse (version ${ch_version})"
@@ -200,15 +202,16 @@ check() {
   local label=$1 dir="${workdir}/$1" table
   for table in "${tables[@]}"; do
     "${mysql_cmd[@]}" "${src_db}" -e "SELECT $(hex_list source "${src_values[${table}]}") FROM ${table} ORDER BY ${order[${table}]}" \
-      > "${dir}/${table}.source.tsv" 2>&1
+      > "${dir}/${table}.source.tsv" 2> "${dir}/${table}.source.err"
     "${ch_cmd[@]}" "${ch_db}" -e "SELECT $(hex_list clickhouse "${ch_values[${table}]}") FROM ${table} ORDER BY ${order[${table}]}" \
-      > "${dir}/${table}.clickhouse.tsv" 2>&1
+      > "${dir}/${table}.clickhouse.tsv" 2> "${dir}/${table}.clickhouse.err"
     local src_rows ch_rows
     src_rows=$(wc -l < "${dir}/${table}.source.tsv")
-    ch_rows=$("${ch_cmd[@]}" "${ch_db}" -e "SELECT count() FROM ${table}" 2>&1)
+    ch_rows=$("${ch_cmd[@]}" "${ch_db}" -e "SELECT count() FROM ${table}" 2>> "${dir}/${table}.clickhouse.err")
     if [[ "${src_rows}" != "${ch_rows}" ]]; then
       failures=$((failures + 1))
       echo "FAIL [${label}] ${table}: ${ch_rows} rows in ClickHouse, ${src_rows} in the source"
+      grep -h ERROR "${dir}/${table}".*.err | head -2 | sed 's/^/       /'
     elif diff -q "${dir}/${table}.source.tsv" "${dir}/${table}.clickhouse.tsv" >/dev/null; then
       echo "ok   [${label}] ${table}: ${ch_rows} rows"
     else
