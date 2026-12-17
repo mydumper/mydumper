@@ -180,17 +180,19 @@ static void set_sql_log_bin_in_session_hash(MYSQL *conn, GHashTable *set_session
 /* Issue #886: ClickHouse, through its MySQL protocol port, runs only the
  * INSERT statements of the data files and the CREATE statements, which
  * myloader translates. It has no transactions, no session or global variable
- * of MySQL, no secondary indexes, triggers or routines, and the checksums of
- * MySQL can not be computed on it. */
+ * of MySQL, no secondary indexes, triggers or routines, the views are in the
+ * SQL of MySQL, and the checksums of MySQL can not be computed on it. */
 static void configure_clickhouse_target()
 {
   g_message(
       "Restoring into ClickHouse: the tables are created with ENGINE = MergeTree ORDER BY the primary key, "
-      "without transactions, session and global variables, indexes, constraints, triggers, routines and checksums");
+      "without transactions, session and global variables, indexes, constraints, views, triggers, routines and checksums");
   commit_count = 1;
   optimize_keys = FALSE;
   optimize_keys_per_table = FALSE;
   optimize_keys_all_tables = FALSE;
+  // The views are in the SQL of MySQL, which ClickHouse does not run
+  skip_create_view = TRUE;
   skip_triggers = TRUE;
   skip_post = TRUE;
   checksum_mode = CHECKSUM_SKIP;
