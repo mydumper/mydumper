@@ -5,8 +5,9 @@
 #
 #   test/adapt_backup_to_target.sh <source> <target> <backup_dir>
 #
-#   source/target: vendor:version, vendor is mysql, percona, mariadb or tidb
-#                  (e.g. percona:5.7, mysql:9.7, mariadb:10.6, tidb:8.5)
+#   source/target: vendor:version, vendor is mysql, percona, mariadb, tidb
+#                  or clickhouse (e.g. percona:5.7, mysql:9.7, mariadb:10.6,
+#                  tidb:8.5, clickhouse:26.11)
 #
 # Only the backup is changed: SQL files (plain, .gz or .zst) and the metadata
 # file. Data rows are never touched, only the SQL_MODE header of data files.
@@ -31,6 +32,12 @@
 #     differs on rows with NULLs, so data checksums of tables with nullable
 #     columns are removed
 #   - when database collations are changed, their schema checksum is removed
+#   - from ClickHouse: the ClickHouse statements of the schema files become
+#     MySQL ones (test/clickhouse_schema_to_mysql.py: MySQL types, the
+#     ClickHouse key as a plain KEY), the view files are removed, as their
+#     SQL is the one of ClickHouse, and so are all the checksums, which
+#     ClickHouse can not compute
+#   - into ClickHouse: nothing, myloader translates the schema itself
 
 set -o pipefail
 
@@ -61,7 +68,8 @@ parse_db()
     mysql|percona) printf -v "${prefix}_family" mysql ;;
     mariadb)       printf -v "${prefix}_family" mariadb ;;
     tidb)          printf -v "${prefix}_family" tidb ;;
-    *) echo "$0: unknown vendor '$vendor' (mysql, percona, mariadb or tidb)" >&2; exit 2 ;;
+    clickhouse)    printf -v "${prefix}_family" clickhouse ;;
+    *) echo "$0: unknown vendor '$vendor' (mysql, percona, mariadb, tidb or clickhouse)" >&2; exit 2 ;;
   esac
   printf -v "${prefix}_vendor" %s "$vendor"
   printf -v "${prefix}_version" %s "$(( 10#$major * 1000 + 10#$minor ))"
@@ -71,11 +79,27 @@ parse_db "$target_db" target
 
 echo "Adapting backup in $backup_dir from $source_db to $target_db"
 
+if [ "$target_family" = clickhouse ]
+then
+  # myloader creates MergeTree tables from the MySQL ones, and the
+  # [myloader_clickhouse] section of mydumper.cnf skips what ClickHouse can
+  # not run
+  echo "Nothing to adapt: myloader translates the schema for ClickHouse"
+  exit 0
+fi
+
 sql_mode_remove=()       # SQL modes to remove from SET SQL_MODE / metadata
 schema_sed=()            # sed expressions for schema files (*-schema*.sql)
 drop_view_checksums=0
 drop_database_schema_checksums=0
 drop_nullable_data_checksums=0
+from_clickhouse=0
+drop_all_checksums=0
+if [ "$source_family" = clickhouse ]
+then
+  from_clickhouse=1
+  drop_all_checksums=1
+fi
 
 if [ "$target_family" = mysql ] && (( target_version >= 8000 ))
 then
@@ -186,7 +210,7 @@ do
 done
 
 if (( ${#sql_mode_sed[@]} == 0 && ${#schema_sed[@]} == 0 && drop_view_checksums == 0 &&
-      ${#drop_object_types[@]} == 0 && drop_data_checksums == 0 ))
+      ${#drop_object_types[@]} == 0 && drop_data_checksums == 0 && from_clickhouse == 0 ))
 then
   echo "Nothing to adapt"
   exit 0
@@ -206,8 +230,15 @@ cat_file()
 sed_file()
 {
   local file=$1; shift
+  filter_file "$file" sed "$@"
+}
+
+# The same with any filter command, reading the file on stdin
+filter_file()
+{
+  local file=$1; shift
   local tmp="${file}.adapt.tmp"
-  cat_file "$file" | sed "$@" > "$tmp" ||
+  cat_file "$file" | "$@" > "$tmp" ||
     { echo "$0: failed to adapt $file" >&2; rm -f "$tmp"; return 1; }
   if cmp -s <(cat_file "$file") "$tmp"
   then
@@ -235,6 +266,21 @@ do
     rm -f "$file" && echo "  removed $(basename "$file")" || errors=1
   done
 done
+
+# From ClickHouse: the views are in its SQL, and their checksums go with
+# all the others; the other schema files get MySQL statements
+if (( from_clickhouse ))
+then
+  for file in "$backup_dir"/*-schema-view.sql "$backup_dir"/*-schema-view.sql.gz "$backup_dir"/*-schema-view.sql.zst
+  do
+    rm -f "$file" && echo "  removed $(basename "$file")" || errors=1
+  done
+  translator="$(cd "$(dirname "$0")" && pwd)/clickhouse_schema_to_mysql.py"
+  for file in "$backup_dir"/*-schema*.sql "$backup_dir"/*-schema*.sql.gz "$backup_dir"/*-schema*.sql.zst
+  do
+    filter_file "$file" python3 -I "$translator" || errors=1
+  done
+fi
 
 # Into TiDB, found before the schema files are rewritten:
 #   - tables with spatial columns: their structure no longer matches
@@ -288,13 +334,15 @@ then
   sed -e '' "${sql_mode_sed[@]}" "$metadata" |
     awk -v drop_views=$drop_view_checksums -v drop_dbs=$drop_database_schema_checksums \
         -v nullable="$nullable_tables" -v spatial="$spatial_tables" -v fulltext="$fulltext_tables" \
-        -v drop_data=$drop_data_checksums -v drop_objects="${drop_object_types[*]}" '
+        -v drop_data=$drop_data_checksums -v drop_objects="${drop_object_types[*]}" \
+        -v drop_all=$drop_all_checksums '
       BEGIN {
         n = split(nullable, list, " "); for (i = 1; i <= n; i++) is_nullable[list[i]] = 1
         n = split(spatial, list, " "); for (i = 1; i <= n; i++) is_spatial[list[i]] = 1
         n = split(fulltext, list, " "); for (i = 1; i <= n; i++) is_fulltext[list[i]] = 1
         n = split(drop_objects, list, " "); for (i = 1; i <= n; i++) dropped_object[list[i] "_checksum"] = 1
       }
+      drop_all && /^[a-z]+_checksum[[:space:]]*=/ { next }
       /^[a-z]+_checksum[[:space:]]*=/ {
         name = $0
         sub(/[[:space:]]*=.*/, "", name)
