@@ -16,9 +16,10 @@
 #   binary_values   VARBINARY and BLOB with every byte MySQL escapes
 #   json_values     JSON
 #   no_key          a table without a primary key
-# The source also has a view, a trigger and a function, which the [myloader_clickhouse]
-# section of mydumper.cnf skips, as ClickHouse does not run the SQL of MySQL:
-# myloader reads only that section, so the test also checks it.
+# The source also has a view, a trigger and a function, which the
+# [myloader_clickhouse] section of mydumper.cnf skips, as ClickHouse does not
+# run the SQL of MySQL: myloader runs with mydumper.cnf, the file installed as
+# /etc/mydumper.cnf, so the test also checks that section.
 # The dump is restored from a directory, with several files per table, and
 # from a stream.
 #
@@ -47,6 +48,7 @@ for bin in "${mydumper_bin}" "${myloader_bin}"; do
   [[ -x "${bin}" ]] || { echo "not executable: ${bin}" >&2; exit 1; }
 done
 [[ -f "${cnf_file}" ]] || { echo "not found: ${cnf_file}" >&2; exit 1; }
+cnf_file="$(cd "$(dirname "${cnf_file}")" && pwd)/$(basename "${cnf_file}")"
 mydumper_bin="$(cd "$(dirname "${mydumper_bin}")" && pwd)/$(basename "${mydumper_bin}")"
 myloader_bin="$(cd "$(dirname "${myloader_bin}")" && pwd)/$(basename "${myloader_bin}")"
 
@@ -185,13 +187,11 @@ hex_list() {
 
 # Empty: the options of /etc/mydumper.cnf, or any other default file, are not used
 : > "${workdir}/empty.cnf"
-# Only the [myloader_clickhouse] section of mydumper.cnf
-sed -n '/^\[myloader_clickhouse\]/,/^$/p' "${cnf_file}" > "${workdir}/clickhouse.cnf"
-grep -q '^skip-create-view=1$' "${workdir}/clickhouse.cnf" ||
+grep -q '^\[myloader_clickhouse\]$' "${cnf_file}" ||
   { echo "the [myloader_clickhouse] section was not found in ${cnf_file}" >&2; exit 1; }
 dump_options=(--defaults-file "${workdir}/empty.cnf" "${src_conn[@]}" -B "${src_db}"
               --format=CLICKHOUSE "--fields-enclosed-by='" --triggers --routines --sync-thread-lock-mode NO_LOCK -t 2 -r 2 -c -v 3)
-load_options=(--defaults-file "${workdir}/clickhouse.cnf" "${ch_conn[@]}" -B "${ch_db}" -t 2 -v 3)
+load_options=(--defaults-file "${cnf_file}" "${ch_conn[@]}" -B "${ch_db}" -t 2 -v 3)
 
 failures=0
 
