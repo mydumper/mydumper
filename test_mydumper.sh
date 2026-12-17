@@ -552,20 +552,10 @@ number=0
 
 prepare_full_test()
 {
-  if [ ! -f "sakila-db.tar.gz" ]; then
-    wget -O sakila-db.tar.gz https://midenok-forks.github.io/sakila-db.tar.gz ||
-      exit
-  fi
-  tar xzf sakila-db.tar.gz
-  sed -i 's/last_update TIMESTAMP/last_update TIMESTAMP NOT NULL/g;s/NOT NULL NOT NULL/NOT NULL/g' sakila-db/sakila-schema.sql
-
-  if [ -n "$source_is_tidb" ]
-  then
-    # TiDB has no spatial types: address.location keeps its WKB bytes in a
-    # LONGBLOB, so address and the tables referencing it can be created
-    sed -i -e 's#/\*!50705 location GEOMETRY \*/ /\*!80003 SRID 0 \*/#/*!50705 location LONGBLOB */#' \
-           -e '/SPATIAL KEY `idx_location`/d' sakila-db/sakila-schema.sql
-  fi
+  # sakila-db/: TiDB has no spatial types, so with it address.location keeps
+  # its WKB bytes in a LONGBLOB and address and the tables referencing it can
+  # be created (also used by the ClickHouse migration tests)
+  bash "$(dirname "$0")/test/prepare_sakila.sh" ${source_is_tidb:+--tidb} sakila-db || exit
 }
 
 # TiDB: mydumper reads every table at a tidb_snapshot, which TiDB validates

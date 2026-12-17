@@ -19,21 +19,31 @@
 # Every table is dumped twice: with the profile, and with the profile plus
 # --hex-blob.
 #
-# Usage: test/test_clickhouse_format.sh <mydumper> <mydumper.cnf>
+# The sakila sample database of the other migration tests
+# (test/prepare_sakila.sh) is dumped and imported the same way, and all its
+# tables are compared with the source (test/clickhouse_migration.sh). Its
+# ClickHouse tables are created by myloader --no-data from the dump, through
+# the MySQL protocol port of ClickHouse, with mydumper.cnf as defaults file.
+#
+# Usage: test/test_clickhouse_format.sh <mydumper> <mydumper.cnf> [<myloader>]
+# Without myloader, sakila is skipped.
 # Source server: $MYSQL_HOST, $MYSQL_TCP_PORT, $MYSQL_USER, $MYSQL_PASSWORD
 # (127.0.0.1:3306, root, no password).
 # ClickHouse: $CLICKHOUSE_HOST, $CLICKHOUSE_PORT (native protocol),
 # $CLICKHOUSE_USER, $CLICKHOUSE_PASSWORD (127.0.0.1:9000, default, no
-# password), and $CLICKHOUSE_CLIENT, the client command (clickhouse-client,
+# password), $CLICKHOUSE_MYSQL_PORT (MySQL protocol port, for myloader;
+# 9004), and $CLICKHOUSE_CLIENT, the client command (clickhouse-client,
 # or "clickhouse client" when only the single binary is installed).
 # Skipped when either server or the client is missing, unless
 # CLICKHOUSE_TEST_REQUIRE_DB=1. CLICKHOUSE_TEST_KEEP_WORKDIR=1 keeps the
-# dumps and logs.
+# dumps and logs. $SAKILA_ARCHIVE is sakila-db.tar.gz, downloaded when missing
+# (default: in the source tree).
 
 set -uo pipefail
 
 mydumper_bin="${1:-./mydumper}"
 cnf_file="${2:-./mydumper.cnf}"
+myloader_bin="${3:-}"
 
 skip() {
   echo "Skipping ClickHouse format test: $*" >&2
@@ -44,6 +54,13 @@ skip() {
 [[ -x "${mydumper_bin}" ]] || { echo "not executable: ${mydumper_bin}" >&2; exit 1; }
 [[ -f "${cnf_file}" ]] || { echo "not found: ${cnf_file}" >&2; exit 1; }
 mydumper_bin="$(cd "$(dirname "${mydumper_bin}")" && pwd)/$(basename "${mydumper_bin}")"
+cnf_file="$(cd "$(dirname "${cnf_file}")" && pwd)/$(basename "${cnf_file}")"
+if [[ -n "${myloader_bin}" ]]; then
+  [[ -x "${myloader_bin}" ]] || { echo "not executable: ${myloader_bin}" >&2; exit 1; }
+  myloader_bin="$(cd "$(dirname "${myloader_bin}")" && pwd)/$(basename "${myloader_bin}")"
+fi
+test_dir="$(cd "$(dirname "$0")" && pwd)"
+export SAKILA_ARCHIVE="${SAKILA_ARCHIVE:-${test_dir}/../sakila-db.tar.gz}"
 
 mysql_host="${MYSQL_HOST:-127.0.0.1}"
 mysql_port="${MYSQL_TCP_PORT:-3306}"
@@ -73,6 +90,10 @@ fi
 ch_client+=(--host "${CLICKHOUSE_HOST:-127.0.0.1}" --port "${CLICKHOUSE_PORT:-9000}"
             --user "${CLICKHOUSE_USER:-default}")
 [[ -n "${CLICKHOUSE_PASSWORD:-}" ]] && ch_client+=(--password "${CLICKHOUSE_PASSWORD}")
+# myloader, through the MySQL protocol port, creates the sakila tables
+ch_myloader_conn=(--host "${CLICKHOUSE_HOST:-127.0.0.1}" --port "${CLICKHOUSE_MYSQL_PORT:-9004}"
+                  --user "${CLICKHOUSE_USER:-default}")
+[[ -n "${CLICKHOUSE_PASSWORD:-}" ]] && ch_myloader_conn+=(--password "${CLICKHOUSE_PASSWORD}")
 
 error=$("${mysql_cmd[@]}" -e "SELECT 1" 2>&1 >/dev/null) ||
   skip "cannot connect to ${mysql_host}:${mysql_port} with ${mysql_exe}: ${error}"
@@ -81,6 +102,8 @@ error=$("${ch_client[@]}" -q "SELECT 1" 2>&1 >/dev/null) ||
 
 src_db="mydumper_clickhouse_src"
 ch_db="mydumper_clickhouse_dst"
+sakila_db="mydumper_clickhouse_sakila"
+ch_sakila_db="mydumper_clickhouse_sakila_dst"
 
 # The profile is the commented block of mydumper.cnf, uncommented
 profile=$(sed -n '/^# Example ClickHouse export profile/,/^$/p' "${cnf_file}" | sed -n 's/^# \([a-z][a-z-]*=.*\)$/\1/p')
@@ -89,8 +112,9 @@ grep -q '^format=CLICKHOUSE$' <<< "${profile}" ||
 
 workdir="$(mktemp -d "${TMPDIR:-/tmp}/mydumper-clickhouse.XXXXXX")"
 cleanup() {
-  "${mysql_cmd[@]}" -e "DROP DATABASE IF EXISTS \`${src_db}\`" >/dev/null 2>&1
+  "${mysql_cmd[@]}" -e "DROP DATABASE IF EXISTS \`${src_db}\`; DROP DATABASE IF EXISTS \`${sakila_db}\`" >/dev/null 2>&1
   "${ch_client[@]}" -q "DROP DATABASE IF EXISTS ${ch_db}" >/dev/null 2>&1
+  "${ch_client[@]}" -q "DROP DATABASE IF EXISTS ${ch_sakila_db}" >/dev/null 2>&1
   if [[ "${CLICKHOUSE_TEST_KEEP_WORKDIR:-0}" == "1" ]]; then
     echo "Keeping workdir: ${workdir}" >&2
   else
@@ -247,9 +271,56 @@ run() {
   done
 }
 
+source_sql() { "${mysql_cmd[@]}" "$1" -e "$2"; }
+clickhouse_sql() { "${ch_client[@]}" -d "$1" -q "$2 FORMAT TSV"; }
+source "${test_dir}/clickhouse_migration.sh"
+
+# run_sakila <label> [extra mydumper options...]: sakila dumped with the
+# profile, its tables created by myloader --no-data, its data imported with
+# clickhouse-client
+run_sakila() {
+  local label="$1-sakila"; shift
+  local dir="${workdir}/${label}" file
+  mkdir -p "${dir}"
+  { echo "[mydumper]"; echo "${profile}"; } > "${dir}/mydumper.cnf"
+  if ! "${mydumper_bin}" --defaults-file "${dir}/mydumper.cnf" "${conn_args[@]}" \
+      -B "${sakila_db}" -o "${dir}/dump" --sync-thread-lock-mode NO_LOCK -t 2 -r 5000 -v 3 "$@" \
+      > "${dir}/mydumper.log" 2>&1; then
+    failures=$((failures + 1))
+    echo "FAIL [${label}] mydumper failed:"
+    grep -E 'CRITICAL|ERROR' "${dir}/mydumper.log" | tail -3 | sed 's/^/       /'
+    return
+  fi
+  "${ch_client[@]}" -q "DROP DATABASE IF EXISTS ${ch_sakila_db}"
+  if ! "${myloader_bin}" --defaults-file "${cnf_file}" "${ch_myloader_conn[@]}" -B "${ch_sakila_db}" \
+      -d "${dir}/dump" --no-data -v 3 > "${dir}/myloader.log" 2>&1; then
+    failures=$((failures + 1))
+    echo "FAIL [${label}] myloader --no-data could not create the tables:"
+    grep -E 'CRITICAL|ERROR' "${dir}/myloader.log" | head -3 | cut -c1-200 | sed 's/^/       /'
+    return
+  fi
+  for file in "${dir}/dump/"*.sql; do
+    [[ "${file}" == *-schema* ]] && continue
+    if ! ( cd "${dir}/dump" && "${ch_client[@]}" -d "${ch_sakila_db}" --multiquery < "${file##*/}" ) >> "${dir}/import.log" 2>&1; then
+      failures=$((failures + 1))
+      echo "FAIL [${label}] ClickHouse could not import ${file##*/}:"
+      grep -m1 -oE 'Code: [0-9]+\. DB::Exception: [^(]*' "${dir}/import.log" | sed 's/^/       /'
+      return
+    fi
+  done
+  compare_database "${label}" "${sakila_db}" "${ch_sakila_db}"
+}
+
 echo "== mydumper.cnf ClickHouse profile: $(echo ${profile}) =="
 run profile
 run hex_blob --hex-blob
+if [[ -n "${myloader_bin}" ]]; then
+  load_sakila "${sakila_db}"
+  run_sakila profile
+  run_sakila hex_blob --hex-blob
+else
+  echo "sakila skipped: no myloader given"
+fi
 
 if [[ ${failures} -ne 0 ]]; then
   echo "${failures} table import(s) failed" >&2

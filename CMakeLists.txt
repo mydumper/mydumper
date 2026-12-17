@@ -300,7 +300,7 @@ add_test(NAME log_connection_binlog
 # --format=CLICKHOUSE round trip, with the profile documented in mydumper.cnf.
 # Needs a MySQL-compatible server and a ClickHouse server; skipped without them.
 add_test(NAME clickhouse_format
-  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_clickhouse_format.sh $<TARGET_FILE:mydumper> ${CMAKE_SOURCE_DIR}/mydumper.cnf)
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_clickhouse_format.sh $<TARGET_FILE:mydumper> ${CMAKE_SOURCE_DIR}/mydumper.cnf $<TARGET_FILE:myloader>)
 
 # myloader into ClickHouse through its MySQL protocol port (issue #886).
 # Needs a MySQL-compatible server and a ClickHouse server; skipped without them.

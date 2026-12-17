@@ -10,7 +10,11 @@
 # .dat files itself: no clickhouse-client is needed. Every check also goes
 # through the MySQL protocol port, with the mysql client.
 #
-# One table per kind of value, so a failure names what broke:
+# Two databases are dumped and restored, and every table of ClickHouse is
+# compared with its source (test/clickhouse_migration.sh): row count and every
+# value. The sakila sample database (test/prepare_sakila.sh), the one of the
+# other migration tests, and a database with one table per kind of value, so
+# a failure names what broke:
 #   text_values     INT UNSIGNED, BIGINT, DECIMAL, DATETIME(6), DATE, ENUM,
 #                   VARCHAR with quotes, backslashes, newlines and UTF-8, NULL
 #   binary_values   VARBINARY and BLOB with every byte MySQL escapes
@@ -20,8 +24,8 @@
 # [myloader_clickhouse] section of mydumper.cnf skips, as ClickHouse does not
 # run the SQL of MySQL: myloader runs with mydumper.cnf, the file installed as
 # /etc/mydumper.cnf, so the test also checks that section.
-# The dump is restored from a directory, with several files per table, and
-# from a stream.
+# That database is restored from a directory, with several files per table,
+# again into its tables with --drop-table=TRUNCATE, and from a stream.
 #
 # Usage: test/test_clickhouse_myloader.sh <mydumper> <myloader> <mydumper.cnf>
 # Source server: $MYSQL_HOST, $MYSQL_TCP_PORT, $MYSQL_USER, $MYSQL_PASSWORD
@@ -30,7 +34,8 @@
 # $CLICKHOUSE_USER, $CLICKHOUSE_PASSWORD (127.0.0.1:9004, default, no
 # password).
 # Skipped when either server is missing, unless CLICKHOUSE_TEST_REQUIRE_DB=1.
-# CLICKHOUSE_TEST_KEEP_WORKDIR=1 keeps the dumps and logs.
+# CLICKHOUSE_TEST_KEEP_WORKDIR=1 keeps the dumps and logs. $SAKILA_ARCHIVE is
+# sakila-db.tar.gz, downloaded when missing (default: in the source tree).
 
 set -uo pipefail
 
@@ -51,6 +56,8 @@ done
 cnf_file="$(cd "$(dirname "${cnf_file}")" && pwd)/$(basename "${cnf_file}")"
 mydumper_bin="$(cd "$(dirname "${mydumper_bin}")" && pwd)/$(basename "${mydumper_bin}")"
 myloader_bin="$(cd "$(dirname "${myloader_bin}")" && pwd)/$(basename "${myloader_bin}")"
+test_dir="$(cd "$(dirname "$0")" && pwd)"
+export SAKILA_ARCHIVE="${SAKILA_ARCHIVE:-${test_dir}/../sakila-db.tar.gz}"
 
 mysql_host="${MYSQL_HOST:-127.0.0.1}"
 mysql_port="${MYSQL_TCP_PORT:-3306}"
@@ -89,11 +96,14 @@ ch_version=$("${ch_cmd[@]}" -e "SELECT version()" 2>/dev/null) ||
 
 src_db="mydumper_ch_myloader_src"
 ch_db="mydumper_ch_myloader_dst"
+sakila_db="mydumper_ch_myloader_sakila"
+ch_sakila_db="mydumper_ch_myloader_sakila_dst"
 
 workdir="$(mktemp -d "${TMPDIR:-/tmp}/mydumper-clickhouse-myloader.XXXXXX")"
 cleanup() {
-  "${mysql_cmd[@]}" -e "DROP DATABASE IF EXISTS \`${src_db}\`" >/dev/null 2>&1
+  "${mysql_cmd[@]}" -e "DROP DATABASE IF EXISTS \`${src_db}\`; DROP DATABASE IF EXISTS \`${sakila_db}\`" >/dev/null 2>&1
   "${ch_cmd[@]}" -e "DROP DATABASE IF EXISTS ${ch_db}" >/dev/null 2>&1
+  "${ch_cmd[@]}" -e "DROP DATABASE IF EXISTS ${ch_sakila_db}" >/dev/null 2>&1
   if [[ "${CLICKHOUSE_TEST_KEEP_WORKDIR:-0}" == "1" ]]; then
     echo "Keeping workdir: ${workdir}" >&2
   else
@@ -153,80 +163,26 @@ CREATE TRIGGER no_key_bi BEFORE INSERT ON no_key FOR EACH ROW SET NEW.s = IFNULL
 CREATE FUNCTION twice(x INT) RETURNS INT DETERMINISTIC RETURN 2 * x;
 SQL
 
-# <table> <source value expressions> <ClickHouse value expressions> <order>
-# The value expressions are separated by semicolons. Each value is compared
-# as the hex of its text form, 'N' for NULL.
-tables=(text_values binary_values json_values no_key)
-declare -A src_values ch_values order
-src_values[text_values]="id; u; big; n; d; dt; e; s"
-ch_values[text_values]="toString(id); toString(u); toString(big); toDecimalString(n, 2); toString(d); toString(dt); e; s"
-order[text_values]="id"
-src_values[binary_values]="id; b; bl"
-ch_values[binary_values]="toString(id); b; bl"
-order[binary_values]="id"
-src_values[json_values]="id; j"
-ch_values[json_values]="toString(id); j"
-order[json_values]="id"
-src_values[no_key]="a; s"
-ch_values[no_key]="toString(a); s"
-order[no_key]="1, 2"
-
-# "a; b" -> "IFNULL(HEX(CONCAT(a)),'N'), ..." in the given dialect
-hex_list() {
-  local dialect=$1 list=$2 out="" col
-  IFS=';' read -r -a cols <<< "${list}"
-  for col in "${cols[@]}"; do
-    col="${col# }"
-    [[ -n "${out}" ]] && out+=", "
-    if [[ "${dialect}" == source ]]; then
-      out+="IFNULL(HEX(CONCAT(${col})), 'N')"
-    else
-      out+="ifNull(hex(${col}), 'N')"
-    fi
-  done
-  echo "${out}"
-}
+source_sql() { "${mysql_cmd[@]}" "$1" -e "$2"; }
+clickhouse_sql() { "${ch_cmd[@]}" "$1" -e "$2"; }
+source "${test_dir}/clickhouse_migration.sh"
+load_sakila "${sakila_db}"
 
 # Empty: the options of /etc/mydumper.cnf, or any other default file, are not used
 : > "${workdir}/empty.cnf"
 grep -q '^\[myloader_clickhouse\]$' "${cnf_file}" ||
   { echo "the [myloader_clickhouse] section was not found in ${cnf_file}" >&2; exit 1; }
-dump_options=(--defaults-file "${workdir}/empty.cnf" "${src_conn[@]}" -B "${src_db}"
-              --format=CLICKHOUSE "--fields-enclosed-by='" --triggers --routines --sync-thread-lock-mode NO_LOCK -t 2 -r 2 -c -v 3)
-load_options=(--defaults-file "${cnf_file}" "${ch_conn[@]}" -B "${ch_db}" -t 2 -v 3)
+dump_options=(--defaults-file "${workdir}/empty.cnf" "${src_conn[@]}"
+              --format=CLICKHOUSE "--fields-enclosed-by='" --triggers --routines --sync-thread-lock-mode NO_LOCK -t 2 -c -v 3)
+load_options=(--defaults-file "${cnf_file}" "${ch_conn[@]}" -t 2 -v 3)
 
 failures=0
-
-# check <label>: compares every table of ClickHouse with its source
-check() {
-  local label=$1 dir="${workdir}/$1" table
-  for table in "${tables[@]}"; do
-    "${mysql_cmd[@]}" "${src_db}" -e "SELECT $(hex_list source "${src_values[${table}]}") FROM ${table} ORDER BY ${order[${table}]}" \
-      > "${dir}/${table}.source.tsv" 2> "${dir}/${table}.source.err"
-    "${ch_cmd[@]}" "${ch_db}" -e "SELECT $(hex_list clickhouse "${ch_values[${table}]}") FROM ${table} ORDER BY ${order[${table}]}" \
-      > "${dir}/${table}.clickhouse.tsv" 2> "${dir}/${table}.clickhouse.err"
-    local src_rows ch_rows
-    src_rows=$(wc -l < "${dir}/${table}.source.tsv")
-    ch_rows=$("${ch_cmd[@]}" "${ch_db}" -e "SELECT count() FROM ${table}" 2>> "${dir}/${table}.clickhouse.err")
-    if [[ "${src_rows}" != "${ch_rows}" ]]; then
-      failures=$((failures + 1))
-      echo "FAIL [${label}] ${table}: ${ch_rows} rows in ClickHouse, ${src_rows} in the source"
-      grep -h ERROR "${dir}/${table}".*.err | head -2 | sed 's/^/       /'
-    elif diff -q "${dir}/${table}.source.tsv" "${dir}/${table}.clickhouse.tsv" >/dev/null; then
-      echo "ok   [${label}] ${table}: ${ch_rows} rows"
-    else
-      failures=$((failures + 1))
-      echo "FAIL [${label}] ${table}: ClickHouse holds different values (hex, source < > ClickHouse):"
-      diff "${dir}/${table}.source.tsv" "${dir}/${table}.clickhouse.tsv" | grep '^[<>]' | sed 's/^/       /'
-    fi
-  done
-}
 
 # loaded <label> <rc>: whether myloader restored the dump without errors
 loaded() {
   local label=$1 rc=$2 log="${workdir}/$1/myloader.log"
   if [[ ${rc} -ne 0 ]] || grep -qE 'CRITICAL|ERROR' "${log}"; then
-    failures=$((failures + ${#tables[@]}))
+    failures=$((failures + 1))
     echo "FAIL [${label}] myloader failed (exit code ${rc}):"
     grep -E 'CRITICAL|ERROR|WARNING' "${log}" | head -5 | sed 's/^/       /'
     return 1
@@ -236,31 +192,45 @@ loaded() {
 
 echo "== ClickHouse ${ch_version} on ${ch_host}:${ch_port} =="
 
-# From a dump directory
+# dump <label> <database> [mydumper options...]: dumps the database into
+# <label>/dump, or stops the test
+dump() {
+  local label=$1 database=$2; shift 2
+  mkdir -p "${workdir}/${label}"
+  if ! "${mydumper_bin}" "${dump_options[@]}" -B "${database}" -o "${workdir}/${label}/dump" "$@" > "${workdir}/${label}/mydumper.log" 2>&1; then
+    echo "FAIL [${label}] mydumper failed:"
+    grep -E 'CRITICAL|ERROR' "${workdir}/${label}/mydumper.log" | tail -3 | sed 's/^/       /'
+    exit 1
+  fi
+}
+
+# From a dump directory, several files per table
 label=directory
-mkdir -p "${workdir}/${label}"
 "${ch_cmd[@]}" -e "DROP DATABASE IF EXISTS ${ch_db}"
-if ! "${mydumper_bin}" "${dump_options[@]}" -o "${workdir}/${label}/dump" > "${workdir}/${label}/mydumper.log" 2>&1; then
-  echo "FAIL [${label}] mydumper failed:"
-  grep -E 'CRITICAL|ERROR' "${workdir}/${label}/mydumper.log" | tail -3 | sed 's/^/       /'
-  exit 1
-fi
-"${myloader_bin}" "${load_options[@]}" -d "${workdir}/${label}/dump" > "${workdir}/${label}/myloader.log" 2>&1
-loaded "${label}" $? && check "${label}"
+dump "${label}" "${src_db}" -r 2
+"${myloader_bin}" "${load_options[@]}" -B "${ch_db}" -d "${workdir}/${label}/dump" > "${workdir}/${label}/myloader.log" 2>&1
+loaded "${label}" $? && compare_database "${label}" "${src_db}" "${ch_db}"
 
 # The same dump again, into the tables that exist: --drop-table=TRUNCATE
 label=truncate
 mkdir -p "${workdir}/${label}"
-"${myloader_bin}" "${load_options[@]}" -d "${workdir}/directory/dump" --drop-table=TRUNCATE > "${workdir}/${label}/myloader.log" 2>&1
-loaded "${label}" $? && check "${label}"
+"${myloader_bin}" "${load_options[@]}" -B "${ch_db}" -d "${workdir}/directory/dump" --drop-table=TRUNCATE > "${workdir}/${label}/myloader.log" 2>&1
+loaded "${label}" $? && compare_database "${label}" "${src_db}" "${ch_db}"
 
 # From a stream
 label=stream
 mkdir -p "${workdir}/${label}"
 "${ch_cmd[@]}" -e "DROP DATABASE IF EXISTS ${ch_db}"
-"${mydumper_bin}" "${dump_options[@]}" -o "${workdir}/${label}/dump" --stream 2> "${workdir}/${label}/mydumper.log" |
-  "${myloader_bin}" "${load_options[@]}" -d "${workdir}/${label}/load" --stream > "${workdir}/${label}/myloader.log" 2>&1
-loaded "${label}" $? && check "${label}"
+"${mydumper_bin}" "${dump_options[@]}" -B "${src_db}" -r 2 -o "${workdir}/${label}/dump" --stream 2> "${workdir}/${label}/mydumper.log" |
+  "${myloader_bin}" "${load_options[@]}" -B "${ch_db}" -d "${workdir}/${label}/load" --stream > "${workdir}/${label}/myloader.log" 2>&1
+loaded "${label}" $? && compare_database "${label}" "${src_db}" "${ch_db}"
+
+# sakila, with its views, triggers and routines, which are skipped
+label=sakila
+"${ch_cmd[@]}" -e "DROP DATABASE IF EXISTS ${ch_sakila_db}"
+dump "${label}" "${sakila_db}" -r 5000
+"${myloader_bin}" "${load_options[@]}" -B "${ch_sakila_db}" -d "${workdir}/${label}/dump" > "${workdir}/${label}/myloader.log" 2>&1
+loaded "${label}" $? && compare_database "${label}" "${sakila_db}" "${ch_sakila_db}"
 
 if [[ ${failures} -ne 0 ]]; then
   echo "${failures} check(s) failed" >&2
