@@ -125,6 +125,8 @@ void remove_ignore_set_session_from_hash(GHashTable *set_session_hash)
 
 gboolean should_ignore_set_statement(GString *data)
 {
+  if (skip_set_statements)
+    return TRUE;
   gboolean r = FALSE;
   // Perf: Use data->len instead of strlen(data->str)
   gchar *from_equal = g_strstr_len(data->str, data->len, "=");

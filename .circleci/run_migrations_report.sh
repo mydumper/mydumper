@@ -84,10 +84,14 @@ sed 's/\x1b\[[0-9;]*m//g' "$log_file" | awk '
   }
   step == "" { next }
   /Test finished successfully!/ { finish("OK"); next }
-  # Into ClickHouse: test/test_clickhouse_format.sh
+  # Into ClickHouse: test/test_clickhouse_format.sh (clickhouse-client) and
+  # test/test_clickhouse_myloader.sh (myloader); from ClickHouse:
+  # test/test_clickhouse_adapt_backup.sh
   /^all tables round-trip through ClickHouse/ { finish("OK"); next }
+  /^all tables restored into ClickHouse by myloader/ { finish("OK"); next }
+  /^all tables restored from ClickHouse/ { finish("OK"); next }
   reason == "" && /^FAIL \[/ { reason = clean($0); next }
-  reason == "" && /^Skipping ClickHouse format test: / { reason = clean($0); next }
+  reason == "" && /^Skipping ClickHouse (format|myloader|adapt backup) test: / { reason = clean($0); next }
   /^==> \[[0-9]+\/[0-9]+\] step failed/ { finish("FAIL"); next }
   /^==> / { finish("UNKNOWN"); next }
   reason == "" && (/CRITICAL \*\*/ || /\[CRITICAL\]/) { reason = clean($0); next }

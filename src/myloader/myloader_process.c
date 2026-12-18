@@ -854,6 +854,8 @@ void process_metadata_global_filename(gchar *file, GOptionContext *local_context
     g_message("myloader_session_variables found on metadata");
     load_hash_of_all_variables_perproduct_from_key_file(kf, local_set_session_hash, "myloader_session_variables");
     refresh_set_session_from_hash(set_session, local_set_session_hash);
+    if (skip_set_statements)
+      g_string_set_size(set_session, 0);
   }
 
   for (j = 0; j < length; j++)

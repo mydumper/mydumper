@@ -297,7 +297,23 @@ add_test(NAME log_connection_binlog
 # --format=CLICKHOUSE round trip, with the profile documented in mydumper.cnf.
 # Needs a MySQL-compatible server and a ClickHouse server; skipped without them.
 add_test(NAME clickhouse_format
-  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_clickhouse_format.sh $<TARGET_FILE:mydumper> ${CMAKE_SOURCE_DIR}/mydumper.cnf)
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_clickhouse_format.sh $<TARGET_FILE:mydumper> ${CMAKE_SOURCE_DIR}/mydumper.cnf $<TARGET_FILE:myloader>)
+
+# myloader into ClickHouse through its MySQL protocol port (issue #886).
+# Needs a MySQL-compatible server and a ClickHouse server; skipped without them.
+add_test(NAME clickhouse_myloader
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_clickhouse_myloader.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader> ${CMAKE_SOURCE_DIR}/mydumper.cnf)
+
+# From ClickHouse into a MySQL-compatible server (issue #886): a backup with
+# the ClickHouse tables of sakila, adapted by test/adapt_backup_to_target.sh
+# and restored by myloader. The translation of the ClickHouse statements is
+# also checked without servers.
+add_test(NAME clickhouse_adapt_backup
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_clickhouse_adapt_backup.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader> ${CMAKE_SOURCE_DIR}/mydumper.cnf)
+add_test(NAME clickhouse_schema_to_mysql
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_clickhouse_schema_to_mysql.sh)
+add_test(NAME mysql_schema_to_clickhouse
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_mysql_schema_to_clickhouse.sh)
 
 # A --stream restore of a compressed LOAD_DATA dump must not deadlock, and must
 # fail when the stream lacks a .dat file. Needs a MySQL-compatible server;

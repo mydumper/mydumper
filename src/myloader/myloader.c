@@ -69,6 +69,7 @@ gboolean                    skip_create_table = FALSE;
 gboolean                    skip_create_database = FALSE;
 gboolean                    skip_create_view = FALSE;
 gboolean                    skip_triggers = FALSE;
+gboolean                    skip_set_statements = FALSE;
 gboolean                    skip_constraints = FALSE;
 gboolean                    skip_indexes = FALSE;
 gboolean                    skip_post = FALSE;
@@ -329,6 +330,7 @@ static void print_defaults_arguments()
   print_bool("skip-create-table", skip_create_table);
   print_bool("skip-create-view", skip_create_view);
   print_bool("skip-triggers", skip_triggers);
+  print_bool("skip-set-statements", skip_set_statements);
   print_bool("skip-post", skip_post);
   print_bool("skip-routines", skip_routines);
   print_bool("skip-events", skip_events);
@@ -700,7 +702,9 @@ int main(int argc, char *argv[])
   initialize_default_storage_engine(conn, set_global_hash);
   if (max_transaction_size == 0)
     m_critical("--max-transaction-size must be at least 1 (MB)");
-  cap_transaction_size_to_server_limit(conn);
+  // Without transactions (--queries-per-transaction=1) there is nothing to cap
+  if (commit_count > 1)
+    cap_transaction_size_to_server_limit(conn);
 
   initialize_process(&conf, set_session_hash);
 
@@ -787,6 +791,12 @@ int main(int argc, char *argv[])
   remove_ignore_set_session_from_hash(set_session_hash);
   refresh_set_session_from_hash(set_session, set_session_hash);
   refresh_set_global_from_hash(set_global, set_global_back, set_global_hash);
+  if (skip_set_statements)
+  {
+    g_string_set_size(set_session, 0);
+    g_string_set_size(set_global, 0);
+    g_string_set_size(set_global_back, 0);
+  }
   execute_gstring(conn, set_session);
   execute_aws_session_setup(conn);
   if (aws_session_commands != NULL && aws_session_commands->len > 0)

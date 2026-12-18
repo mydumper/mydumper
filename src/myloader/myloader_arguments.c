@@ -347,6 +347,8 @@ static GOptionEntry filter_entries[] = {
         "Do not execute any CREATE DATABASE statement, when -schema-create.sql file is found or even when -B is used. By default, it executes the CREATE DATABASE statement", NULL},
     {"skip-triggers", 0, 0, G_OPTION_ARG_NONE, &skip_triggers,
         "Do not import triggers. By default, it imports triggers", NULL},
+    {"skip-set-statements", 0, 0, G_OPTION_ARG_NONE, &skip_set_statements,
+        "Do not send SET statements: neither the session and global variables of the configuration and of the backup, nor the SET statements of the headers of the backup files. For servers that do not have the variables of MySQL, as ClickHouse", NULL},
     {"skip-post", 0, 0, G_OPTION_ARG_NONE, &skip_post,
         "Do not import events, stored procedures and functions. Same as --skip-routines --skip-events. By default, it imports events, stored procedures or functions", NULL},
     {"skip-routines", 0, 0, G_OPTION_ARG_NONE, &skip_routines,
