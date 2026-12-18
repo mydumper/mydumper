@@ -392,6 +392,18 @@ void set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt)
    * rows, and FOR SYSTEM_TIME ALL can not be used with PARTITION () on a table
    * partitioned by SYSTEM_TIME. */
   GList *partitions = NULL;
+  if (dbt->partition_per_file && dbt->split_partitions && !dbt->dump_history)
+  {
+    /* One chunk, hence one file number, per partition (issue #2245) */
+    GList *chunks = new_partition_per_file_chunk_step_items(conn, dbt);
+    if (chunks)
+    {
+      dbt->chunks = g_list_concat(chunks, dbt->chunks);
+      dbt->status = READY;
+      g_mutex_unlock(dbt->chunks_mutex);
+      return;
+    }
+  }
   /* #2451: the partitions are dumped whatever the row estimate is, as
    * --partition-regex filters which rows are dumped: only the decision to
    * split the table into chunks depends on the estimate. */

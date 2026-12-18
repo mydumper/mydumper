@@ -52,6 +52,7 @@ extern gboolean     exit_if_broken_table_found;
 extern gboolean     no_dump_views;
 extern gboolean     views_as_tables;
 extern gboolean     split_partitions;
+extern gboolean     partition_per_file;
 extern guint        char_deep;
 extern const gchar *exec_per_thread_extension;
 extern gchar       *exec_per_thread;

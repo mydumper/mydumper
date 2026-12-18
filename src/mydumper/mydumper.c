@@ -159,6 +159,7 @@ void print_defaults_arguments()
   print_int("max-char-size", max_char_size, FALSE);
   print_int("max-items-per-string-chunk", max_items_per_string_chunk, FALSE);
   print_bool("split-partitions", split_partitions);
+  print_bool("partition-per-file", partition_per_file);
 
   print_checksum_help();
 
@@ -322,8 +323,9 @@ int main(int argc, char *argv[])
   }
 
   /* A per table partition_regex is used without split-partitions, but the
-     global one only filters the partitions that --split-partitions dumps */
-  if (partition_regex != NULL && !split_partitions)
+     global one only filters the partitions that --split-partitions dumps.
+     --partition-per-file implies --split-partitions. */
+  if (partition_regex != NULL && !split_partitions && !partition_per_file)
     m_critical("--partition-regex requires --split-partitions; to filter the partitions of some tables only, set partition_regex in their section of the configuration file");
 
   if ((exec_per_thread_extension == NULL) && (exec_per_thread != NULL))

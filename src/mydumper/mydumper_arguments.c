@@ -425,6 +425,8 @@ static GOptionEntry chunks_entries[] = {
         "Target rows per prefix chunk for the metadata-assisted planner. 0 (default) derives it from table rows / --string-pk-planner-max-prefixes; a positive value is used directly and the planner deepens prefixes until reached. Bounded by --max-char-size (depth) and --string-pk-planner-max-prefixes (count). Default: 0", NULL},
     {"split-partitions", 0, 0, G_OPTION_ARG_NONE, &split_partitions,
         "Dump partitions into separate files. This option overrides the --rows option for partitioned tables.", NULL},
+    {"partition-per-file", 0, 0, G_OPTION_ARG_NONE, &partition_per_file,
+        "Dump each partition into its own data files, which hold the rows of that partition only. Implies --split-partitions. The file number of each partition is in the metadata file", NULL},
     {NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL}};
 
 /* Moved to checksum.c

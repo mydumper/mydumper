@@ -1003,6 +1003,9 @@ void print_dbt_on_metadata_gstring(struct db_table *dbt, GString *data)
     g_string_append_printf(data, "indexes_checksum = %s\n", dbt->checksum.index);
   if (dbt->checksum.trigger)
     g_string_append_printf(data, "triggers_checksum = %s\n", dbt->checksum.trigger);
+  // --partition-per-file: partition_<file number> = <partition name>
+  if (dbt->partition_files)
+    g_string_append(data, dbt->partition_files->str);
   g_mutex_unlock(dbt->chunks_mutex);
 }
 

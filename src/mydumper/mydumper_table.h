@@ -90,6 +90,8 @@ struct db_table
   guint                       chunk_filesize;
   gboolean                    split_integer_tables;
   gboolean                    split_partitions;
+  gboolean                    partition_per_file;
+  GString                    *partition_files;
   guint64                     min_chunk_step_size;
   guint64                     starting_chunk_step_size;
   guint64                     max_chunk_step_size;

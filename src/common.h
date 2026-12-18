@@ -93,6 +93,7 @@
 #define SKIP_CONSTRAINTS "skip-constraints"
 #define NO_DATA "no-data"
 #define SPLIT_PARTITIONS "split-partitions"
+#define PARTITION_PER_FILE "partition-per-file"
 #define PER_TABLE_FALSE GINT_TO_POINTER(1)
 #define PER_TABLE_TRUE GINT_TO_POINTER(2)
 

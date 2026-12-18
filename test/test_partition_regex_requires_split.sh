@@ -46,6 +46,8 @@ run "global regex in [mydumper]" error '[mydumper]\npartition-regex=(p1|p3)\n'
 run "global regex, split-partitions only per table" error \
   '[mydumper]\npartition-regex=(p1|p3)\n\n[`db`.`t`]\nsplit-partitions=1\n'
 run "global regex and --split-partitions" no_error '[mydumper]\n' --partition-regex '(p1|p3)' --split-partitions
+run "global regex and --partition-per-file" no_error '[mydumper]\n' --partition-regex '(p1|p3)' --partition-per-file
+run "global regex and partition-per-file in [mydumper]" no_error '[mydumper]\npartition-regex=(p1|p3)\npartition-per-file=1\n'
 run "global regex and split-partitions in [mydumper]" no_error '[mydumper]\npartition-regex=(p1|p3)\nsplit-partitions=1\n'
 run "per table partition_regex only" no_error '[mydumper]\n\n[`db`.`t`]\npartition_regex=(p1|p3)\n'
 

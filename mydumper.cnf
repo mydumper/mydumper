@@ -185,4 +185,5 @@ checksum=skip
 # columns_on_select_replace_`country_id` = 2*`country_id`
 # columns_on_select_replace_`country` = left(`country`,4)
 # split-partitions = 1
+# partition-per-file = 1
 # partition_regex = (p1|p3)

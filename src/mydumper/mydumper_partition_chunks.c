@@ -41,6 +41,7 @@
 
 gboolean split_partitions = FALSE;
 gchar   *partition_regex = FALSE;
+gboolean partition_per_file = FALSE;
 
 struct chunk_step_item *get_next_partition_chunk(struct db_table *dbt);
 
@@ -148,4 +149,43 @@ GList *get_partitions_for_table(MYSQL *conn, struct db_table *dbt)
 
   // Perf: Reverse to restore original order (still O(n) total vs O(n²) with append)
   return g_list_reverse(partition_list);
+}
+
+static gboolean partition_matches_regex(struct db_table *dbt, char *partition)
+{
+  return (!dbt->partition_regex && eval_partition_regex(partition)) || (dbt->partition_regex && eval_pcre_regex(dbt->partition_regex, partition));
+}
+
+/* --partition-per-file (issue #2245): one chunk per partition, so each data
+   file holds the rows of one partition only. The file number of a partition
+   is its position in the table (PARTITION_ORDINAL_POSITION - 1), which does
+   not depend on --partition-regex, and the metadata file maps it to the
+   partition name. As the list of each chunk has one partition, it is never
+   split by get_next_partition_chunk(). */
+GList *new_partition_per_file_chunk_step_items(MYSQL *conn, struct db_table *dbt)
+{
+  gchar     *query = g_strdup_printf("SELECT PARTITION_NAME, MIN(PARTITION_ORDINAL_POSITION) FROM information_schema.PARTITIONS WHERE PARTITION_NAME IS NOT NULL AND TABLE_SCHEMA='%s' AND TABLE_NAME='%s' GROUP BY PARTITION_NAME ORDER BY 2", dbt->database->source_database, dbt->table);
+  MYSQL_RES *res = m_store_result(conn, query, NULL, "Partitioning is not supported", NULL);
+  g_free(query);
+
+  if (res == NULL)
+    return NULL;
+
+  GList    *chunks = NULL;
+  MYSQL_ROW row;
+  while ((row = mysql_fetch_row(res)))
+  {
+    if (row[0] == NULL || row[1] == NULL || !partition_matches_regex(dbt, row[0]))
+      continue;
+    guint64 position = g_ascii_strtoull(row[1], NULL, 10);
+    guint   part = position > 0 ? position - 1 : 0;
+    chunks = g_list_prepend(chunks, new_real_partition_step_item(g_list_append(NULL, g_strdup(row[0])), 0, part));
+    if (dbt->partition_files == NULL)
+      dbt->partition_files = g_string_new("");
+    gchar *name = newline_protect(row[0]);
+    g_string_append_printf(dbt->partition_files, "partition_%05u = %s\n", part, name);
+    g_free(name);
+  }
+  mysql_free_result(res);
+  return g_list_reverse(chunks);
 }
