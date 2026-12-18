@@ -335,6 +335,14 @@ add_test(NAME myloader_insert_ignore
 # MySQL-compatible server; skipped without one.
 add_test(NAME ignore_errors_all
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_ignore_errors_all.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# One test per option of issue #1192, each failing if its option stops working.
+# They share test/option_test_lib.sh. They need a MySQL-compatible server and
+# are skipped without one, or without the feature they test.
+foreach(option_test omit_from_file build_empty_files no_check_generated_fields
+                    all_tablespaces merge order_by_primary)
+  add_test(NAME option_${option_test}
+    COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_option_${option_test}.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+endforeach()
 # myloader keeps CHECK constraints in the CREATE TABLE and only adds the
 # FOREIGN KEY constraints after the data load (#2326). Needs a MySQL-compatible
 # server with CHECK constraints; skipped without one.
