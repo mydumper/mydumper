@@ -125,9 +125,7 @@ void remove_ignore_set_session_from_hash(GHashTable *set_session_hash)
 
 gboolean should_ignore_set_statement(GString *data)
 {
-  // ClickHouse has none of the session variables of the dump headers, and it
-  // takes a /*!...*/ statement as a comment: an empty query, which fails
-  if (get_product() == SERVER_TYPE_CLICKHOUSE)
+  if (skip_set_statements)
     return TRUE;
   gboolean r = FALSE;
   // Perf: Use data->len instead of strlen(data->str)

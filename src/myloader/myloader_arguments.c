@@ -140,6 +140,20 @@ gboolean arguments_callback(const gchar *option_name, const gchar *value, gpoint
     }
     g_critical("--checksum accepts: fail, warn (default), skip");
   }
+  else if (!g_strcmp0(option_name, "--translate-schema"))
+  {
+    if (!g_ascii_strcasecmp(value, "CLICKHOUSE"))
+    {
+      translate_schema_to_clickhouse = TRUE;
+      return TRUE;
+    }
+    if (!g_ascii_strcasecmp(value, "NONE"))
+    {
+      translate_schema_to_clickhouse = FALSE;
+      return TRUE;
+    }
+    g_critical("--translate-schema accepts: none (default), clickhouse");
+  }
   else if (!g_strcmp0(option_name, "--encryption-option"))
   {
     if (parse_encryption_option_mode(value, &encryption_option_mode))
@@ -347,6 +361,10 @@ static GOptionEntry filter_entries[] = {
         "Do not execute any CREATE DATABASE statement, when -schema-create.sql file is found or even when -B is used. By default, it executes the CREATE DATABASE statement", NULL},
     {"skip-triggers", 0, 0, G_OPTION_ARG_NONE, &skip_triggers,
         "Do not import triggers. By default, it imports triggers", NULL},
+    {"skip-set-statements", 0, 0, G_OPTION_ARG_NONE, &skip_set_statements,
+        "Do not send SET statements: neither the session and global variables of the configuration and of the backup, nor the SET statements of the headers of the backup files. For servers that do not have the variables of MySQL, as ClickHouse", NULL},
+    {"translate-schema", 0, 0, G_OPTION_ARG_CALLBACK, &arguments_callback,
+        "Translate the CREATE TABLE and CREATE DATABASE statements of the backup for the target: none (default) or clickhouse, which creates MergeTree tables ordered by the primary key, with ClickHouse types", NULL},
     {"skip-post", 0, 0, G_OPTION_ARG_NONE, &skip_post,
         "Do not import events, stored procedures and functions. Same as --skip-routines --skip-events. By default, it imports events, stored procedures or functions", NULL},
     {"skip-routines", 0, 0, G_OPTION_ARG_NONE, &skip_routines,

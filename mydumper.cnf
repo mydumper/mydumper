@@ -161,6 +161,11 @@ skip-triggers=1
 skip-routines=1
 skip-events=1
 skip-post=1
+# The CREATE statements of the backup become ClickHouse ones (MergeTree,
+# ordered by the primary key), and no SET is sent: ClickHouse has none of the
+# variables of MySQL, and takes a /*!...*/ statement as an empty query
+translate-schema=CLICKHOUSE
+skip-set-statements=1
 # ClickHouse has no transactions, the indexes are left out of its tables and
 # the checksums of MySQL can not be computed on it
 queries-per-transaction=1

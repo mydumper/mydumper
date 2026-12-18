@@ -100,7 +100,9 @@ void initialize_set_names()
 
 gchar *set_names_statement_template(gchar *_set_names)
 {
-  return g_strdup_printf("/*!40101 SET NAMES %s*/", _set_names);
+  // Not in a /*!40101 ...*/ comment: every supported server runs it, and
+  // ClickHouse answers OK to SET NAMES but takes a comment as an empty query
+  return g_strdup_printf("SET NAMES %s", _set_names);
 }
 
 void free_set_names()
