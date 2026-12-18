@@ -87,19 +87,45 @@ gboolean run_snapshot(gpointer *data)
 {
   (void)data;
 
+  // No new snapshot once shutting down: it would clear the oldest good one.
+  if (shutdown_triggered)
+    return G_SOURCE_REMOVE;
   g_async_queue_push(start_scheduled_dump, GINT_TO_POINTER(1));
 
-  return !shutdown_triggered;
+  return G_SOURCE_CONTINUE;
+}
+
+static gboolean quit_daemon(gpointer data)
+{
+  (void)data;
+  g_main_loop_quit(m1);
+  return G_SOURCE_REMOVE;
+}
+
+/* Ends run_daemon(). Queued in the main context, so it works even before
+   g_main_loop_run() is reached. */
+static void stop_daemon()
+{
+  g_main_context_invoke(NULL, quit_daemon, NULL);
+}
+
+/* SIGTERM (or SIGINT) was received and shutdown_triggered is set: wake up the
+   snapshot thread, which ends the daemon if no snapshot is running, or once
+   the running one has stopped. */
+void daemon_shutdown()
+{
+  g_async_queue_push(start_scheduled_dump, GINT_TO_POINTER(1));
 }
 
 void *exec_thread(void *data)
 {
   (void)data;
   struct configuration conf;
-  start_pmm_thread((void *)&conf);
   while (1)
   {
     g_async_queue_pop(start_scheduled_dump);
+    if (shutdown_triggered)
+      break;
     char *dump_number_str = g_strdup_printf("%d", dump_number);
     dump_directory = g_build_path("/", output_directory, dump_number_str, NULL);
     g_free(dump_number_str);
@@ -130,13 +156,17 @@ void *exec_thread(void *data)
       else
         dump_number++;
     }
+    else
+      break;
   }
+  stop_daemon();
   return NULL;
 }
 
 void run_daemon()
 {
   start_scheduled_dump = g_async_queue_new();
+  m1 = g_main_loop_new(NULL, TRUE);
   m_thread_new("daemon", (GThreadFunc)exec_thread, NULL, "Daemon thread could not be created");
   // Run initial snapshot
   run_snapshot(NULL);
@@ -149,6 +179,6 @@ void run_daemon()
 #endif
   if (!kill_at_once)
     add_dump_signal_sources(NULL);
-  m1 = g_main_loop_new(NULL, TRUE);
   g_main_loop_run(m1);
+  g_message("Daemon stopped");
 }

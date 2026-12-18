@@ -360,6 +360,31 @@ add_test(NAME all_tablespaces_restore
 add_test(NAME myloader_mysqldump_stream
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_mysqldump_stream.sh $<TARGET_FILE:myloader>)
 
+# --pmm-path writes the PMM metrics file during a dump, in the text exposition
+# format, and updates it (issue #2025). No PMM server needed. Needs a
+# MySQL-compatible server; skipped without one.
+add_test(NAME pmm_metrics
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_pmm_metrics.sh $<TARGET_FILE:mydumper>)
+# --daemon takes complete snapshots and stops cleanly on SIGTERM (issue #2025).
+# It lasts minutes, so it is labelled "slow" and skipped unless asked for:
+#   MYDUMPER_SLOW_TESTS=1 ctest -L slow --output-on-failure
+# Needs a MySQL-compatible server; skipped without one.
+add_test(NAME daemon_mode
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_daemon_mode.sh $<TARGET_FILE:mydumper>)
+# SKIP_RETURN_CODE needs CMake 3.9; before it a skip must exit 0.
+IF(CMAKE_VERSION VERSION_LESS 3.9)
+  set_tests_properties(daemon_mode PROPERTIES
+    LABELS slow
+    ENVIRONMENT "DAEMON_TEST_UNDER_CTEST=1;DAEMON_TEST_SKIP_CODE=0"
+    TIMEOUT 600)
+ELSE()
+  set_tests_properties(daemon_mode PROPERTIES
+    LABELS slow
+    ENVIRONMENT "DAEMON_TEST_UNDER_CTEST=1;DAEMON_TEST_SKIP_CODE=77"
+    SKIP_RETURN_CODE 77
+    TIMEOUT 600)
+ENDIF()
+
 add_test(NAME string_pk_chunk_validation
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_string_pk_chunk_validation.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # Unit test: myloader --stream buffer carry-over (issue #1687)

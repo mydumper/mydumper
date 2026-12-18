@@ -42,7 +42,7 @@ void metadata_partial_queue_push(struct db_table *dbt)
 
 guint get_stream_queue_length()
 {
-  return g_async_queue_length(stream_queue);
+  return stream_queue != NULL ? g_async_queue_length(stream_queue) : 0;
 }
 
 void stream_queue_push(struct db_table *dbt, gchar *filename)

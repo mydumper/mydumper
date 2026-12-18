@@ -25,6 +25,7 @@
 void         *exec_thread(void *data);
 void          initialize_daemon_thread();
 void          run_daemon();
+void          daemon_shutdown();
 GOptionGroup *load_daemon_entries(GOptionContext *context);
 
 #endif

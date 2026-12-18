@@ -18,6 +18,8 @@
 #ifndef _src_mydumper_mydumper_pmm_h
 #define _src_mydumper_mydumper_pmm_h
 
-void write_mydumper_pmm_entries(GString *content, struct configuration *conf);
+#include <glib.h>
+
+void write_mydumper_pmm_entries(const gchar *filename, GString *content, void *conf);
 
 #endif

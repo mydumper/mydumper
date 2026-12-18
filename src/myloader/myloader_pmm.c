@@ -28,13 +28,13 @@
 #include "myloader/myloader_deps.h"
 #include "myloader/myloader_global.h"
 
-void append_pmm_entry(GString *content, const gchar *_key, GAsyncQueue *queue)
+static void append_pmm_entry(GString *content, const gchar *_key, GAsyncQueue *queue)
 {
   if (queue != NULL)
     g_string_append_printf(content, "myloader_queue{name=\"%s\"} %d\n", _key, g_async_queue_length(queue));
 }
 
-void append_pmm_entry_tables(GString *content, struct configuration *conf)
+static void append_pmm_entry_tables(GString *content, struct configuration *conf)
 {
   (void)content;
   GHashTableIter iter;
@@ -50,9 +50,13 @@ void append_pmm_entry_tables(GString *content, struct configuration *conf)
   }
 }
 
-void write_myloader_pmm_entries(const gchar *filename, GString *content, struct configuration *conf)
+/* Prometheus text exposition format, for the textfile collector of PMM's
+   node_exporter. */
+void write_myloader_pmm_entries(const gchar *filename, GString *content, void *_conf)
 {
+  struct configuration *conf = _conf;
   g_string_set_size(content, 0);
+  g_string_append(content, "# TYPE myloader_queue gauge\n");
   append_pmm_entry(content, "database_queue", conf->database_queue);
   append_pmm_entry(content, "table_queue", conf->table_queue);
   append_pmm_entry(content, "retry_queue", conf->retry_queue);
@@ -62,7 +66,6 @@ void write_myloader_pmm_entries(const gchar *filename, GString *content, struct 
   append_pmm_entry(content, "post_queue", conf->post_queue);
   append_pmm_entry(content, "pause_resume", conf->pause_resume);
   //  append_pmm_entry(content,"stream_queue",      conf->stream_queue);
-  append_pmm_entry(content, "ready", conf->ready);
   append_pmm_entry_tables(content, conf);
   g_file_set_contents(filename, content->str, content->len, NULL);
 }
