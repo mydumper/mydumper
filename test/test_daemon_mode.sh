@@ -22,7 +22,8 @@
 # or directly:
 #   MYSQL_HOST=... MYSQL_TCP_PORT=... test/test_daemon_mode.sh ./mydumper
 # ctest runs it with DAEMON_TEST_UNDER_CTEST=1: then, without
-# MYDUMPER_SLOW_TESTS=1, it exits 77, which ctest reports as skipped.
+# MYDUMPER_SLOW_TESTS=1, it exits DAEMON_TEST_SKIP_CODE (77, which ctest
+# reports as skipped; CMake before 3.9 sets 0, as it has no SKIP_RETURN_CODE).
 #
 # Usage: test/test_daemon_mode.sh <mydumper>
 # Connection: $MYSQL_HOST, $MYSQL_TCP_PORT, $MYSQL_USER, $MYSQL_PASSWORD
@@ -36,7 +37,7 @@ mydumper_bin="${1:-./mydumper}"
 
 if [[ "${DAEMON_TEST_UNDER_CTEST:-0}" == "1" && "${MYDUMPER_SLOW_TESTS:-0}" != "1" ]]; then
   echo "Skipping daemon mode test: it takes minutes; set MYDUMPER_SLOW_TESTS=1 to run it" >&2
-  exit 77
+  exit "${DAEMON_TEST_SKIP_CODE:-77}"
 fi
 
 mysql_host="${MYSQL_HOST:-127.0.0.1}"

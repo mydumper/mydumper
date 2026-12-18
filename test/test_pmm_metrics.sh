@@ -6,7 +6,10 @@
 #  - A small database is dumped with --pmm-path=<empty dir> and
 #    --pmm-resolution=high. Another session holds LOCK TABLES ... WRITE on the
 #    table for a few seconds, so the dump lasts long enough to see the metrics
-#    file being written (the PMM thread writes it every second).
+#    file being written (the PMM thread writes it every second). The dump uses
+#    --sync-thread-lock-mode NO_LOCK, so that it waits at the table, once the
+#    metrics are written, and not for a global lock (FTWRL, BACKUP STAGE)
+#    before them.
 #  - While the dump runs, <dir>/mydumper.prom must appear, every line of it
 #    must be in the Prometheus text exposition format
 #    (metric{label="value",...} number, or a # comment), it must have the
@@ -103,6 +106,7 @@ done
   --host "${mysql_host}" --port "${mysql_port}" --user "${mysql_user}" \
   ${mysql_password:+--password "${mysql_password}"} \
   --database "${db}" --outputdir "${workdir}/dump" --threads 2 --verbose 3 \
+  --sync-thread-lock-mode NO_LOCK \
   --pmm-path="${pmm_dir}" --pmm-resolution=high \
   > "${workdir}/mydumper.log" 2>&1 &
 dump_pid=$!
