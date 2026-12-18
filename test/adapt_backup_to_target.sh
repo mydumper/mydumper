@@ -37,7 +37,13 @@
 #     ClickHouse key as a plain KEY), the view files are removed, as their
 #     SQL is the one of ClickHouse, and so are all the checksums, which
 #     ClickHouse can not compute
-#   - into ClickHouse: nothing, myloader translates the schema itself
+#   - into ClickHouse: the CREATE TABLE statements become MergeTree tables
+#     ordered by the primary key, with ClickHouse types, and CREATE DATABASE
+#     gets an IF NOT EXISTS that ClickHouse runs
+#     (test/mysql_schema_to_clickhouse.py). myloader restores the backup
+#     through the MySQL protocol port of ClickHouse, with the
+#     [myloader_clickhouse] section of mydumper.cnf, which skips the views,
+#     triggers, routines, SET statements, transactions and checksums
 
 set -o pipefail
 
@@ -79,14 +85,6 @@ parse_db "$target_db" target
 
 echo "Adapting backup in $backup_dir from $source_db to $target_db"
 
-if [ "$target_family" = clickhouse ]
-then
-  # myloader creates MergeTree tables from the MySQL ones, and the
-  # [myloader_clickhouse] section of mydumper.cnf skips what ClickHouse can
-  # not run
-  echo "Nothing to adapt: myloader translates the schema for ClickHouse"
-  exit 0
-fi
 
 sql_mode_remove=()       # SQL modes to remove from SET SQL_MODE / metadata
 schema_sed=()            # sed expressions for schema files (*-schema*.sql)
@@ -94,11 +92,15 @@ drop_view_checksums=0
 drop_database_schema_checksums=0
 drop_nullable_data_checksums=0
 from_clickhouse=0
+to_clickhouse=0
 drop_all_checksums=0
 if [ "$source_family" = clickhouse ]
 then
   from_clickhouse=1
   drop_all_checksums=1
+elif [ "$target_family" = clickhouse ]
+then
+  to_clickhouse=1
 fi
 
 if [ "$target_family" = mysql ] && (( target_version >= 8000 ))
@@ -210,7 +212,7 @@ do
 done
 
 if (( ${#sql_mode_sed[@]} == 0 && ${#schema_sed[@]} == 0 && drop_view_checksums == 0 &&
-      ${#drop_object_types[@]} == 0 && drop_data_checksums == 0 && from_clickhouse == 0 ))
+      ${#drop_object_types[@]} == 0 && drop_data_checksums == 0 && from_clickhouse == 0 && to_clickhouse == 0 ))
 then
   echo "Nothing to adapt"
   exit 0
@@ -310,6 +312,18 @@ do
   (( ${#expressions[@]} > 0 )) || continue
   sed_file "$file" "${expressions[@]}" || errors=1
 done
+
+# Into ClickHouse: the tables and databases get ClickHouse statements, after
+# the expressions above
+if (( to_clickhouse ))
+then
+  translator="$(cd "$(dirname "$0")" && pwd)/mysql_schema_to_clickhouse.py"
+  for file in "$backup_dir"/*-schema.sql "$backup_dir"/*-schema.sql.gz "$backup_dir"/*-schema.sql.zst \
+              "$backup_dir"/*-schema-create.sql "$backup_dir"/*-schema-create.sql.gz "$backup_dir"/*-schema-create.sql.zst
+  do
+    filter_file "$file" python3 -I "$translator" || errors=1
+  done
+fi
 
 # Tables (db.table, as in the file names) with at least one nullable column:
 # a column definition line of the CREATE TABLE without NOT NULL

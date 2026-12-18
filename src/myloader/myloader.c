@@ -70,7 +70,6 @@ gboolean                    skip_create_database = FALSE;
 gboolean                    skip_create_view = FALSE;
 gboolean                    skip_triggers = FALSE;
 gboolean                    skip_set_statements = FALSE;
-gboolean                    translate_schema_to_clickhouse = FALSE;
 gboolean                    skip_constraints = FALSE;
 gboolean                    skip_indexes = FALSE;
 gboolean                    skip_post = FALSE;
@@ -332,7 +331,6 @@ static void print_defaults_arguments()
   print_bool("skip-create-view", skip_create_view);
   print_bool("skip-triggers", skip_triggers);
   print_bool("skip-set-statements", skip_set_statements);
-  print_string("translate-schema", translate_schema_to_clickhouse ? "CLICKHOUSE" : NULL);
   print_bool("skip-post", skip_post);
   print_bool("skip-routines", skip_routines);
   print_bool("skip-events", skip_events);

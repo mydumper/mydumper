@@ -1508,9 +1508,6 @@ read_file:
             header = NULL;
             if (database_modifier)
               database_modifier(data);
-            // ClickHouse takes /*!32312 IF NOT EXISTS*/ as a comment
-            if (restore_job_statement_type == CREATE_DATABASE && translate_schema_to_clickhouse)
-              g_string_replace(data, "/*!32312 IF NOT EXISTS*/", "IF NOT EXISTS", 1);
           }
           assign_statement(ir, td, td->dbt, data->str, filename, preline, is_schema, OTHER);
           g_async_queue_push(cd->queue->restore, ir);

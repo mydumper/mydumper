@@ -7,7 +7,8 @@
 #
 # mydumper can not dump from ClickHouse yet, so the backup is the one it
 # would write: sakila (test/prepare_sakila.sh) is loaded into the server,
-# dumped with --format=CLICKHOUSE and restored into ClickHouse by myloader,
+# dumped with --format=CLICKHOUSE, adapted for ClickHouse by
+# adapt_backup_to_target.sh and restored into ClickHouse by myloader,
 # then the schema files of that dump are replaced by the SHOW CREATE TABLE
 # and SHOW CREATE DATABASE of ClickHouse, and the files of the views,
 # triggers and routines, which ClickHouse does not have, are removed. The
@@ -75,14 +76,7 @@ ch_version=$("${ch_cmd[@]}" -e "SELECT version()" 2>/dev/null) ||
 "${ch_cmd[@]}" -e "SELECT hostName()" >/dev/null 2>&1 ||
   skip "${ch_host}:${ch_port} is not ClickHouse (version ${ch_version})"
 
-# The target as adapt_backup_to_target.sh names it: vendor:major.minor
-major_minor=$(sed -E 's/^([0-9]+)\.([0-9]+).*/\1.\2/' <<< "${version}")
-case "${version}" in
-  *TiDB*)    target="tidb:$(sed -nE 's/.*TiDB-v([0-9]+\.[0-9]+).*/\1/p' <<< "${version}")" ;;
-  *MariaDB*) target="mariadb:${major_minor}" ;;
-  *)         target="mysql:${major_minor}" ;;
-esac
-source_spec="clickhouse:$(sed -E 's/^([0-9]+)\.([0-9]+).*/\1.\2/' <<< "${ch_version}")"
+clickhouse_spec="clickhouse:$(sed -E 's/^([0-9]+)\.([0-9]+).*/\1.\2/' <<< "${ch_version}")"
 
 sakila_db="mydumper_ch_adapt_sakila"
 ch_db="mydumper_ch_adapt_sakila_ch"
@@ -102,6 +96,8 @@ trap cleanup EXIT
 
 source "${test_dir}/clickhouse_migration.sh"
 load_sakila "${sakila_db}"
+# The target as adapt_backup_to_target.sh names it: vendor:major.minor
+target=$(source_spec)
 
 fail() {
   echo "FAIL [$1] $2"
@@ -109,7 +105,7 @@ fail() {
   exit 1
 }
 
-echo "== ${source_spec} on ${ch_host}:${ch_port} -> ${target} on ${mysql_host}:${mysql_port} =="
+echo "== ${clickhouse_spec} on ${ch_host}:${ch_port} -> ${target} on ${mysql_host}:${mysql_port} =="
 : > "${workdir}/empty.cnf"
 backup="${workdir}/backup"
 
@@ -117,6 +113,7 @@ backup="${workdir}/backup"
 "${mydumper_bin}" --defaults-file "${workdir}/empty.cnf" "${src_conn[@]}" -B "${sakila_db}" \
   --format=CLICKHOUSE "--fields-enclosed-by='" --sync-thread-lock-mode NO_LOCK -t 2 -r 5000 -v 3 \
   -o "${backup}" > "${workdir}/mydumper.log" 2>&1 || fail dump "mydumper failed" "${workdir}/mydumper.log"
+adapt_to_clickhouse "${backup}" "${ch_version}" || fail clickhouse "adapt_backup_to_target.sh into ClickHouse failed"
 "${ch_cmd[@]}" -e "DROP DATABASE IF EXISTS ${ch_db}"
 "${myloader_bin}" --defaults-file "${cnf_file}" "${ch_conn[@]}" -B "${ch_db}" -d "${backup}" -t 2 -v 3 \
   > "${workdir}/myloader_clickhouse.log" 2>&1 || fail clickhouse "myloader into ClickHouse failed" "${workdir}/myloader_clickhouse.log"
@@ -145,7 +142,7 @@ done
 cp -r "${backup}" "${workdir}/backup.clickhouse"
 
 # 3. Adapted to the target, then restored by myloader
-bash "${test_dir}/adapt_backup_to_target.sh" "${source_spec}" "${target}" "${backup}" > "${workdir}/adapt.log" 2>&1 ||
+bash "${test_dir}/adapt_backup_to_target.sh" "${clickhouse_spec}" "${target}" "${backup}" > "${workdir}/adapt.log" 2>&1 ||
   { cat "${workdir}/adapt.log"; fail adapt "adapt_backup_to_target.sh failed"; }
 "${mysql_cmd[@]}" -e "DROP DATABASE IF EXISTS \`${restored_db}\`"
 "${myloader_bin}" --defaults-file "${cnf_file}" "${src_conn[@]}" -B "${restored_db}" -d "${backup}" -t 2 -v 3 \

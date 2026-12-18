@@ -30,7 +30,6 @@
 #include "myloader/myloader.h"
 #include "myloader/myloader_arguments.h"
 #include "myloader/myloader_checkpoint.h"
-#include "myloader/myloader_clickhouse.h"
 #include "myloader/myloader_common.h"
 #include "myloader/myloader_control_job.h"
 #include "myloader/myloader_database.h"
@@ -372,17 +371,8 @@ static gboolean parse_create_table_from_file(struct db_table *dbt, gchar *filena
           }
           if (dbt->engine)
             set_create_table_engine(data, dbt->engine);
-          if (translate_schema_to_clickhouse)
-          {
-            gchar *clickhouse = clickhouse_create_table(data->str, identifier_quote_character);
-            if (clickhouse == NULL)
-              m_critical("Cannot translate the CREATE TABLE statement of %s into ClickHouse: create the table in ClickHouse and use --no-schemas", filename);
-            g_string_assign(data, clickhouse);
-            g_free(clickhouse);
-          }
         }
-        // A translated table has no index nor constraint to split
-        if (!translate_schema_to_clickhouse && (optimize_keys || dbt->object_to_import.no_constraint || dbt->object_to_import.no_index))
+        if (optimize_keys || dbt->object_to_import.no_constraint || dbt->object_to_import.no_index)
         {
           GString *alter_table_statement = g_string_sized_new(512);
           GString *alter_table_constraint_statement = g_string_sized_new(512);

@@ -151,7 +151,10 @@ max-threads-for-schema-creation=1
 [myloader_clickhouse]
 # Restoring into ClickHouse through its MySQL protocol port (9004 by default),
 # a dump taken with format=CLICKHOUSE and fields-enclosed-by=' (see the
-# example ClickHouse export profile). The views, triggers, routines and
+# example ClickHouse export profile) and adapted first with
+#   test/adapt_backup_to_target.sh <source> clickhouse:<version> <directory>
+# of the source tree, which rewrites its CREATE TABLE statements into
+# MergeTree tables with ClickHouse types. The views, triggers, routines and
 # events of a MySQL dump are in the SQL of MySQL, which ClickHouse does not
 # run. skip-post here only skips the legacy -schema-post files: as it is read
 # once the server is known, it does not set skip-routines and skip-events as
@@ -161,10 +164,9 @@ skip-triggers=1
 skip-routines=1
 skip-events=1
 skip-post=1
-# The CREATE statements of the backup become ClickHouse ones (MergeTree,
-# ordered by the primary key), and no SET is sent: ClickHouse has none of the
-# variables of MySQL, and takes a /*!...*/ statement as an empty query
-translate-schema=CLICKHOUSE
+# No SET is sent: ClickHouse has none of the session and global variables of
+# MySQL, and takes the /*!...*/ SET statements of the file headers as empty
+# queries
 skip-set-statements=1
 # ClickHouse has no transactions, the indexes are left out of its tables and
 # the checksums of MySQL can not be computed on it

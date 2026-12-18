@@ -1,5 +1,9 @@
 # Sourced by the ClickHouse migration tests (test/test_clickhouse_*.sh).
 #
+# source_spec, adapt_to_clickhouse <backup directory> <ClickHouse version>
+#   The source as adapt_backup_to_target.sh names it, and the backup adapted
+#   by it into ClickHouse before myloader restores it.
+#
 # load_sakila <database>
 #   Loads the sakila sample database (test/prepare_sakila.sh) into the source
 #   server, as <database>. On TiDB its spatial column is a LONGBLOB, and its
@@ -82,6 +86,27 @@ compare_database() {
   for table in ${tables}; do
     compare_table "${label}" "${source_db}" "${clickhouse_db}" "${table}" "${dir}"
   done
+}
+
+# source_spec: the source server as adapt_backup_to_target.sh names it,
+# vendor:major.minor (mysql:8.4, mariadb:11.4, tidb:8.5). Uses ${mysql_cmd[@]}.
+source_spec() {
+  local version
+  version=$("${mysql_cmd[@]}" -e "SELECT VERSION()" 2>/dev/null)
+  case "${version}" in
+    *TiDB*)    echo "tidb:$(sed -nE 's/.*TiDB-v([0-9]+\.[0-9]+).*/\1/p' <<< "${version}")" ;;
+    *MariaDB*) echo "mariadb:$(sed -E 's/^([0-9]+)\.([0-9]+).*/\1.\2/' <<< "${version}")" ;;
+    *)         echo "mysql:$(sed -E 's/^([0-9]+)\.([0-9]+).*/\1.\2/' <<< "${version}")" ;;
+  esac
+}
+
+# adapt_to_clickhouse <backup directory> <ClickHouse version>: the backup of
+# the source server adapted for ClickHouse (test/adapt_backup_to_target.sh)
+adapt_to_clickhouse() {
+  local dir=$1 version
+  version=$(sed -E 's/^([0-9]+)\.([0-9]+).*/\1.\2/' <<< "$2")
+  bash "${test_dir}/adapt_backup_to_target.sh" "$(source_spec)" "clickhouse:${version}" "${dir}" > "${dir}.adapt.log" 2>&1 ||
+    { echo "adapt_backup_to_target.sh failed:" >&2; cat "${dir}.adapt.log" >&2; return 1; }
 }
 
 load_sakila() {

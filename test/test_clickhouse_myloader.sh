@@ -5,10 +5,12 @@
 # MySQL protocol port of ClickHouse, and check that ClickHouse holds the
 # source rows and values.
 #
-# myloader creates the databases and the tables (translated into MergeTree
-# tables ordered by the primary key) and runs the INSERT statements of the
-# .dat files itself: no clickhouse-client is needed. Every check also goes
-# through the MySQL protocol port, with the mysql client.
+# The backup is adapted for ClickHouse by test/adapt_backup_to_target.sh
+# (<source> clickhouse:<version>), which turns its CREATE TABLE statements
+# into MergeTree tables ordered by the primary key, then myloader creates the
+# databases and the tables and runs the INSERT statements of the .dat files
+# itself: no clickhouse-client is needed. Every check also goes through the
+# MySQL protocol port, with the mysql client.
 #
 # Two databases are dumped and restored, and every table of ClickHouse is
 # compared with its source (test/clickhouse_migration.sh): row count and every
@@ -25,7 +27,8 @@
 # run the SQL of MySQL: myloader runs with mydumper.cnf, the file installed as
 # /etc/mydumper.cnf, so the test also checks that section.
 # That database is restored from a directory, with several files per table,
-# again into its tables with --drop-table=TRUNCATE, and from a stream.
+# and again into its tables with --drop-table=TRUNCATE. A stream can not be
+# adapted, so --stream is not tested.
 #
 # Usage: test/test_clickhouse_myloader.sh <mydumper> <myloader> <mydumper.cnf>
 # Source server: $MYSQL_HOST, $MYSQL_TCP_PORT, $MYSQL_USER, $MYSQL_PASSWORD
@@ -208,6 +211,7 @@ dump() {
 label=directory
 "${ch_cmd[@]}" -e "DROP DATABASE IF EXISTS ${ch_db}"
 dump "${label}" "${src_db}" -r 2
+adapt_to_clickhouse "${workdir}/${label}/dump" "${ch_version}" || exit 1
 "${myloader_bin}" "${load_options[@]}" -B "${ch_db}" -d "${workdir}/${label}/dump" > "${workdir}/${label}/myloader.log" 2>&1
 loaded "${label}" $? && compare_database "${label}" "${src_db}" "${ch_db}"
 
@@ -217,18 +221,11 @@ mkdir -p "${workdir}/${label}"
 "${myloader_bin}" "${load_options[@]}" -B "${ch_db}" -d "${workdir}/directory/dump" --drop-table=TRUNCATE > "${workdir}/${label}/myloader.log" 2>&1
 loaded "${label}" $? && compare_database "${label}" "${src_db}" "${ch_db}"
 
-# From a stream
-label=stream
-mkdir -p "${workdir}/${label}"
-"${ch_cmd[@]}" -e "DROP DATABASE IF EXISTS ${ch_db}"
-"${mydumper_bin}" "${dump_options[@]}" -B "${src_db}" -r 2 -o "${workdir}/${label}/dump" --stream 2> "${workdir}/${label}/mydumper.log" |
-  "${myloader_bin}" "${load_options[@]}" -B "${ch_db}" -d "${workdir}/${label}/load" --stream > "${workdir}/${label}/myloader.log" 2>&1
-loaded "${label}" $? && compare_database "${label}" "${src_db}" "${ch_db}"
-
 # sakila, with its views, triggers and routines, which are skipped
 label=sakila
 "${ch_cmd[@]}" -e "DROP DATABASE IF EXISTS ${ch_sakila_db}"
 dump "${label}" "${sakila_db}" -r 5000
+adapt_to_clickhouse "${workdir}/${label}/dump" "${ch_version}" || exit 1
 "${myloader_bin}" "${load_options[@]}" -B "${ch_sakila_db}" -d "${workdir}/${label}/dump" > "${workdir}/${label}/myloader.log" 2>&1
 loaded "${label}" $? && compare_database "${label}" "${sakila_db}" "${ch_sakila_db}"
 

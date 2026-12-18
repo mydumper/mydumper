@@ -22,8 +22,9 @@
 # The sakila sample database of the other migration tests
 # (test/prepare_sakila.sh) is dumped and imported the same way, and all its
 # tables are compared with the source (test/clickhouse_migration.sh). Its
-# ClickHouse tables are created by myloader --no-data from the dump, through
-# the MySQL protocol port of ClickHouse, with mydumper.cnf as defaults file.
+# ClickHouse tables are created by myloader --no-data from the dump adapted
+# by test/adapt_backup_to_target.sh, through the MySQL protocol port of
+# ClickHouse, with mydumper.cnf as defaults file.
 #
 # Usage: test/test_clickhouse_format.sh <mydumper> <mydumper.cnf> [<myloader>]
 # Without myloader, sakila is skipped.
@@ -292,6 +293,11 @@ run_sakila() {
     return
   fi
   "${ch_client[@]}" -q "DROP DATABASE IF EXISTS ${ch_sakila_db}"
+  if ! adapt_to_clickhouse "${dir}/dump" "$("${ch_client[@]}" -q "SELECT version()")"; then
+    failures=$((failures + 1))
+    echo "FAIL [${label}] adapt_backup_to_target.sh failed"
+    return
+  fi
   if ! "${myloader_bin}" --defaults-file "${cnf_file}" "${ch_myloader_conn[@]}" -B "${ch_sakila_db}" \
       -d "${dir}/dump" --no-data -v 3 > "${dir}/myloader.log" 2>&1; then
     failures=$((failures + 1))
