@@ -12,10 +12,16 @@
 #     collations and MariaDB JSON, UUID and INET, where _binary is useless,
 #     rejected (JSON, ERROR 3144) or changes the value (#2291, #2405).
 #
-# One table holds every kind of column. It is dumped with the default
-# SET NAMES and with --set-names=utf8mb4,utf8mb4, and each dump is checked for
-# where _binary is written, then restored with myloader: the restore must have
-# no warnings and the restored rows must be identical to the source.
+# One table holds every kind of column. It is dumped with SET NAMES binary and
+# with SET NAMES utf8mb4, and each dump is checked for where _binary is
+# written, then restored with myloader: the restore must have no warnings and
+# the restored rows must be identical to the source.
+#
+# Both runs pass --set-names and --default-character-set explicitly. The
+# binary run uses the compiled defaults (binary,binary and auto,binary) and
+# cannot rely on them: the installed default configuration file
+# (/etc/mydumper.cnf) sets utf8mb4 for MySQL 8 and later in [mydumper_mysql_8]
+# and similar sections.
 #
 # Usage: test/test_binary_introducer.sh <mydumper> <myloader>
 # Connection: $MYSQL_HOST, $MYSQL_TCP_PORT, $MYSQL_USER, $MYSQL_PASSWORD
@@ -137,7 +143,7 @@ run() {
   [[ ${failures} -eq ${failures_before} ]] && echo "ok   [${label}] _binary written ${found} times, restored without warnings"
 }
 
-run set_names_binary 0
+run set_names_binary 0 --set-names=binary,binary --default-character-set=auto,binary
 run set_names_utf8mb4 "${binary_columns}" --set-names=utf8mb4,utf8mb4 --default-character-set=utf8mb4,utf8mb4
 
 if [[ ${failures} -ne 0 ]]; then

@@ -1166,10 +1166,12 @@ cat <<EOF
     - run: make clean || true
     - run: cmake . <<parameters.CMAKED>>
     - run: make VERBOSE=1
+    # Before the tests, so that they run with the installed default config
+    # file (/etc/mydumper.cnf), as mydumper and myloader do once installed
+    - run: sudo make install
     - run:
         name: Run unit tests
         command: ctest --output-on-failure
-    - run: sudo make install
     - run:
         name: Check client library reported by --version
         command: |

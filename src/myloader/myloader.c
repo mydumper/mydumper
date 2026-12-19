@@ -511,6 +511,7 @@ int main(int argc, char *argv[])
   }
 
   // Loading the defaults file:
+  set_command_line(argv);
   initialize_common_options(load_contex_entries, "myloader");
   normalize_aws_binlog_mode();
 
