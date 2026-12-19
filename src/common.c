@@ -159,6 +159,80 @@ GKeyFile *load_config_file(gchar *config_file)
 
 static option_context_factory new_option_context = NULL;
 
+// The command line wins over the config files: a key of a config file section
+// ([mydumper], [myloader] or a per-product one like [mydumper_mysql_8]) whose
+// option is on the command line is not applied (#2471). set_command_line()
+// saves a copy of argv, and initialize_common_options() turns it into the long
+// names of the options it sets, then frees it.
+static gchar     **saved_command_line = NULL;
+static GHashTable *command_line_options = NULL;
+
+void set_command_line(gchar **argv)
+{
+  g_strfreev(saved_command_line);
+  saved_command_line = g_strdupv(argv);
+}
+
+// Long option names by short name, read from the help_text of a new option context,
+// where GLib writes "-t, --threads" for an option that has a short name.
+static GHashTable *new_short_option_names(void)
+{
+  GHashTable     *names = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+  GOptionContext *context = new_option_context();
+  gchar          *help_text = g_option_context_get_help(context, FALSE, NULL);
+  gchar         **lines = g_strsplit(help_text, "\n", -1);
+  for (guint i = 0; lines[i] != NULL; i++)
+  {
+    const gchar *s = lines[i];
+    while (*s == ' ')
+      s++;
+    if (s[0] != '-' || s[1] == '\0' || s[1] == '-' || !g_str_has_prefix(s + 2, ", --"))
+      continue;
+    const gchar *name = s + 6;
+    gsize        len = strcspn(name, " =");
+    if (len > 0)
+      g_hash_table_insert(names, GINT_TO_POINTER((gint)s[1]), g_strndup(name, len));
+  }
+  g_strfreev(lines);
+  g_free(help_text);
+  g_option_context_free(context);
+  return names;
+}
+
+static void load_command_line_options(void)
+{
+  if (command_line_options != NULL)
+    g_hash_table_destroy(command_line_options);
+  command_line_options = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  if (saved_command_line == NULL)
+    return;
+  GHashTable *short_names = new_short_option_names();
+  for (guint i = 1; saved_command_line[i] != NULL; i++)
+  {
+    const gchar *arg = saved_command_line[i];
+    if (!g_strcmp0(arg, "--"))
+      break;
+    if (g_str_has_prefix(arg, "--"))
+      g_hash_table_add(command_line_options, g_strndup(arg + 2, strcspn(arg + 2, "=")));
+    else if (arg[0] == '-' && arg[1] != '\0')
+    {
+      // -t 4, -t4: a value that starts with '-' (-1) has no long name
+      const gchar *name = g_hash_table_lookup(short_names, GINT_TO_POINTER((gint)arg[1]));
+      if (name != NULL)
+        g_hash_table_add(command_line_options, g_strdup(name));
+    }
+  }
+  g_hash_table_destroy(short_names);
+  // It may hold a password
+  g_strfreev(saved_command_line);
+  saved_command_line = NULL;
+}
+
+static gboolean is_on_command_line(const gchar *option)
+{
+  return command_line_options != NULL && g_hash_table_contains(command_line_options, option);
+}
+
 // With --strict-config, the values that GLib left in argv after parsing a
 // config file section: the value of an option that takes none (no-data = 0
 // enables --no-data), or the keys after a value starting with '-' that ended
@@ -223,7 +297,9 @@ void parse_key_file_group(GKeyFile *kf, const gchar *group)
     GString *new_list = g_string_sized_new(50);
     for (i = 0; i < len; i++)
     {
-      if (g_strcmp0("host", keys[i]) && g_strcmp0("user", keys[i]) && g_strcmp0("password", keys[i]))
+      if (is_on_command_line(keys[i]))
+        trace("[%s] %s is not applied: --%s is on the command line", group, keys[i], keys[i]);
+      else if (g_strcmp0("host", keys[i]) && g_strcmp0("user", keys[i]) && g_strcmp0("password", keys[i]))
       {
         list = g_slist_append(list, g_strdup_printf("--%s", keys[i]));
         g_string_append_printf(new_list, "--%s", keys[i]);
@@ -922,6 +998,7 @@ static GKeyFile *load_common_config_file(gchar *config_file)
 void initialize_common_options(option_context_factory factory, const gchar *group)
 {
   new_option_context = factory;
+  load_command_line_options();
   pwd = g_get_current_dir();
 
   if (!optimize_key_engines)

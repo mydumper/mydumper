@@ -187,6 +187,9 @@ add_test(NAME removed_options_binaries
 # --strict-config (#2361): needs no server, --print-defaults exits before connecting
 add_test(NAME strict_config
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_strict_config.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# #2471: the command line wins over the config files; needs no server
+add_test(NAME command_line_precedence
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_command_line_precedence.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 
 add_executable(test_checksum_routine test/unit/test_checksum_routine.c)
 target_link_libraries(test_checksum_routine ${GLIB2_LIBRARIES} ${ZLIB_LIBRARIES})
