@@ -30,7 +30,7 @@ char *defaults_extra_file = NULL;
 
 gboolean  help = FALSE;
 gboolean  strict_config = FALSE;
-gboolean  print_defaults = FALSE;
+gboolean  m_print_defaults = FALSE;
 gboolean  show_config = FALSE;
 GString  *set_session = NULL;
 GString  *set_global = NULL;
@@ -288,7 +288,7 @@ gboolean common_arguments_callback(const gchar *option_name, const gchar *value,
 GOptionEntry first_common_entries[] = {
     {"help", '?', 0, G_OPTION_ARG_NONE, &help,
         "Show help options", NULL},
-    {"print-defaults", 0, 0, G_OPTION_ARG_NONE, &print_defaults,
+    {"print-defaults", 0, 0, G_OPTION_ARG_NONE, &m_print_defaults,
         "Reads configuration file and print the program argument list and exit", NULL},
     {"show-config", 0, 0, G_OPTION_ARG_NONE, &show_config,
         "Reads config files, connects to the database, loads proper section from config and print the program argument list and exit", NULL},

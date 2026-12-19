@@ -96,7 +96,7 @@ guint retry_wait = 100;
 
 struct restore_errors detailed_errors = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
-extern gboolean print_defaults;
+extern gboolean m_print_defaults;
 extern gboolean show_config;
 extern guint    errors;
 extern guint    optimize_keys_batchsize;
@@ -562,7 +562,7 @@ int main(int argc, char *argv[])
     printf("\n");
   }
 
-  if (print_defaults)
+  if (m_print_defaults)
     print_defaults_arguments();
 
   if (help)
