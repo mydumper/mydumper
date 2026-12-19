@@ -22,6 +22,11 @@
 # (127.0.0.1:3306, root, no password). Skipped if the server is unreachable,
 # unless BINARY_INTRODUCER_TEST_REQUIRE_DB=1. BINARY_INTRODUCER_TEST_KEEP_WORKDIR=1
 # keeps the dumps and logs.
+#
+# mydumper and myloader read an empty --defaults-file, so that the compiled
+# defaults are tested: an installed /etc/mydumper.cnf sets
+# set-names=utf8mb4,utf8mb4 for MySQL 8 and later in [mydumper_mysql_8] and
+# similar sections, which would turn the default run into a utf8mb4 one.
 
 set -uo pipefail
 
@@ -64,6 +69,7 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+: > "${workdir}/empty.cnf"
 
 # Binary columns first: their values are not valid UTF-8
 "${mysql_cmd[@]}" <<SQL || { echo "cannot create the source table" >&2; exit 1; }
@@ -106,7 +112,7 @@ run() {
   mkdir -p "${dir}"
   "${mysql_cmd[@]}" -e "DROP DATABASE IF EXISTS \`${dst_db}\`"
 
-  if ! "${mydumper_bin}" "${conn_args[@]}" -B "${src_db}" -T "${src_db}.t" -o "${dir}/dump" \
+  if ! "${mydumper_bin}" --defaults-file="${workdir}/empty.cnf" "${conn_args[@]}" -B "${src_db}" -T "${src_db}.t" -o "${dir}/dump" \
       --sync-thread-lock-mode NO_LOCK -t 1 -v 3 "$@" > "${dir}/mydumper.log" 2>&1; then
     fail "${label}" "mydumper failed:"
     grep -E 'CRITICAL|ERROR' "${dir}/mydumper.log" | tail -3 | sed 's/^/       /'
@@ -121,7 +127,7 @@ run() {
     grep -a '^INSERT\|^(' "${data_file}" | LC_ALL=C sed 's/[^[:print:]]/?/g' | cut -c1-300 | sed 's/^/       /'
   fi
 
-  if ! "${myloader_bin}" "${conn_args[@]}" -d "${dir}/dump" -B "${dst_db}" -t 1 -v 3 \
+  if ! "${myloader_bin}" --defaults-file="${workdir}/empty.cnf" "${conn_args[@]}" -d "${dir}/dump" -B "${dst_db}" -t 1 -v 3 \
       > "${dir}/myloader.log" 2>&1; then
     fail "${label}" "myloader failed:"
     grep -iE 'error|critical' "${dir}/myloader.log" | head -3 | sed 's/^/       /'
