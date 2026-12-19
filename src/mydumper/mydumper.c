@@ -117,7 +117,6 @@ void print_defaults_arguments()
   print_int("trx-tables", trx_tables, FALSE);
   print_bool("no-trx-tables", trx_tables == 0);
   print_bool("skip-ddl-locks", skip_ddl_locks);
-  print_bool("skip-binlog-position", skip_binlog_position);
 
   print_pmm_help();
 

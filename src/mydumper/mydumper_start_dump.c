@@ -52,7 +52,6 @@ int      long_query_retry_interval = 60;
 int      killqueries = 0;
 gboolean skip_ddl_locks = FALSE;
 gboolean skip_set_statements = FALSE;
-gboolean skip_binlog_position = FALSE;
 gboolean no_backup_locks = FALSE;
 gboolean dump_tablespaces = FALSE;
 guint    updated_since = 0;
@@ -1480,8 +1479,8 @@ cleanup:
 static void get_binlog_position(MYSQL *conn, char **masterlog, char **masterpos, char **mastergtid)
 {
   trace("Getting binary log position");
-  // --skip-binlog-position: servers without binary log, like ClickHouse
-  if (skip_binlog_position)
+  // --source-data=-1: servers without binary log, like ClickHouse
+  if (source_data.skip_position)
     return;
   struct M_ROW *mr = m_store_result_row(conn, show_binary_log_status, m_warning, m_message, "Couldn't get master position", NULL);
   if (mr->row)
@@ -1534,6 +1533,8 @@ static void acquire_ddl_lock(MYSQL *second_conn)
 static void get_binlog_snapshot_position(MYSQL *conn, char **log, char **pos, char **gtid)
 {
   trace("Getting binary log position of the snapshot");
+  if (source_data.skip_position)
+    return;
   MYSQL_RES *res = m_store_result_critical(conn, "SHOW STATUS LIKE 'Binlog_snapshot_%'", "Failed to get the binlog position of the snapshot", NULL);
   MYSQL_ROW  row;
   while ((row = mysql_fetch_row(res)))

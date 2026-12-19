@@ -158,7 +158,7 @@ max-threads-for-schema-creation=1
 # variables of MySQL: SQL_MODE, written in the backup, is the one of
 # [mydumper_session_variables_clickhouse]
 sync-thread-lock-mode=NO_LOCK
-skip-binlog-position=1
+source-data=-1
 skip-set-statements=1
 skip-tz-utc=1
 ignore-engines=tokudb

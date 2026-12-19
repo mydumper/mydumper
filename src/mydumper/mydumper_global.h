@@ -66,7 +66,6 @@ extern int          long_query_retry_interval;
 extern int          long_query_retries;
 extern gboolean     skip_ddl_locks;
 extern gboolean     skip_set_statements;
-extern gboolean     skip_binlog_position;
 extern gboolean     use_information_schema;
 extern gboolean     no_backup_locks;
 extern gchar       *logfile;

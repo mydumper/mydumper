@@ -1382,7 +1382,8 @@ EOF
   done
 done
 # Migrations into ClickHouse: from every source server, a --format=CLICKHOUSE
-# dump imported with clickhouse-client (test/test_clickhouse_format.sh)
+# dump imported with clickhouse-client (test/test_clickhouse_format.sh); with
+# myloader, which creates its tables, sakila too
 for source_vendor in ${all_databases_vendors[@]}
 do
   [[ " ${all_databases_target_only[*]} " == *" ${source_vendor} "* ]] && continue
@@ -1397,8 +1398,9 @@ do
         command: |
           export MYSQL_TCP_PORT=\${MYSQL_PORT_${source_db}}
           export CLICKHOUSE_PORT=\${CLICKHOUSE_PORT_${target_db}}
+          export CLICKHOUSE_MYSQL_PORT=${all_clickhouse[${ch}_4]}
           echo "Source (mydumper): ${source_db} on \${MYSQL_HOST}:\${MYSQL_TCP_PORT}"
-          echo "Target (clickhouse-client): ${target_db} on \${CLICKHOUSE_HOST}:\${CLICKHOUSE_PORT}"
+          echo "Target (clickhouse-client, myloader for sakila): ${target_db} on \${CLICKHOUSE_HOST}:\${CLICKHOUSE_PORT}"
 EOF
     # As in test_mydumper.sh: the standalone TiDB has no GC worker, and
     # mydumper needs a GC safe point to read at a tidb_snapshot
@@ -1406,7 +1408,7 @@ EOF
     then
         echo "          mysql --protocol=tcp -h \${MYSQL_HOST} -P \${MYSQL_TCP_PORT} -u root -e \"INSERT IGNORE INTO mysql.tidb VALUES ('tikv_gc_safe_point', '20000101-00:00:00.000 +0000', 'CI: standalone TiDB has no GC worker')\""
     fi
-    echo "          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf"
+    echo "          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf ./myloader"
   done
 done
 # Migrations from ClickHouse: into every server, sakila goes into ClickHouse,

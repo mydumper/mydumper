@@ -362,8 +362,6 @@ static GOptionEntry lock_entries[] = {
         NULL},
     {"skip-ddl-locks", 0, 0, G_OPTION_ARG_NONE, &skip_ddl_locks,
         "Do not send DDL locks when possible", NULL},
-    {"skip-binlog-position", 0, 0, G_OPTION_ARG_NONE, &skip_binlog_position,
-        "Do not read the binary log coordinates: for servers without binary log", NULL},
     {NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL}};
 
 static GOptionEntry query_running_entries[] = {

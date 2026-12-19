@@ -301,11 +301,18 @@ void parse_key_file_group(GKeyFile *kf, const gchar *group)
         trace("[%s] %s is not applied: --%s is on the command line", group, keys[i], keys[i]);
       else if (g_strcmp0("host", keys[i]) && g_strcmp0("user", keys[i]) && g_strcmp0("password", keys[i]))
       {
-        list = g_slist_append(list, g_strdup_printf("--%s", keys[i]));
-        g_string_append_printf(new_list, "--%s", keys[i]);
         gchar *value = g_strdup(g_key_file_get_value(kf, group, keys[i], &error));
-        if (value != NULL)
-          list = g_slist_append(list, g_strdup(value));
+        g_string_append_printf(new_list, "--%s", keys[i]);
+        // A value starting with '-' would be read as an option, and an
+        // optional argument (like source-data=-1) is only taken after '='
+        if (value != NULL && value[0] == '-')
+          list = g_slist_append(list, g_strdup_printf("--%s=%s", keys[i], value));
+        else
+        {
+          list = g_slist_append(list, g_strdup_printf("--%s", keys[i]));
+          if (value != NULL)
+            list = g_slist_append(list, g_strdup(value));
+        }
       }
     }
     gint    slen = g_slist_length(list) + 2;

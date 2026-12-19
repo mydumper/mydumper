@@ -83,6 +83,8 @@ struct replication_settings
   gboolean auto_position;
   gboolean source_ssl;
   gboolean exec_start_replica_until;
+  // --source-data=-1: the source position is neither read nor written
+  gboolean skip_position;
 };
 
 // An option that was removed or renamed (#2282). It is still accepted, on the
