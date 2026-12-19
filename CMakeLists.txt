@@ -164,7 +164,7 @@ add_test(NAME check_constraint_split COMMAND test_check_constraint_split)
 add_executable(test_config_section_parse test/unit/test_config_section_parse.c src/common.c src/common_options.c src/logging.c)
 target_compile_options(test_config_section_parse PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)
 set_property(TARGET test_config_section_parse APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
-target_link_libraries(test_config_section_parse ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES} stdc++)
+target_link_libraries(test_config_section_parse ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES} ${ZLIB_LIBRARIES} stdc++ ${OPENSSL_LINK_LIBRARIES})
 add_test(NAME config_section_parse COMMAND test_config_section_parse)
 
 # Issue #2229: --threads defaults to 80% of the CPUs, --threads without value
@@ -172,7 +172,7 @@ add_test(NAME config_section_parse COMMAND test_config_section_parse)
 add_executable(test_threads_option test/unit/test_threads_option.c src/common.c src/common_options.c src/logging.c)
 target_compile_options(test_threads_option PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)
 set_property(TARGET test_threads_option APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
-target_link_libraries(test_threads_option ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES} stdc++)
+target_link_libraries(test_threads_option ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES} ${ZLIB_LIBRARIES} stdc++ ${OPENSSL_LINK_LIBRARIES})
 add_test(NAME threads_option COMMAND test_threads_option)
 
 # Issue #2282: removed options warn instead of failing, on the command line and
@@ -180,7 +180,7 @@ add_test(NAME threads_option COMMAND test_threads_option)
 add_executable(test_removed_options test/unit/test_removed_options.c src/common.c src/common_options.c src/logging.c)
 target_compile_options(test_removed_options PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)
 set_property(TARGET test_removed_options APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
-target_link_libraries(test_removed_options ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES} stdc++)
+target_link_libraries(test_removed_options ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES} ${ZLIB_LIBRARIES} stdc++ ${OPENSSL_LINK_LIBRARIES})
 add_test(NAME removed_options COMMAND test_removed_options)
 add_test(NAME removed_options_binaries
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_removed_options.sh $<TARGET_FILE:myloader>)
@@ -242,7 +242,7 @@ target_link_libraries(test_checksum_missing ${GLIB2_LIBRARIES} ${ZLIB_LIBRARIES}
 add_test(NAME checksum_missing COMMAND test_checksum_missing)
 
 add_executable(test_checksum_view_server test/unit/test_checksum_view_server.c)
-target_link_libraries(test_checksum_view_server ${GLIB2_LIBRARIES} ${MYSQL_LIBRARIES} ${ZLIB_LIBRARIES} stdc++)
+target_link_libraries(test_checksum_view_server ${GLIB2_LIBRARIES} ${MYSQL_LIBRARIES} ${ZLIB_LIBRARIES} stdc++ ${OPENSSL_LINK_LIBRARIES})
 
 # Unit test: --use-defer livelock
 # Requires only GLib (no MySQL). Link with -DUSE_DEFER_FIX to test the fixed
