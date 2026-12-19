@@ -74,6 +74,7 @@ gchar       *fields_terminated_by_ld = NULL;
 gboolean     insert_ignore = FALSE;
 gboolean     replace = FALSE;
 gboolean     hex_blob = FALSE;
+gboolean     skip_column_type_check = FALSE;
 
 static gboolean binary_introducer = FALSE;  // see needs_binary_introducer()
 
@@ -533,7 +534,9 @@ static const gchar *declared_column_type(const struct db_table *dbt, const MYSQL
  */
 static void verify_column_types(struct db_table *dbt, MYSQL_FIELD *fields, guint num_fields)
 {
-  if (!dbt->column_types || !g_atomic_int_compare_and_exchange(&dbt->column_types_verified, 0, 1))
+  // --skip-column-type-check: servers whose DATA_TYPE are not the ones of
+  // MySQL, like the UInt32 or Nullable(Int64) of ClickHouse
+  if (skip_column_type_check || !dbt->column_types || !g_atomic_int_compare_and_exchange(&dbt->column_types_verified, 0, 1))
     return;
   for (guint i = 0; i < num_fields; i++)
   {

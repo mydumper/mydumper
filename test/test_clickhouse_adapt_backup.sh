@@ -5,14 +5,12 @@
 # test/adapt_backup_to_target.sh (source clickhouse:<version>) and restored
 # by myloader, and the restored sakila must hold the values of the original.
 #
-# mydumper can not dump from ClickHouse yet, so the backup is the one it
-# would write: sakila (test/prepare_sakila.sh) is loaded into the server,
-# dumped with --format=CLICKHOUSE, adapted for ClickHouse by
-# adapt_backup_to_target.sh and restored into ClickHouse by myloader,
-# then the schema files of that dump are replaced by the SHOW CREATE TABLE
-# and SHOW CREATE DATABASE of ClickHouse, and the files of the views,
-# triggers and routines, which ClickHouse does not have, are removed. The
-# data files are the ones of the dump: plain INSERT statements.
+# sakila (test/prepare_sakila.sh) is loaded into the server, dumped with
+# --format=CLICKHOUSE, adapted for ClickHouse by adapt_backup_to_target.sh
+# and restored into ClickHouse by myloader. Then mydumper dumps it from
+# ClickHouse, through its MySQL protocol port, with the [mydumper_clickhouse]
+# section of the configuration file: the schema files hold the CREATE
+# statements of ClickHouse, and the data files plain INSERT statements.
 #
 # Usage: test/test_clickhouse_adapt_backup.sh <mydumper> <myloader> <mydumper.cnf>
 # Server (the original sakila and the target): $MYSQL_HOST, $MYSQL_TCP_PORT,
@@ -118,28 +116,15 @@ adapt_to_clickhouse "${backup}" "${ch_version}" || fail clickhouse "adapt_backup
 "${myloader_bin}" --defaults-file "${cnf_file}" "${ch_conn[@]}" -B "${ch_db}" -d "${backup}" -t 2 -v 3 \
   > "${workdir}/myloader_clickhouse.log" 2>&1 || fail clickhouse "myloader into ClickHouse failed" "${workdir}/myloader_clickhouse.log"
 
-# 2. The backup as taken from ClickHouse: its CREATE statements
-rm -f "${backup}"/*-schema-view.sql "${backup}"/*-schema-triggers.sql "${backup}"/*-schema-routines.sql \
-      "${backup}"/*-schema-events.sql "${backup}"/*-schema-post.sql
-for file in "${backup}"/*-schema.sql "${backup}"/*-schema-create.sql; do
-  table=$(basename "${file}")
-  table=${table#*.}
-  table=${table%-schema.sql}
-  {
-    grep '^/\*!' "${file}"
-    if [[ "${file}" == *-schema-create.sql ]]; then
-      "${ch_cmd[@]}" --raw -e "SHOW CREATE DATABASE ${ch_db}"
-    elif "${ch_cmd[@]}" -e "EXISTS TABLE ${ch_db}.\`${table}\`" 2>/dev/null | grep -q 1; then
-      "${ch_cmd[@]}" --raw -e "SHOW CREATE TABLE ${ch_db}.\`${table}\`"
-    else
-      # The placeholder table of a view, which myloader skipped
-      rm -f "${file}"
-      continue
-    fi
-    echo ";"
-  } > "${file}.clickhouse" && mv "${file}.clickhouse" "${file}"
-done
-cp -r "${backup}" "${workdir}/backup.clickhouse"
+# 2. The backup taken from ClickHouse by mydumper, with the
+# [mydumper_clickhouse] section of the configuration file
+backup="${workdir}/backup.clickhouse"
+"${mydumper_bin}" --defaults-file "${cnf_file}" "${ch_conn[@]}" -B "${ch_db}" -t 2 -v 3 \
+  -o "${backup}" > "${workdir}/mydumper_clickhouse.log" 2>&1 ||
+  fail dump "mydumper from ClickHouse failed" "${workdir}/mydumper_clickhouse.log"
+grep -q 'CRITICAL' "${workdir}/mydumper_clickhouse.log" &&
+  fail dump "mydumper from ClickHouse logged errors" "${workdir}/mydumper_clickhouse.log"
+cp -r "${backup}" "${workdir}/backup.clickhouse.orig"
 
 # 3. Adapted to the target, then restored by myloader
 bash "${test_dir}/adapt_backup_to_target.sh" "${clickhouse_spec}" "${target}" "${backup}" > "${workdir}/adapt.log" 2>&1 ||

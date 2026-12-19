@@ -401,6 +401,35 @@ void m_replace_char_with_char(gchar needle, gchar repl, gchar *str, unsigned lon
   }
 }
 
+// SHOW TABLE STATUS of the current database, or of database, of every table
+// or of table. With --use-information-schema, for the servers that do not
+// have it, the same columns come from information_schema.TABLES: a view has
+// no engine and VIEW as comment, as SHOW TABLE STATUS reports it
+gchar *build_show_table_status_query(const gchar *database, const gchar *table)
+{
+  GString *query = g_string_new(NULL);
+  if (!use_information_schema)
+  {
+    g_string_append(query, "SHOW TABLE STATUS");
+    if (database)
+      g_string_append_printf(query, " FROM %s%s%s", identifier_quote_character_str, database, identifier_quote_character_str);
+    if (table)
+      g_string_append_printf(query, " LIKE '%s'", table);
+    return g_string_free(query, FALSE);
+  }
+  g_string_append(query,
+      "SELECT TABLE_NAME AS Name, IF(TABLE_TYPE = 'VIEW', NULL, ENGINE) AS Engine, TABLE_ROWS AS `Rows`, "
+      "TABLE_COLLATION AS Collation, IF(TABLE_TYPE = 'VIEW', 'VIEW', TABLE_COMMENT) AS Comment "
+      "FROM information_schema.TABLES WHERE TABLE_SCHEMA = ");
+  if (database)
+    g_string_append_printf(query, "'%s'", database);
+  else
+    g_string_append(query, "DATABASE()");
+  if (table)
+    g_string_append_printf(query, " AND TABLE_NAME LIKE '%s'", table);
+  return g_string_free(query, FALSE);
+}
+
 void determine_show_table_status_columns(MYSQL_RES *result, guint *ecol, guint *ccol, guint *collcol, guint *rowscol)
 {
   MYSQL_FIELD *fields = mysql_fetch_fields(result);

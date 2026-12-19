@@ -315,6 +315,10 @@ static GOptionEntry extra_entries[] = {
         "Split data files into pieces of this size in MB. Useful for myloader multi-threading.", NULL},
     {"exit-if-broken-table-found", 0, 0, G_OPTION_ARG_NONE, &exit_if_broken_table_found,
         "Exits if a broken table has been found", NULL},
+    {"skip-set-statements", 0, 0, G_OPTION_ARG_NONE, &skip_set_statements,
+        "Do not send the SET statements of the session and global variables: for servers without the variables of MySQL. SQL_MODE is still written in the backup", NULL},
+    {"skip-column-type-check", 0, 0, G_OPTION_ARG_NONE, &skip_column_type_check,
+        "Do not stop when a column of a non numeric DATA_TYPE is sent as a number: for servers whose DATA_TYPE are not the ones of MySQL", NULL},
     {"build-empty-files", 'e', 0, G_OPTION_ARG_NONE, &build_empty_files,
         "Build dump files even if no data available from table", NULL},
     {"no-check-generated-fields", 0, 0, G_OPTION_ARG_NONE, &ignore_generated_fields,
@@ -358,6 +362,8 @@ static GOptionEntry lock_entries[] = {
         NULL},
     {"skip-ddl-locks", 0, 0, G_OPTION_ARG_NONE, &skip_ddl_locks,
         "Do not send DDL locks when possible", NULL},
+    {"skip-binlog-position", 0, 0, G_OPTION_ARG_NONE, &skip_binlog_position,
+        "Do not read the binary log coordinates: for servers without binary log", NULL},
     {NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL}};
 
 static GOptionEntry query_running_entries[] = {
@@ -449,6 +455,10 @@ static GOptionEntry filter_entries[] = {
         "Comma delimited list of databases to dump", NULL},
     {"ignore-engines", 'i', 0, G_OPTION_ARG_STRING, &ignore_engines_str,
         "Comma delimited list of storage engines to ignore", NULL},
+    {"use-information-schema", 0, 0, G_OPTION_ARG_NONE, &use_information_schema,
+        "For servers without SHOW TABLE STATUS, like ClickHouse: list the tables from information_schema.TABLES, "
+        "and take the CREATE statement from the last column of SHOW CREATE DATABASE (sent without IF NOT EXISTS) and SHOW CREATE TABLE",
+        NULL},
     {"where", 0, 0, G_OPTION_ARG_STRING, &where_option,
         "Dump only selected records.", NULL},
     {"updated-since", 'U', 0, G_OPTION_ARG_INT, &updated_since,
