@@ -51,6 +51,8 @@ int      long_query_retries = 0;
 int      long_query_retry_interval = 60;
 int      killqueries = 0;
 gboolean skip_ddl_locks = FALSE;
+gboolean skip_set_statements = FALSE;
+gboolean skip_binlog_position = FALSE;
 gboolean no_backup_locks = FALSE;
 gboolean dump_tablespaces = FALSE;
 guint    updated_since = 0;
@@ -484,13 +486,35 @@ static GHashTable *mydumper_initialize_hash_of_session_variables()
 
 static void detect_quote_character(MYSQL *conn)
 {
-  MYSQL_RES *res = m_store_result(conn, "SELECT FIND_IN_SET('ANSI', @@SQL_MODE) OR FIND_IN_SET('ANSI_QUOTES', @@SQL_MODE)", m_warning, "We were not able to determine ANSI mode", NULL);
+  MYSQL_RES *res = m_store_result(conn, "SELECT FIND_IN_SET('ANSI', @@SQL_MODE) OR FIND_IN_SET('ANSI_QUOTES', @@SQL_MODE)",
+      skip_set_statements ? m_message : m_warning, "We were not able to determine ANSI mode", NULL);
   if (!res)
   {
-    identifier_quote_character = BACKTICK;
-    identifier_quote_character_str = "`";
-    fields_enclosed_by = "\"";
-    identifier_quote_character_protect = &backtick_protect;
+    // Without SET statements the session does not have the SQL_MODE of the
+    // backup, that SQL_MODE decides the quote character
+    gboolean ansi = FALSE;
+    if (skip_set_statements && sql_mode)
+    {
+      gchar **modes = g_strsplit_set(sql_mode, "', ", -1);
+      for (gchar **mode = modes; *mode; mode++)
+        if (!g_ascii_strcasecmp(*mode, "ANSI") || !g_ascii_strcasecmp(*mode, "ANSI_QUOTES"))
+          ansi = TRUE;
+      g_strfreev(modes);
+    }
+    if (ansi)
+    {
+      identifier_quote_character = DOUBLE_QUOTE;
+      identifier_quote_character_str = "\"";
+      fields_enclosed_by = "'";
+      identifier_quote_character_protect = &double_quoute_protect;
+    }
+    else
+    {
+      identifier_quote_character = BACKTICK;
+      identifier_quote_character_str = "`";
+      fields_enclosed_by = "\"";
+      identifier_quote_character_protect = &backtick_protect;
+    }
     return;
   }
 
@@ -584,6 +608,14 @@ static MYSQL *create_main_connection()
   }
   refresh_set_session_from_hash(set_session, set_session_hash);
   refresh_set_global_from_hash(set_global, set_global_back, set_global_hash);
+  // --skip-set-statements: servers without the variables of MySQL, like
+  // ClickHouse. SQL_MODE is still written in the backup
+  if (skip_set_statements)
+  {
+    g_string_set_size(set_session, 0);
+    g_string_set_size(set_global, 0);
+    g_string_set_size(set_global_back, 0);
+  }
   free_hash_table(set_session_hash);
   g_hash_table_unref(set_session_hash);
   execute_gstring(conn, set_session);
@@ -1448,6 +1480,9 @@ cleanup:
 static void get_binlog_position(MYSQL *conn, char **masterlog, char **masterpos, char **mastergtid)
 {
   trace("Getting binary log position");
+  // --skip-binlog-position: servers without binary log, like ClickHouse
+  if (skip_binlog_position)
+    return;
   struct M_ROW *mr = m_store_result_row(conn, show_binary_log_status, m_warning, m_message, "Couldn't get master position", NULL);
   if (mr->row)
   {
@@ -1903,7 +1938,6 @@ void start_dump(struct configuration *conf)
     {
       if (mysql_num_rows(rest))
       {
-        mysql_free_result(rest);
         g_message("TokuDB detected, creating dummy table for CS");
         m_query_warning(conn, "CREATE TABLE IF NOT EXISTS mysql.tokudbdummy (a INT) ENGINE=TokuDB", "Not able to create dummy table for TokuDB", NULL);
         need_dummy_toku_read = 1;

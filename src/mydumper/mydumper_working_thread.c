@@ -48,6 +48,7 @@ gboolean no_dump_views = FALSE;
 gboolean views_as_tables = FALSE;
 gboolean no_dump_sequences = FALSE;
 gboolean exit_if_broken_table_found = FALSE;
+gboolean use_information_schema = FALSE;
 int      build_empty_files = 0;
 
 // Shared variables
@@ -350,7 +351,7 @@ static void get_table_info_to_process_from_list(MYSQL *conn, struct configuratio
   {
     dt = g_strsplit(table_list[x], ".", 0);
 
-    query = g_strdup_printf("SHOW TABLE STATUS FROM %s%s%s LIKE '%s'", identifier_quote_character_str, dt[0], identifier_quote_character_str, dt[1]);
+    query = build_show_table_status_query(dt[0], dt[1]);
     MYSQL_RES *result = m_store_result(conn, query, m_critical, "Error showing table status on: %s - Could not execute query", dt[0]);
     g_free(query);
 
@@ -382,7 +383,7 @@ static void get_table_info_to_process_from_list(MYSQL *conn, struct configuratio
 
       if ((get_product() == SERVER_TYPE_MYSQL ||
               get_product() == SERVER_TYPE_MARIADB ||
-              get_product() == SERVER_TYPE_DOLT) &&
+              get_product() == SERVER_TYPE_DOLT || use_information_schema) &&
           (row[ecol] == NULL) &&
           (row[ccol] == NULL || !strcmp(row[ccol], "VIEW")))
         is_view = 1;
@@ -1527,8 +1528,9 @@ static void dump_database_thread(MYSQL *conn, struct database *database)
     return;
   }
 
-  const char *query = "SHOW TABLE STATUS";
-  MYSQL_RES  *result = m_store_result(conn, query, m_critical, "Error showing tables on: %s - Could not execute query", database->source_database);
+  gchar     *query = build_show_table_status_query(NULL, NULL);
+  MYSQL_RES *result = m_store_result(conn, query, m_critical, "Error showing tables on: %s - Could not execute query", database->source_database);
+  g_free(query);
   if (!result)
     return;
 
@@ -1548,7 +1550,7 @@ static void dump_database_thread(MYSQL *conn, struct database *database)
             row[1] == "VIEW" if it is a view in 5.0 'SHOW FULL TABLES'
     */
     if ((is_mysql_like() ||
-            get_product() == SERVER_TYPE_TIDB) &&
+            get_product() == SERVER_TYPE_TIDB || use_information_schema) &&
         (row[ecol] == NULL) &&
         (row[ccol] == NULL || !strcmp(row[ccol], "VIEW")))
       is_view = 1;

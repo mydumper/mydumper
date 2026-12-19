@@ -215,7 +215,9 @@ static void write_schema_definition_into_file(MYSQL *conn, struct database *data
 
   GString *statement = g_string_sized_new(statement_size);
   initialize_sql_statement(statement);
-  char         *query = g_strdup_printf("SHOW CREATE DATABASE IF NOT EXISTS %c%s%c", identifier_quote_character, database->source_database, identifier_quote_character);
+  // --use-information-schema: servers like ClickHouse, without IF NOT EXISTS
+  // on SHOW CREATE DATABASE
+  char         *query = g_strdup_printf(use_information_schema ? "SHOW CREATE DATABASE %c%s%c" : "SHOW CREATE DATABASE IF NOT EXISTS %c%s%c", identifier_quote_character, database->source_database, identifier_quote_character);
   struct M_ROW *mr = m_store_result_row(conn, query, m_critical, m_warning, "Error dumping create database (%s)", database->source_database);
   g_free(query);
   if (!mr->res)
@@ -225,7 +227,24 @@ static void write_schema_definition_into_file(MYSQL *conn, struct database *data
   }
 
   /* There should never be more than one row */
-  if (!mr->row || !strstr(mr->row[1], identifier_quote_character_str))
+  const gchar *create_database = NULL;
+  gboolean     quote_not_found;
+  if (use_information_schema)
+  {
+    /* ClickHouse sends the statement alone, in the last column, and quotes
+       the identifiers only when they need it: the check is that the other
+       quote character was not used */
+    create_database = mr->row ? mr->row[mysql_num_fields(mr->res) - 1] : NULL;
+    quote_not_found = !create_database ||
+                      (!strstr(create_database, identifier_quote_character_str) &&
+                          strchr(create_database, identifier_quote_character == BACKTICK ? '"' : '`'));
+  }
+  else
+  {
+    create_database = mr->row ? mr->row[1] : NULL;
+    quote_not_found = !create_database || !strstr(create_database, identifier_quote_character_str);
+  }
+  if (quote_not_found)
   {
     emit_dump_file_event(G_LOG_LEVEL_CRITICAL, "identifier quote not found in create database output",
         "dump_schema", "create_database_schema", "failed",
@@ -234,7 +253,8 @@ static void write_schema_definition_into_file(MYSQL *conn, struct database *data
         identifier_quote_character_str, database->source_database);
     errors++;
   }
-  g_string_append(statement, mr->row[1]);
+  if (create_database)
+    g_string_append(statement, create_database);
   g_string_append(statement, ";\n");
   if (!write_data(outfile, statement))
   {
@@ -310,7 +330,8 @@ static void write_table_definition_into_file(MYSQL *conn, struct db_table *dbt, 
   }
   else
   {
-    g_string_append(statement, mr->row[1]);
+    // --use-information-schema: ClickHouse sends the statement alone
+    g_string_append(statement, mr->row[use_information_schema ? mysql_num_fields(mr->res) - 1 : 1]);
   }
   m_store_result_row_free(mr);
 
