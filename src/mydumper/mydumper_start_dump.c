@@ -1903,7 +1903,6 @@ void start_dump(struct configuration *conf)
     {
       if (mysql_num_rows(rest))
       {
-        mysql_free_result(rest);
         g_message("TokuDB detected, creating dummy table for CS");
         m_query_warning(conn, "CREATE TABLE IF NOT EXISTS mysql.tokudbdummy (a INT) ENGINE=TokuDB", "Not able to create dummy table for TokuDB", NULL);
         need_dummy_toku_read = 1;
