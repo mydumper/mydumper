@@ -222,6 +222,8 @@ void free_db_table(struct db_table *dbt)
   g_free(dbt->checksum.data);
   dbt->checksum.data = NULL;
   g_free(dbt->chunks_completed);
+  if (dbt->partition_files)
+    g_string_free(dbt->partition_files, TRUE);
 
   g_free(dbt->table);
   g_mutex_unlock(dbt->chunks_mutex);
@@ -652,7 +654,11 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
 
     dbt->partition_regex = m_coalesce_hash(g_hash_table_lookup(conf_per_table, PARTITION_REGEX), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);
     gpointer per_table_split_partitions = m_coalesce_hash(g_hash_table_lookup(conf_per_table, SPLIT_PARTITIONS), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);
-    dbt->split_partitions = per_table_split_partitions ? per_table_split_partitions == PER_TABLE_TRUE : split_partitions;
+    gpointer per_table_partition_per_file = m_coalesce_hash(g_hash_table_lookup(conf_per_table, PARTITION_PER_FILE), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);
+    dbt->partition_per_file = per_table_partition_per_file ? per_table_partition_per_file == PER_TABLE_TRUE : partition_per_file;
+    dbt->partition_files = NULL;
+    // --partition-per-file implies --split-partitions, unless the table section sets split-partitions
+    dbt->split_partitions = per_table_split_partitions ? per_table_split_partitions == PER_TABLE_TRUE : (split_partitions || dbt->partition_per_file);
     dbt->max_threads_per_table = max_threads_per_table;
     dbt->current_threads_running = 0;
 

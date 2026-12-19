@@ -276,6 +276,22 @@ split-partitions = 1
 partition_regex = (p1|p3)
 ```
 
+`--partition-per-file` (or `partition-per-file = 1` in a table section) dumps
+each partition into its own data files: `db.table.X.sql`, and its `-F` sub
+parts `db.table.X.N.sql`, only hold rows of one partition. It implies
+`split-partitions`, unless the table section sets `split-partitions = 0`, and
+can be used with `--partition-regex`. `X` is the position of the partition in
+the table (`PARTITION_ORDINAL_POSITION` - 1, whatever partitions the regex
+dumps), and the table section of the metadata file maps each number to its
+partition, also for empty partitions, which have no file:
+```bash
+[`db`.`table`]
+real_table_name=table
+rows = 700
+partition_00000 = p0
+partition_00001 = p1
+```
+
 IMPORTANT: when using options that don't require an argument like: --no-data or --events, you need to set any value to those variables which will always indicate: TRUE/ON/ENABLE. It is a MISCONCEPTION if you think that adding `--no-data=0` will export data:
 ```
 [mydumper]

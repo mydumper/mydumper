@@ -284,6 +284,11 @@ add_test(NAME config_file_double_free
 # partition_regex does not (issue #2451). Needs no server.
 add_test(NAME partition_regex_requires_split
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_partition_regex_requires_split.sh $<TARGET_FILE:mydumper>)
+# --partition-per-file: each data file holds the rows of one partition, and the
+# metadata maps its number to the partition (issue #2245). Needs a
+# MySQL-compatible server; skipped without one.
+add_test(NAME partition_per_file
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_partition_per_file.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # _binary is written only on binary values, and only when the data files do
 # not use SET NAMES binary. Needs a MySQL-compatible server; skipped without one.
 add_test(NAME binary_introducer
