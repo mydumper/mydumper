@@ -62,7 +62,7 @@ gboolean skip_metadata_sorting = FALSE;
 gboolean shutdown_triggered = FALSE;
 
 extern gboolean help;
-extern gboolean print_defaults;
+extern gboolean m_print_defaults;
 extern gboolean show_config;
 extern gboolean split_string_pk;
 extern gboolean use_single_column;
@@ -387,7 +387,7 @@ int main(int argc, char *argv[])
     printf("\n");
   }
 
-  if (print_defaults)
+  if (m_print_defaults)
     print_defaults_arguments();
 
   if (help)
