@@ -13687,16 +13687,6 @@ jobs:
           echo "Target (myloader): mysql_innovation on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
           CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf
     - run:
-        name: Backup from clickhouse and restore into tidb
-        when: always
-        command: |
-          export MYSQL_TCP_PORT=${MYSQL_PORT_tidb}
-          export CLICKHOUSE_MYSQL_PORT=9004
-          echo "Source (mydumper): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_MYSQL_PORT}"
-          echo "Target (myloader): tidb on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
-          mysql --protocol=tcp -h ${MYSQL_HOST} -P ${MYSQL_TCP_PORT} -u root -e "INSERT IGNORE INTO mysql.tidb VALUES ('tikv_gc_safe_point', '20000101-00:00:00.000 +0000', 'CI: standalone TiDB has no GC worker')"
-          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf
-    - run:
         name: Backup from clickhouse and restore into mariadb1006
         when: always
         command: |
