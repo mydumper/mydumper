@@ -666,11 +666,55 @@ void set_session_hash_insert(GHashTable *set_session_hash, const gchar *_key, gc
   g_hash_table_insert(set_session_hash, g_utf8_strup(_key, strlen(_key)), value);
 }
 
+// --ignore-set: a comma separated list of session variables that are not
+// set on the connections. It adds to the list of an earlier --ignore-set,
+// like the one of [mydumper] or [myloader] and the one of a per-product
+// section ([mydumper_clickhouse]).
+GList *ignore_set_list = NULL;
+
+void add_to_ignore_set_list(const gchar *value)
+{
+  gchar **items = g_strsplit(value ? value : "", ",", 0);
+  for (guint i = 0; items[i] != NULL; i++)
+  {
+    gchar *item = g_strstrip(items[i]);
+    if (*item != '\0' && !is_in_ignore_set_list(item))
+      ignore_set_list = g_list_append(ignore_set_list, g_strdup(item));
+  }
+  g_strfreev(items);
+}
+
+gboolean is_in_ignore_set_list(const gchar *name)
+{
+  for (GList *l = ignore_set_list; l != NULL; l = l->next)
+    if (!g_ascii_strcasecmp(name, l->data))
+      return TRUE;
+  return FALSE;
+}
+
+// Called once the defaults and the session variables sections are loaded. The
+// keys of the hash are upper case (set_session_hash_insert())
+void remove_ignore_set_session_from_hash(GHashTable *set_session_hash)
+{
+  for (GList *l = ignore_set_list; l != NULL; l = l->next)
+  {
+    gchar   *name = g_utf8_strup(l->data, -1);
+    gpointer key = NULL, value = NULL;
+    if (g_hash_table_steal_extended(set_session_hash, name, &key, &value))
+    {
+      g_free(key);
+      g_free(value);
+    }
+    g_free(name);
+  }
+}
+
 void refresh_set_session_from_hash(GString *ss, GHashTable *set_session_hash)
 {
   g_string_set_size(ss, 0);
 
-  if (!g_hash_table_contains(set_session_hash, "FOREIGN_KEY_CHECKS"))
+  // The default FOREIGN_KEY_CHECKS=0, unless --ignore-set has it
+  if (!g_hash_table_contains(set_session_hash, "FOREIGN_KEY_CHECKS") && !is_in_ignore_set_list("FOREIGN_KEY_CHECKS"))
   {
     set_session_hash_insert(set_session_hash, "FOREIGN_KEY_CHECKS", g_strdup("0"));
   }

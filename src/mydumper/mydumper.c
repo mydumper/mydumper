@@ -190,6 +190,7 @@ void print_defaults_arguments()
   print_bool("system-versioning-history", system_versioning_history);
   print_bool("hex-blob", hex_blob);
   print_bool("skip-set-statements", skip_set_statements);
+  print_list("ignore-set", ignore_set_list, NULL);
   print_bool("skip-column-type-check", skip_column_type_check);
   print_bool("skip-definer", skip_definer);
   print_string("replace-definer", replace_definer);

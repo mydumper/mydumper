@@ -195,6 +195,11 @@ void        set_session_hash_insert(GHashTable *set_session_hash, const gchar *k
 void        parse_key_file_group(GKeyFile *kf, const gchar *group);
 // Before initialize_common_options(): the options on it win over the config files
 void set_command_line(gchar **argv);
+// --ignore-set: session variables that are not set, matched case-insensitively
+extern GList *ignore_set_list;
+void          add_to_ignore_set_list(const gchar *value);
+gboolean      is_in_ignore_set_list(const gchar *name);
+void          remove_ignore_set_session_from_hash(GHashTable *set_session_hash);
 
 /* using fewer than 2 threads can cause mydumper to hang */
 #define MIN_THREAD_COUNT 2

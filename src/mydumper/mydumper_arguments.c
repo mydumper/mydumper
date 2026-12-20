@@ -317,6 +317,10 @@ static GOptionEntry extra_entries[] = {
         "Exits if a broken table has been found", NULL},
     {"skip-set-statements", 0, 0, G_OPTION_ARG_NONE, &skip_set_statements,
         "Do not send the SET statements of the session and global variables: for servers without the variables of MySQL. SQL_MODE is still written in the backup", NULL},
+    {"ignore-set", 0, 0, G_OPTION_ARG_CALLBACK, &arguments_callback,
+        "List of session variables that are not set on the connections, from the defaults and [mydumper_session_variables]. "
+        "An ignored SQL_MODE is still written in the backup",
+        NULL},
     {"skip-column-type-check", 0, 0, G_OPTION_ARG_NONE, &skip_column_type_check,
         "Do not stop when a column of a non numeric DATA_TYPE is sent as a number: for servers whose DATA_TYPE are not the ones of MySQL", NULL},
     {"build-empty-files", 'e', 0, G_OPTION_ARG_NONE, &build_empty_files,

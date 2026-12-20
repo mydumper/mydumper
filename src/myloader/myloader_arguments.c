@@ -33,7 +33,6 @@ gboolean        set_gtid_purge = FALSE;
 gchar          *fifo_directory = NULL;
 gchar          *load_data_tmp_directory = NULL;
 gboolean        show_warnings = FALSE;
-GList          *ignore_set_list = NULL;
 gboolean        mysqldump = FALSE;
 gboolean        drop_database = FALSE;
 extern gboolean local_infile;
@@ -149,15 +148,6 @@ gboolean arguments_callback(const gchar *option_name, const gchar *value, gpoint
   else if (!g_strcmp0(option_name, "--checkpoint-file"))
   {
     return checkpoint_set_file(value);
-  }
-  else if (!g_strcmp0(option_name, "--ignore-set"))
-  {
-    gchar **ignore_set_items = g_strsplit(value, ",", 0);
-    guint   i = 0;
-    for (i = 0; g_strv_length(ignore_set_items) > i; i++)
-      ignore_set_list = g_list_prepend(ignore_set_list, g_strdup_printf("%s", ignore_set_items[i]));
-    g_strfreev(ignore_set_items);
-    return TRUE;
   }
   else if (!g_strcmp0(option_name, "--drop-table") || !g_strcmp0(option_name, "-o"))
   {
@@ -383,7 +373,9 @@ static GOptionEntry statement_entries[] = {
     {"replace-definer", 0, 0, G_OPTION_ARG_STRING, &replace_definer,
         "Replaces the user in the DEFINER by the new string. By default, statements are not modified", NULL},
     {"ignore-set", 0, 0, G_OPTION_ARG_CALLBACK, &arguments_callback,
-        "List of variables that will be ignored from the header of SET", NULL},
+        "List of session variables that are not set on the connections, from the defaults and [myloader_session_variables], "
+        "and whose SET statements of the files are skipped",
+        NULL},
     {NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL}};
 
 static gboolean apply_no_schema(const gchar *value, GError **error)

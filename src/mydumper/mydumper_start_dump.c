@@ -485,14 +485,16 @@ static GHashTable *mydumper_initialize_hash_of_session_variables()
 
 static void detect_quote_character(MYSQL *conn)
 {
+  // Without SET statements, or with SQL_MODE in --ignore-set, the session does
+  // not have the SQL_MODE of the backup
+  gboolean   sql_mode_not_set = skip_set_statements || is_in_ignore_set_list("SQL_MODE");
   MYSQL_RES *res = m_store_result(conn, "SELECT FIND_IN_SET('ANSI', @@SQL_MODE) OR FIND_IN_SET('ANSI_QUOTES', @@SQL_MODE)",
-      skip_set_statements ? m_message : m_warning, "We were not able to determine ANSI mode", NULL);
+      sql_mode_not_set ? m_message : m_warning, "We were not able to determine ANSI mode", NULL);
   if (!res)
   {
-    // Without SET statements the session does not have the SQL_MODE of the
-    // backup, that SQL_MODE decides the quote character
+    // That SQL_MODE of the backup decides the quote character
     gboolean ansi = FALSE;
-    if (skip_set_statements && sql_mode)
+    if (sql_mode_not_set && sql_mode)
     {
       gchar **modes = g_strsplit_set(sql_mode, "', ", -1);
       for (gchar **mode = modes; *mode; mode++)
@@ -605,6 +607,8 @@ static MYSQL *create_main_connection()
     detect_sql_mode(conn);
     initialize_sql_mode(set_session_hash);
   }
+  // After sql_mode is taken: an ignored SQL_MODE is still the one of the backup
+  remove_ignore_set_session_from_hash(set_session_hash);
   refresh_set_session_from_hash(set_session, set_session_hash);
   refresh_set_global_from_hash(set_global, set_global_back, set_global_hash);
   // --skip-set-statements: servers without the variables of MySQL, like

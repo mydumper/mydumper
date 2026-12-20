@@ -94,35 +94,6 @@ void initialize_common()
   }
 }
 
-gboolean is_in_list(gchar *haystack, GList *list)
-{
-  GList *l = list;
-  while (l)
-  {
-    if (!g_ascii_strcasecmp(haystack, l->data))
-    {
-      return TRUE;
-    }
-    l = l->next;
-  }
-  return FALSE;
-}
-
-gboolean is_in_ignore_set_list(gchar *haystack)
-{
-  return is_in_list(haystack, ignore_set_list);
-}
-
-void remove_ignore_set_session_from_hash(GHashTable *set_session_hash)
-{
-  GList *l = ignore_set_list;
-  while (l)
-  {
-    g_hash_table_remove(set_session_hash, l->data);
-    l = l->next;
-  }
-}
-
 gboolean should_ignore_set_statement(GString *data)
 {
   if (skip_set_statements)

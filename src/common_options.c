@@ -280,6 +280,11 @@ gboolean common_arguments_callback(const gchar *option_name, const gchar *value,
     g_strfreev(tmp_ignore_errors_list);
     return TRUE;
   }
+  else if (!strcmp(option_name, "--ignore-set"))
+  {
+    add_to_ignore_set_list(value);
+    return TRUE;
+  }
   else if (!strcmp(option_name, "--source-data"))
   {
     parse_source_replica_options(value, &source_data);

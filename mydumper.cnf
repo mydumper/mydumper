@@ -154,12 +154,12 @@ max-threads-for-schema-creation=1
 # with
 #   test/adapt_backup_to_target.sh clickhouse:<version> <target> <directory>
 # of the source tree before restoring it into MySQL, Percona, MariaDB or TiDB.
-# ClickHouse has no locks, snapshots or binary log, and no SET of the
-# variables of MySQL: SQL_MODE, written in the backup, is the one of
-# [mydumper_session_variables_clickhouse]
+# ClickHouse has no locks, snapshots or binary log, and rejects the SET of
+# these variables of MySQL, which are not set on its connections. SQL_MODE,
+# written in the backup, is the one of [mydumper_session_variables_clickhouse]
 sync-thread-lock-mode=NO_LOCK
 source-data=-1
-skip-set-statements=1
+ignore-set=SQL_MODE,FOREIGN_KEY_CHECKS,CHARACTER_SET_RESULTS,INFORMATION_SCHEMA_STATS_EXPIRY
 skip-tz-utc=1
 ignore-engines=tokudb
 # No SHOW TABLE STATUS: the tables come from information_schema.TABLES, and
@@ -174,8 +174,8 @@ no-schema-checksums=1
 skip-database-checksums=1
 
 [mydumper_session_variables_clickhouse]
-# Written in the backup only, see skip-set-statements: the SQL_MODE that
-# ClickHouse reports has ANSI_QUOTES and is not the one of the backup
+# Written in the backup only, see ignore-set: the SQL_MODE that ClickHouse
+# reports has ANSI_QUOTES and is not the one of the backup
 SQL_MODE='NO_AUTO_VALUE_ON_ZERO'
 
 [myloader_clickhouse]

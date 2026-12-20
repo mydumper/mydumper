@@ -47,8 +47,6 @@ void     change_source(GKeyFile *kf, gchar *group, struct replication_statements
 gboolean get_command_and_basename(gchar *filename, gchar ***command, gchar **basename);
 gboolean m_filename_has_suffix(gchar const *str, gchar const *suffix);
 void     initialize_thread_data(struct thread_data *td, struct configuration *conf, enum thread_states status, guint thread_id, struct db_table *dbt);
-gboolean is_in_ignore_set_list(gchar *haystack);
-void     remove_ignore_set_session_from_hash(GHashTable *set_session_hash);
 void     execute_replication_commands(MYSQL *conn, gchar *statement, const gchar *message);
 gboolean should_ignore_set_statement(GString *data);
 gboolean target_supports_insert_history();
