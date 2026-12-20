@@ -13556,91 +13556,200 @@ jobs:
         command: |
           export MYSQL_TCP_PORT=${MYSQL_PORT_percona57}
           export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          export CLICKHOUSE_MYSQL_PORT=9004
           echo "Source (mydumper): percona57 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
-          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
-          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+          echo "Target (clickhouse-client, myloader for sakila): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf ./myloader
     - run:
         name: Backup from percona80 and restore into clickhouse
         when: always
         command: |
           export MYSQL_TCP_PORT=${MYSQL_PORT_percona80}
           export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          export CLICKHOUSE_MYSQL_PORT=9004
           echo "Source (mydumper): percona80 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
-          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
-          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+          echo "Target (clickhouse-client, myloader for sakila): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf ./myloader
     - run:
         name: Backup from percona84 and restore into clickhouse
         when: always
         command: |
           export MYSQL_TCP_PORT=${MYSQL_PORT_percona84}
           export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          export CLICKHOUSE_MYSQL_PORT=9004
           echo "Source (mydumper): percona84 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
-          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
-          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+          echo "Target (clickhouse-client, myloader for sakila): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf ./myloader
     - run:
         name: Backup from mysql97 and restore into clickhouse
         when: always
         command: |
           export MYSQL_TCP_PORT=${MYSQL_PORT_mysql97}
           export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          export CLICKHOUSE_MYSQL_PORT=9004
           echo "Source (mydumper): mysql97 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
-          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
-          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+          echo "Target (clickhouse-client, myloader for sakila): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf ./myloader
     - run:
         name: Backup from tidb and restore into clickhouse
         when: always
         command: |
           export MYSQL_TCP_PORT=${MYSQL_PORT_tidb}
           export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          export CLICKHOUSE_MYSQL_PORT=9004
           echo "Source (mydumper): tidb on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
-          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          echo "Target (clickhouse-client, myloader for sakila): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
           mysql --protocol=tcp -h ${MYSQL_HOST} -P ${MYSQL_TCP_PORT} -u root -e "INSERT IGNORE INTO mysql.tidb VALUES ('tikv_gc_safe_point', '20000101-00:00:00.000 +0000', 'CI: standalone TiDB has no GC worker')"
-          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf ./myloader
     - run:
         name: Backup from mariadb1006 and restore into clickhouse
         when: always
         command: |
           export MYSQL_TCP_PORT=${MYSQL_PORT_mariadb1006}
           export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          export CLICKHOUSE_MYSQL_PORT=9004
           echo "Source (mydumper): mariadb1006 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
-          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
-          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+          echo "Target (clickhouse-client, myloader for sakila): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf ./myloader
     - run:
         name: Backup from mariadb1011 and restore into clickhouse
         when: always
         command: |
           export MYSQL_TCP_PORT=${MYSQL_PORT_mariadb1011}
           export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          export CLICKHOUSE_MYSQL_PORT=9004
           echo "Source (mydumper): mariadb1011 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
-          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
-          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+          echo "Target (clickhouse-client, myloader for sakila): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf ./myloader
     - run:
         name: Backup from mariadb1104 and restore into clickhouse
         when: always
         command: |
           export MYSQL_TCP_PORT=${MYSQL_PORT_mariadb1104}
           export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          export CLICKHOUSE_MYSQL_PORT=9004
           echo "Source (mydumper): mariadb1104 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
-          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
-          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+          echo "Target (clickhouse-client, myloader for sakila): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf ./myloader
     - run:
         name: Backup from mariadb1108 and restore into clickhouse
         when: always
         command: |
           export MYSQL_TCP_PORT=${MYSQL_PORT_mariadb1108}
           export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          export CLICKHOUSE_MYSQL_PORT=9004
           echo "Source (mydumper): mariadb1108 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
-          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
-          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+          echo "Target (clickhouse-client, myloader for sakila): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf ./myloader
     - run:
         name: Backup from mariadb1203 and restore into clickhouse
         when: always
         command: |
           export MYSQL_TCP_PORT=${MYSQL_PORT_mariadb1203}
           export CLICKHOUSE_PORT=${CLICKHOUSE_PORT_clickhouse}
+          export CLICKHOUSE_MYSQL_PORT=9004
           echo "Source (mydumper): mariadb1203 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
-          echo "Target (clickhouse-client): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
-          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf
+          echo "Target (clickhouse-client, myloader for sakila): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf ./myloader
+    - run:
+        name: Backup from clickhouse and restore into percona57
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_percona57}
+          export CLICKHOUSE_MYSQL_PORT=9004
+          echo "Source (mydumper): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_MYSQL_PORT}"
+          echo "Target (myloader): percona57 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf
+    - run:
+        name: Backup from clickhouse and restore into percona80
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_percona80}
+          export CLICKHOUSE_MYSQL_PORT=9004
+          echo "Source (mydumper): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_MYSQL_PORT}"
+          echo "Target (myloader): percona80 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf
+    - run:
+        name: Backup from clickhouse and restore into percona84
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_percona84}
+          export CLICKHOUSE_MYSQL_PORT=9004
+          echo "Source (mydumper): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_MYSQL_PORT}"
+          echo "Target (myloader): percona84 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf
+    - run:
+        name: Backup from clickhouse and restore into mysql97
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_mysql97}
+          export CLICKHOUSE_MYSQL_PORT=9004
+          echo "Source (mydumper): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_MYSQL_PORT}"
+          echo "Target (myloader): mysql97 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf
+    - run:
+        name: Backup from clickhouse and restore into mysql_innovation
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_mysql_innovation}
+          export CLICKHOUSE_MYSQL_PORT=9004
+          echo "Source (mydumper): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_MYSQL_PORT}"
+          echo "Target (myloader): mysql_innovation on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf
+    - run:
+        name: Backup from clickhouse and restore into mariadb1006
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_mariadb1006}
+          export CLICKHOUSE_MYSQL_PORT=9004
+          echo "Source (mydumper): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_MYSQL_PORT}"
+          echo "Target (myloader): mariadb1006 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf
+    - run:
+        name: Backup from clickhouse and restore into mariadb1011
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_mariadb1011}
+          export CLICKHOUSE_MYSQL_PORT=9004
+          echo "Source (mydumper): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_MYSQL_PORT}"
+          echo "Target (myloader): mariadb1011 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf
+    - run:
+        name: Backup from clickhouse and restore into mariadb1104
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_mariadb1104}
+          export CLICKHOUSE_MYSQL_PORT=9004
+          echo "Source (mydumper): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_MYSQL_PORT}"
+          echo "Target (myloader): mariadb1104 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf
+    - run:
+        name: Backup from clickhouse and restore into mariadb1108
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_mariadb1108}
+          export CLICKHOUSE_MYSQL_PORT=9004
+          echo "Source (mydumper): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_MYSQL_PORT}"
+          echo "Target (myloader): mariadb1108 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf
+    - run:
+        name: Backup from clickhouse and restore into mariadb1203
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_mariadb1203}
+          export CLICKHOUSE_MYSQL_PORT=9004
+          echo "Source (mydumper): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_MYSQL_PORT}"
+          echo "Target (myloader): mariadb1203 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf
+    - run:
+        name: Backup from clickhouse and restore into mariadb_rolling
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_mariadb_rolling}
+          export CLICKHOUSE_MYSQL_PORT=9004
+          echo "Source (mydumper): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_MYSQL_PORT}"
+          echo "Target (myloader): mariadb_rolling on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf
 
   build_el7_mysql80_aarch64:
     executor: el7

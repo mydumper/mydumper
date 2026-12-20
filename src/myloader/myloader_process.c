@@ -277,6 +277,14 @@ void process_tablespace_filename(char *filename)
   g_async_queue_push(_conf->database_queue, new_control_job(JOB_RESTORE, rj, NULL));
 }
 
+// A SET statement without the /*!40101 ... */ of MySQL
+static gboolean is_plain_set_statement(const gchar *statement)
+{
+  while (g_ascii_isspace(*statement))
+    statement++;
+  return g_ascii_strncasecmp(statement, "SET ", 4) == 0;
+}
+
 static gboolean parse_create_table_from_file(struct db_table *dbt, gchar *filename)
 {
   void    *infile;
@@ -377,8 +385,9 @@ static gboolean parse_create_table_from_file(struct db_table *dbt, gchar *filena
           GString *alter_table_statement = g_string_sized_new(512);
           GString *alter_table_constraint_statement = g_string_sized_new(512);
           g_string_set_size(alter_table_statement, 0);
-          // Check if it is a /*!40  SET
-          if (g_strrstr(data->str, "/*!40"))
+          // Check if it is a /*!40  SET, or a plain SET, as in the backups
+          // of servers that are not MySQL-like, like ClickHouse
+          if (g_strrstr(data->str, "/*!40") || is_plain_set_statement(data->str))
           {
             if (!should_ignore_set_statement(data))
             {
@@ -444,7 +453,7 @@ static gboolean parse_create_table_from_file(struct db_table *dbt, gchar *filena
         else
         {
           // Honor --ignore-set also when no key optimization is done (e.g. --optimize-keys=SKIP)
-          if (!(g_str_has_prefix(data->str, "/*!") && should_ignore_set_statement(data)))
+          if (!((g_str_has_prefix(data->str, "/*!") || is_plain_set_statement(data->str)) && should_ignore_set_statement(data)))
           {
             if (table_option_modifier && g_str_has_prefix(data->str, "CREATE TABLE "))
               table_option_modifier(data);

@@ -279,6 +279,17 @@ static void check_strict_config_leftovers(GKeyFile *kf, const gchar *group, gcha
 // line's context would therefore free strings set by earlier parses, which the
 // program may already have freed or replaced: a double free (issue #2302). A
 // new context only reverts what this section set.
+// TRUE for -1, -20...: passed as --key=value by parse_key_file_group()
+static gboolean is_negative_integer(const gchar *value)
+{
+  if (value == NULL || value[0] != '-' || !value[1])
+    return FALSE;
+  for (const gchar *c = value + 1; *c; c++)
+    if (!g_ascii_isdigit(*c))
+      return FALSE;
+  return TRUE;
+}
+
 void parse_key_file_group(GKeyFile *kf, const gchar *group)
 {
   g_assert(new_option_context != NULL);
@@ -301,11 +312,18 @@ void parse_key_file_group(GKeyFile *kf, const gchar *group)
         trace("[%s] %s is not applied: --%s is on the command line", group, keys[i], keys[i]);
       else if (g_strcmp0("host", keys[i]) && g_strcmp0("user", keys[i]) && g_strcmp0("password", keys[i]))
       {
-        list = g_slist_append(list, g_strdup_printf("--%s", keys[i]));
-        g_string_append_printf(new_list, "--%s", keys[i]);
         gchar *value = g_strdup(g_key_file_get_value(kf, group, keys[i], &error));
-        if (value != NULL)
-          list = g_slist_append(list, g_strdup(value));
+        g_string_append_printf(new_list, "--%s", keys[i]);
+        // A negative number would be read as an option, and an optional
+        // argument (like source-data=-1) is only taken after '='
+        if (is_negative_integer(value))
+          list = g_slist_append(list, g_strdup_printf("--%s=%s", keys[i], value));
+        else
+        {
+          list = g_slist_append(list, g_strdup_printf("--%s", keys[i]));
+          if (value != NULL)
+            list = g_slist_append(list, g_strdup(value));
+        }
       }
     }
     gint    slen = g_slist_length(list) + 2;

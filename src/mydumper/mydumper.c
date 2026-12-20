@@ -102,6 +102,7 @@ void print_defaults_arguments()
   print_list("regex", regex_list, NULL);
   print_string("database", source_db);
   print_string("ignore-engines", ignore_engines_str);
+  print_bool("use-information-schema", use_information_schema);
   print_string("where", where_option);
   print_int("updated-since", updated_since, updated_since == 0);
   print_string("partition-regex", partition_regex);
@@ -188,6 +189,8 @@ void print_defaults_arguments()
   print_bool("complete-insert", complete_insert);
   print_bool("system-versioning-history", system_versioning_history);
   print_bool("hex-blob", hex_blob);
+  print_bool("skip-set-statements", skip_set_statements);
+  print_bool("skip-column-type-check", skip_column_type_check);
   print_bool("skip-definer", skip_definer);
   print_string("replace-definer", replace_definer);
   print_int("statement-size", statement_size, FALSE);

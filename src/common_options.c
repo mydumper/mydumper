@@ -76,8 +76,8 @@ guint    max_threads_per_table = 0;  // Initialized in check_num_threads()
 
 enum source_control_command source_control_command = TRADITIONAL;
 
-struct replication_settings source_data = {FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE};
-struct replication_settings replica_data = {FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE};
+struct replication_settings source_data = {FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE};
+struct replication_settings replica_data = {FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE};
 
 gchar *throttle_variable = NULL;
 guint  throttle_value = 0;
@@ -88,6 +88,14 @@ GList *optimize_key_engines = NULL;
 
 void parse_source_replica_options(const gchar *value, struct replication_settings *rep_set)
 {
+  // -1: servers without binary log, like ClickHouse. The other values
+  // clear it, so the last one given wins
+  rep_set->skip_position = value && !strcmp(value, "-1");
+  if (rep_set->skip_position)
+  {
+    rep_set->enabled = FALSE;
+    return;
+  }
   rep_set->enabled = TRUE;
   if (value)
   {
@@ -296,7 +304,9 @@ GOptionEntry first_common_entries[] = {
 
 GOptionEntry common_entries[] = {
     {"source-data", 0, G_OPTION_FLAG_OPTIONAL_ARG, G_OPTION_ARG_CALLBACK, &common_arguments_callback,
-        "It will include the options in the metadata file, to allow myloader to establish replication", NULL},
+        "It will include the options in the metadata file, to allow myloader to establish replication. "
+        "-1: the source position is neither read nor written, for servers without binary log",
+        NULL},
     {"threads", 't', G_OPTION_FLAG_OPTIONAL_ARG, G_OPTION_ARG_CALLBACK, &common_arguments_callback,
         "Number of threads to use. Without value or 0 means to use the number of CPUs. "
         "Default: 80% of the CPUs, Minimum: 2. "

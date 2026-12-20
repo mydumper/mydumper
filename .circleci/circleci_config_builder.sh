@@ -158,6 +158,7 @@ ch=clickhouse
 all_clickhouse[${ch}_0]="$ch"
 all_clickhouse[${ch}_1]="clickhouse/clickhouse-server:${clickhouse_version}"
 all_clickhouse[${ch}_2]=9000
+all_clickhouse[${ch}_4]=9004
 # Latest track: catches issues with the next ClickHouse release early. It runs
 # next to the pinned server, so every port it opens by default is moved.
 ch=clickhouse_latest
@@ -165,11 +166,13 @@ all_clickhouse[${ch}_0]="$ch"
 all_clickhouse[${ch}_1]="clickhouse/clickhouse-server:latest"
 all_clickhouse[${ch}_2]=9100
 all_clickhouse[${ch}_3]="[--, --tcp_port=9100, --http_port=8223, --mysql_port=9104, --postgresql_port=9105, --interserver_http_port=9109]"
+all_clickhouse[${ch}_4]=9104
 
 #_0: name
 #_1: docker image
 #_2: native protocol port
 #_3: server command, when the image default can not be used
+#_4: MySQL protocol port, where mydumper dumps from and myloader restores into
 
 # Test executors (<os>_<vendor>) that also have the pinned ClickHouse server,
 # so ctest runs the clickhouse_format test instead of skipping it. MariaDB
@@ -1379,7 +1382,8 @@ EOF
   done
 done
 # Migrations into ClickHouse: from every source server, a --format=CLICKHOUSE
-# dump imported with clickhouse-client (test/test_clickhouse_format.sh)
+# dump imported with clickhouse-client (test/test_clickhouse_format.sh); with
+# myloader, which creates its tables, sakila too
 for source_vendor in ${all_databases_vendors[@]}
 do
   [[ " ${all_databases_target_only[*]} " == *" ${source_vendor} "* ]] && continue
@@ -1394,8 +1398,9 @@ do
         command: |
           export MYSQL_TCP_PORT=\${MYSQL_PORT_${source_db}}
           export CLICKHOUSE_PORT=\${CLICKHOUSE_PORT_${target_db}}
+          export CLICKHOUSE_MYSQL_PORT=${all_clickhouse[${ch}_4]}
           echo "Source (mydumper): ${source_db} on \${MYSQL_HOST}:\${MYSQL_TCP_PORT}"
-          echo "Target (clickhouse-client): ${target_db} on \${CLICKHOUSE_HOST}:\${CLICKHOUSE_PORT}"
+          echo "Target (clickhouse-client, myloader for sakila): ${target_db} on \${CLICKHOUSE_HOST}:\${CLICKHOUSE_PORT}"
 EOF
     # As in test_mydumper.sh: the standalone TiDB has no GC worker, and
     # mydumper needs a GC safe point to read at a tidb_snapshot
@@ -1403,7 +1408,32 @@ EOF
     then
         echo "          mysql --protocol=tcp -h \${MYSQL_HOST} -P \${MYSQL_TCP_PORT} -u root -e \"INSERT IGNORE INTO mysql.tidb VALUES ('tikv_gc_safe_point', '20000101-00:00:00.000 +0000', 'CI: standalone TiDB has no GC worker')\""
     fi
-    echo "          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf"
+    echo "          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_format.sh ./mydumper ./mydumper.cnf ./myloader"
+  done
+done
+# Migrations from ClickHouse: into every server, sakila goes into ClickHouse,
+# mydumper dumps it from ClickHouse (MySQL protocol port, [mydumper_clickhouse]),
+# adapt_backup_to_target.sh adapts the backup and myloader restores it, and the
+# values must be the ones of the original (test/test_clickhouse_adapt_backup.sh)
+for ch in ${all_databases_clickhouse[@]}
+do
+  source_db=${all_clickhouse[${ch}_0]}
+  for target_vendor in ${all_databases_vendors[@]}
+  do
+    # Not into TiDB yet: #2477
+    [ "${target_vendor}" = tidb ] && continue
+    target_db=${all_vendors[${target_vendor}_0]}
+    cat <<EOF
+    - run:
+        name: Backup from ${source_db} and restore into ${target_db}
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=\${MYSQL_PORT_${target_db}}
+          export CLICKHOUSE_MYSQL_PORT=${all_clickhouse[${ch}_4]}
+          echo "Source (mydumper): ${source_db} on \${CLICKHOUSE_HOST}:\${CLICKHOUSE_MYSQL_PORT}"
+          echo "Target (myloader): ${target_db} on \${MYSQL_HOST}:\${MYSQL_TCP_PORT}"
+EOF
+    echo "          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf"
   done
 done
 echo

@@ -148,6 +148,36 @@ table-engine-for-view-dependency=InnoDB
 [myloader_google_8]
 max-threads-for-schema-creation=1
 
+[mydumper_clickhouse]
+# Dumping from ClickHouse through its MySQL protocol port (9004 by default).
+# The schema files hold the CREATE statements of ClickHouse: adapt the backup
+# with
+#   test/adapt_backup_to_target.sh clickhouse:<version> <target> <directory>
+# of the source tree before restoring it into MySQL, Percona, MariaDB or TiDB.
+# ClickHouse has no locks, snapshots or binary log, and no SET of the
+# variables of MySQL: SQL_MODE, written in the backup, is the one of
+# [mydumper_session_variables_clickhouse]
+sync-thread-lock-mode=NO_LOCK
+source-data=-1
+skip-set-statements=1
+skip-tz-utc=1
+ignore-engines=tokudb
+# No SHOW TABLE STATUS: the tables come from information_schema.TABLES, and
+# the SHOW CREATE statements are read as ClickHouse sends them
+use-information-schema=1
+# information_schema.COLUMNS has the ClickHouse types (UInt32, String, ...)
+skip-column-type-check=1
+# The views are in the SQL of ClickHouse, and the checksums of MySQL can not
+# be computed on it
+no-views=1
+no-schema-checksums=1
+skip-database-checksums=1
+
+[mydumper_session_variables_clickhouse]
+# Written in the backup only, see skip-set-statements: the SQL_MODE that
+# ClickHouse reports has ANSI_QUOTES and is not the one of the backup
+SQL_MODE='NO_AUTO_VALUE_ON_ZERO'
+
 [myloader_clickhouse]
 # Restoring into ClickHouse through its MySQL protocol port (9004 by default),
 # a dump taken with format=CLICKHOUSE and fields-enclosed-by=' (see the
