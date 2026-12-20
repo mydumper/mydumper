@@ -165,7 +165,7 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
       nmax = strtoll(mr->row[1], NULL, 10);
 
       gboolean unsign = fields[0].flags & UNSIGNED_FLAG;
-      guint64  gap_btwn_min_max = unsign ? gint64_abs(unmax - unmin) : gint64_abs(nmax - nmin);
+      guint64  gap_btwn_min_max = unsign ? unmax - unmin : signed_distance(nmin, nmax);
 
       // If !(gap_btwn_min_max > min_chunk_step_size), then there is no need to split the table.
       if (gap_btwn_min_max > dbt->min_chunk_step_size)
@@ -213,19 +213,9 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
         trace("starting_chunk_step_size: `%s`.`%s` %d", dbt->database->source_database, dbt->table, _starting_chunk_step_size);
         g_assert(_starting_chunk_step_size > 0);
 
+        // With a fixed step, the chunks start at multiples of the step: the
+        // first one ends where the chunk of the minimum ends
         csi = new_integer_step_item(TRUE, prefix, field, unsign, type, 0, dbt->is_fixed_length, _starting_chunk_step_size, dbt->min_chunk_step_size, dbt->max_chunk_step_size, 0, FALSE, FALSE, NULL, position, dbt->multicolumn, rows);
-
-        if (csi->chunk_step->integer_step.is_step_fixed_length)
-        {
-          if (csi->chunk_step->integer_step.is_unsigned)
-          {
-            csi->chunk_step->integer_step.type.unsign.min = (csi->chunk_step->integer_step.type.unsign.min / csi->chunk_step->integer_step.step) * csi->chunk_step->integer_step.step;
-          }
-          else
-          {
-            csi->chunk_step->integer_step.type.sign.min = (csi->chunk_step->integer_step.type.sign.min / csi->chunk_step->integer_step.step) * csi->chunk_step->integer_step.step;
-          }
-        }
       }
       break;
     case MYSQL_TYPE_STRING:

@@ -64,6 +64,7 @@ struct integer_step
 };
 
 guint64                 gint64_abs(gint64 a);
+guint64                 signed_distance(gint64 lo, gint64 hi);
 struct chunk_step_item *new_integer_step_item(gboolean include_null, GString *prefix, gchar *field, gboolean is_unsigned, union type type, guint deep, gboolean is_step_fixed_length, guint64 step, guint64 min_css, guint64 max_css, guint64 number, gboolean check_min, gboolean check_max, struct chunk_step_item *next, guint position, gboolean multicolumn, guint64 rows_in_explain);
 void                    free_integer_step(union chunk_step *cs);
 struct chunk_step_item *get_next_integer_chunk(struct db_table *dbt);
