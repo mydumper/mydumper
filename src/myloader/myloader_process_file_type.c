@@ -166,10 +166,10 @@ void *process_file_type_worker(void *data)
         break;
       case SCHEMA_CREATE:
       {
-        gboolean target_defined = process_database_filename(fti->filename);  // pushed to database_queue
+        gboolean remove_file = process_database_filename(fti->filename);  // pushed to database_queue
         g_atomic_int_inc(&schema_processed_counter);
         // the schema-create file is not needed when -B defines the target database
-        if (target_defined)
+        if (remove_file)
         {
           trace("trying to remove: %s", fti->filename);
           m_remove(directory, fti->filename);

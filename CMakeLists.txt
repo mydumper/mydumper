@@ -328,6 +328,11 @@ add_test(NAME mysql_schema_to_clickhouse
 # skipped without one.
 add_test(NAME stream_load_data_deadlock
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_stream_load_data_deadlock.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# A --stream restore with -B removes the schema-create file of a database
+# dumped as mydumper_<n> once, without "Remove failed" (issue #2467). Needs a
+# MySQL-compatible server; skipped without one.
+add_test(NAME stream_schema_create_remove
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_stream_schema_create_remove.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 
 # An ALTER TABLE during a --sync-thread-lock-mode LOCK_ALL --trx-tables dump
 # must not hang the dump, the ALTER and the queries on the table (issue #2420).

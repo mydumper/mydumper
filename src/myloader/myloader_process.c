@@ -562,17 +562,24 @@ static gchar *get_database_name_from_content(gchar *filename, GString **out_cont
   return target_database;
 }
 
+/* @return TRUE if the file is still to be removed: -B defines the target
+   database, so the file is not executed, and it was not opened, which removes
+   it in --stream mode (issue #2467) */
 gboolean process_database_filename(char *filename)
 {
   gchar   *db_kname, *db_vname;
   GString *db_content = NULL;
+  gboolean opened = FALSE;
   db_vname = db_kname = get_database_name_from_filename(filename);
 
   if (db_kname != NULL)
   {
     if (g_str_has_prefix(db_kname, "mydumper_"))
+    {
+      opened = TRUE;
       db_vname = get_database_name_from_content(g_build_filename(directory, filename, NULL),
           &db_content);
+    }
     if (!db_vname)
       m_critical("It was not possible to process db content in file: %s", filename);
   }
@@ -592,7 +599,7 @@ gboolean process_database_filename(char *filename)
     _database->checksum.event = NULL;
     if (db_content)
       g_string_free(db_content, TRUE);
-    return _database->target_defined;
+    return _database->target_defined && !opened;
   }
 
   if (!_database->target_defined)
@@ -610,7 +617,7 @@ gboolean process_database_filename(char *filename)
     if (db_content)
       g_string_free(db_content, TRUE);
   }
-  return _database->target_defined;
+  return _database->target_defined && !opened;
 }
 
 gboolean process_schema_sequence_filename(gchar *filename)
