@@ -344,6 +344,11 @@ set_tests_properties(alter_during_lock_all_dump_skip_ddl_locks PROPERTIES
 # compatible server; skipped without one.
 add_test(NAME split_string_pk_rows
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_split_string_pk_rows.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# --rows must finish, and dump every row once, on integer primary keys that
+# reach the ends of their types (issue #2466). Needs a MySQL-compatible
+# server; skipped without one.
+add_test(NAME integer_pk_type_limits
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_integer_pk_type_limits.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # myloader --checkpoint-file --resume continues a restore killed while data
 # files were being loaded, without losing or duplicating rows. Needs a
 # MySQL-compatible server; skipped without one.

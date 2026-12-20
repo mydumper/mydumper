@@ -54,6 +54,111 @@ guint64 gint64_abs(gint64 a)
   return -a;
 }
 
+/* The minimum, cursor and maximum of a step can be the ends of their type, so
+ * the arithmetic on them must not overflow (#2466) */
+
+// hi - lo, for lo <= hi, which can be above G_MAXINT64
+guint64 signed_distance(gint64 lo, gint64 hi)
+{
+  return (guint64)hi - (guint64)lo;
+}
+
+static guint64 distance_to_max(struct integer_step *ics, gboolean from_cursor)
+{
+  if (ics->is_unsigned)
+    return ics->type.unsign.max - (from_cursor ? ics->type.unsign.cursor : ics->type.unsign.min);
+  return signed_distance(from_cursor ? ics->type.sign.cursor : ics->type.sign.min, ics->type.sign.max);
+}
+
+static gboolean is_empty_range(struct integer_step *ics)
+{
+  return ics->is_unsigned ? ics->type.unsign.min > ics->type.unsign.max : ics->type.sign.min > ics->type.sign.max;
+}
+
+// Leaves min above max without computing max + 1, which can overflow
+static void set_integer_step_finished(struct integer_step *ics)
+{
+  if (ics->is_unsigned)
+  {
+    if (ics->type.unsign.max == G_MAXUINT64)
+    {
+      ics->type.unsign.min = ics->type.unsign.max;
+      ics->type.unsign.max--;
+    }
+    else
+      ics->type.unsign.min = ics->type.unsign.max + 1;
+    ics->type.unsign.cursor = ics->type.unsign.max;
+  }
+  else
+  {
+    if (ics->type.sign.max == G_MAXINT64)
+    {
+      ics->type.sign.min = ics->type.sign.max;
+      ics->type.sign.max--;
+    }
+    else
+      ics->type.sign.min = ics->type.sign.max + 1;
+    ics->type.sign.cursor = ics->type.sign.max;
+  }
+}
+
+/* A fixed step splits the values in chunks of step values, from a multiple of
+ * step to the value before the next one, also for negative values: the
+ * division rounds down, not toward zero */
+
+static gint64 floor_div_signed(gint64 value, guint64 step)
+{
+  gint64 q = value / (gint64)step;
+  return value % (gint64)step < 0 ? q - 1 : q;
+}
+
+// From the first value of the chunk of value to value
+static guint64 fixed_step_offset(struct integer_step *ics, guint64 unsigned_value, gint64 signed_value)
+{
+  if (ics->is_unsigned)
+    return unsigned_value % ics->step;
+  gint64 r = signed_value % (gint64)ics->step;
+  return r < 0 ? (guint64)(r + (gint64)ics->step) : (guint64)r;
+}
+
+// How many chunks there are from the chunk of the minimum or the cursor to
+// the chunk of the maximum
+static guint64 fixed_step_chunks_to_max(struct integer_step *ics, gboolean from_cursor)
+{
+  if (ics->is_unsigned)
+    return ics->type.unsign.max / ics->step - (from_cursor ? ics->type.unsign.cursor : ics->type.unsign.min) / ics->step;
+  return (guint64)floor_div_signed(ics->type.sign.max, ics->step) - (guint64)floor_div_signed(from_cursor ? ics->type.sign.cursor : ics->type.sign.min, ics->step);
+}
+
+// The file number of the chunk of the minimum: as the chunks are
+// consecutive, so are their numbers, wrapping around
+static guint64 fixed_step_part(struct integer_step *ics)
+{
+  if (ics->is_unsigned)
+    return ics->type.unsign.min / ics->step + 1;
+  return (guint64)floor_div_signed(ics->type.sign.min, ics->step) + 1;
+}
+
+// Sets the cursor step - 1 values after the minimum, or for a fixed step at
+// the end of the chunk of the minimum, and not after the maximum
+static void set_cursor_by_step(struct integer_step *ics, guint64 step)
+{
+  guint64 room = step > 0 ? step - 1 : 0;
+  if (ics->is_step_fixed_length)
+    room -= fixed_step_offset(ics, ics->type.unsign.min, ics->type.sign.min);
+  if (distance_to_max(ics, FALSE) <= room)
+  {
+    if (ics->is_unsigned)
+      ics->type.unsign.cursor = ics->type.unsign.max;
+    else
+      ics->type.sign.cursor = ics->type.sign.max;
+  }
+  else if (ics->is_unsigned)
+    ics->type.unsign.cursor = ics->type.unsign.min + room;
+  else
+    ics->type.sign.cursor = (gint64)((guint64)ics->type.sign.min + room);
+}
+
 static void initialize_integer_step(union chunk_step *cs, gboolean is_unsigned, union type type, gboolean is_step_fixed_length, guint64 step, guint64 min_css, guint64 max_css, gboolean check_min, gboolean check_max, guint64 rows_in_explain)
 {
   cs->integer_step.is_unsigned = is_unsigned;
@@ -65,7 +170,6 @@ static void initialize_integer_step(union chunk_step *cs, gboolean is_unsigned, 
     cs->integer_step.type.unsign.cursor = cs->integer_step.type.unsign.min;
     cs->integer_step.type.unsign.max = type.unsign.max;
     cs->integer_step.step = step;
-    cs->integer_step.estimated_remaining_steps = (cs->integer_step.type.unsign.max - cs->integer_step.type.unsign.min) / cs->integer_step.step;
   }
   else
   {
@@ -73,8 +177,8 @@ static void initialize_integer_step(union chunk_step *cs, gboolean is_unsigned, 
     cs->integer_step.type.sign.cursor = cs->integer_step.type.sign.min;
     cs->integer_step.type.sign.max = type.sign.max;
     cs->integer_step.step = step;
-    cs->integer_step.estimated_remaining_steps = (cs->integer_step.type.sign.max - cs->integer_step.type.sign.min) / cs->integer_step.step;
   }
+  cs->integer_step.estimated_remaining_steps = step > 0 ? distance_to_max(&cs->integer_step, FALSE) / step : 1;
   cs->integer_step.is_step_fixed_length = is_step_fixed_length;
   cs->integer_step.check_max = check_max;
   cs->integer_step.check_min = check_min;
@@ -187,37 +291,21 @@ struct chunk_step_item *split_chunk_step(struct chunk_step_item *csi)
 
   if (ics->is_step_fixed_length)
   {
+    // The new chunk starts at the chunk halfway from the one of the minimum,
+    // or of the cursor, to the one of the maximum
+    guint64 chunks = fixed_step_chunks_to_max(ics, csi->status == DUMPING_CHUNK);
+    if (chunks == 0)
+      return NULL;
+    guint64 jump = ics->step * (chunks / 2 + 1) - fixed_step_offset(ics, type.unsign.min, type.sign.min);
     if (ics->is_unsigned)
     {
-      new_minmax_unsigned = (type.unsign.min / ics->step) * ics->step + ics->step *
-                                                                            ((((ics->type.unsign.max / ics->step) -
-                                                                                  (type.unsign.min / ics->step)) /
-                                                                                 2) +
-                                                                                1);
-
-      if ((type.unsign.min / ics->step) == (new_minmax_unsigned / ics->step))
-        return NULL;
-
-      if (new_minmax_unsigned == type.unsign.min)
-        return NULL;
-
+      new_minmax_unsigned = type.unsign.min + jump;
       type.unsign.min = new_minmax_unsigned;
-      part = type.unsign.min / csi->chunk_step->integer_step.step + 1;
     }
     else
     {
-      new_minmax_signed = (type.sign.min / ics->step) * ics->step + (signed)ics->step *
-                                                                        ((((ics->type.sign.max / (signed)ics->step) -
-                                                                              (type.sign.min / (signed)ics->step)) /
-                                                                             2) +
-                                                                            1);
-      if ((type.sign.min / ics->step) == (new_minmax_signed / ics->step))
-        return NULL;
-      if (new_minmax_signed == type.sign.min)
-        return NULL;
-      //      trace("Signed Chunk split like this: min: %"G_GINT64_FORMAT " | Mid: %"G_GINT64_FORMAT" | max: %"G_GINT64_FORMAT, type.sign.min, new_minmax_signed, type.sign.max);
+      new_minmax_signed = (gint64)((guint64)type.sign.min + jump);
       type.sign.min = new_minmax_signed;
-      part = type.sign.min / csi->chunk_step->integer_step.step + 1;
     }
   }
   else
@@ -225,14 +313,14 @@ struct chunk_step_item *split_chunk_step(struct chunk_step_item *csi)
     part += pow(2, csi->deep);
     if (ics->is_unsigned)
     {
-      new_minmax_unsigned = type.unsign.min + ics->type.unsign.max / 2 - type.unsign.min / 2;
+      new_minmax_unsigned = type.unsign.min + (ics->type.unsign.max / 2 - type.unsign.min / 2);
       if (new_minmax_unsigned == type.unsign.min)
         new_minmax_unsigned++;
       type.unsign.min = new_minmax_unsigned;
     }
     else
     {
-      new_minmax_signed = type.sign.min + ics->type.sign.max / 2 - type.sign.min / 2;
+      new_minmax_signed = type.sign.min + (ics->type.sign.max / 2 - type.sign.min / 2);
       if (new_minmax_signed == type.sign.min)
         new_minmax_signed++;
       type.sign.min = new_minmax_signed;
@@ -242,6 +330,8 @@ struct chunk_step_item *split_chunk_step(struct chunk_step_item *csi)
   // print_type(&type, ics->is_unsigned);
   new_csi = new_integer_step_item(FALSE, NULL, csi->field, csi->chunk_step->integer_step.is_unsigned, type, csi->deep + 1, csi->chunk_step->integer_step.is_step_fixed_length, csi->chunk_step->integer_step.step, csi->chunk_step->integer_step.min_chunk_step_size, csi->chunk_step->integer_step.max_chunk_step_size, part, TRUE, TRUE /*csi->chunk_step->integer_step.check_max*/, NULL, csi->position, csi->multicolumn, 0);
   new_csi->status = ASSIGNED;
+  if (ics->is_step_fixed_length)
+    new_csi->part = fixed_step_part(&new_csi->chunk_step->integer_step);
 
   csi->chunk_step->integer_step.check_max = TRUE;
   if (ics->is_unsigned)
@@ -272,18 +362,22 @@ gboolean has_only_one_level(struct chunk_step_item *csi)
 
 static gboolean is_splitable(struct chunk_step_item *csi)
 {
-  return (!csi->chunk_step->integer_step.is_step_fixed_length && ((csi->chunk_step->integer_step.is_unsigned && (csi->chunk_step->integer_step.type.unsign.cursor < csi->chunk_step->integer_step.type.unsign.max && ((csi->status == DUMPING_CHUNK && (csi->chunk_step->integer_step.type.unsign.max - csi->chunk_step->integer_step.type.unsign.cursor) >= csi->chunk_step->integer_step.step  // As this chunk is dumping data, another thread can continue with the remaining rows
-                                                                                                                                                                                                                          ) ||
-                                                                                                                                                                                                                         (csi->status == ASSIGNED && (csi->chunk_step->integer_step.type.unsign.max - csi->chunk_step->integer_step.type.unsign.min) >= csi->chunk_step->integer_step.step  // As this chunk is going to process another step, another thread can continue with the remaining rows
-                                                                                                                                                                                                                             )))) ||
-                                                                     (!csi->chunk_step->integer_step.is_unsigned && (csi->chunk_step->integer_step.type.sign.cursor < csi->chunk_step->integer_step.type.sign.max                                                                                            // it is not the last chunk
-                                                                                                                        && ((csi->status == DUMPING_CHUNK && gint64_abs(csi->chunk_step->integer_step.type.sign.max - csi->chunk_step->integer_step.type.sign.cursor) >= csi->chunk_step->integer_step.step  // As this chunk is dumping data, another thread can continue with the remaining rows
-                                                                                                                                ) ||
-                                                                                                                               (csi->status == ASSIGNED && gint64_abs(csi->chunk_step->integer_step.type.sign.max - csi->chunk_step->integer_step.type.sign.min) >= csi->chunk_step->integer_step.step  // As this chunk is going to process another step, another thread can continue with the remaining rows
-                                                                                                                                   )))))) ||
-         (csi->chunk_step->integer_step.is_step_fixed_length && csi->chunk_step->integer_step.step > 0 && ((csi->chunk_step->integer_step.is_unsigned && csi->chunk_step->integer_step.type.unsign.max / csi->chunk_step->integer_step.step > csi->chunk_step->integer_step.type.unsign.min / csi->chunk_step->integer_step.step + 1) || (!csi->chunk_step->integer_step.is_unsigned && csi->chunk_step->integer_step.type.sign.max / csi->chunk_step->integer_step.step > csi->chunk_step->integer_step.type.sign.min / csi->chunk_step->integer_step.step + 1)
-
-                                                                                                                  ));
+  struct integer_step *ics = &(csi->chunk_step->integer_step);
+  if (is_empty_range(ics))
+    return FALSE;
+  if (ics->is_step_fixed_length)
+    // There is a chunk between the one of the minimum and the one of the maximum
+    return ics->step > 0 && fixed_step_chunks_to_max(ics, FALSE) > 1;
+  // It is not the last chunk
+  if (ics->is_unsigned ? ics->type.unsign.cursor >= ics->type.unsign.max : ics->type.sign.cursor >= ics->type.sign.max)
+    return FALSE;
+  // As this chunk is dumping data, another thread can continue with the remaining rows
+  if (csi->status == DUMPING_CHUNK)
+    return distance_to_max(ics, TRUE) >= ics->step;
+  // As this chunk is going to process another step, another thread can continue with the remaining rows
+  if (csi->status == ASSIGNED)
+    return distance_to_max(ics, FALSE) >= ics->step;
+  return FALSE;
 }
 
 static gboolean is_last_step(struct chunk_step_item *csi)
@@ -658,14 +752,7 @@ guint process_integer_chunk_step(struct table_job *tj, struct chunk_step_item *c
     if (!c_min && !c_max)
     {
       trace("Thread %d: I-Chunk 1: both min and max doesn't exists. No need to continue with this job", td->thread_id);
-      if (cs->integer_step.is_unsigned)
-      {
-        cs->integer_step.type.unsign.min = cs->integer_step.type.unsign.max + 1;
-      }
-      else
-      {
-        cs->integer_step.type.sign.min = cs->integer_step.type.sign.max + 1;
-      }
+      set_integer_step_finished(&cs->integer_step);
       if (csi->position == 0)
         close_table_job_files(tj);
       goto end_process;
@@ -679,6 +766,19 @@ guint process_integer_chunk_step(struct table_job *tj, struct chunk_step_item *c
       g_string_free(_where, TRUE);
     }
   }
+  else if (cs->integer_step.check_min)
+  {
+    // The last chunk had no rows: instead of a query for each of the empty
+    // chunks up to the next value, continue from the chunk of that value
+    // (#2466)
+    cs->integer_step.check_min = FALSE;
+    if (!update_integer_min(td->thrconn, tj->dbt, csi))
+    {
+      trace("Thread %d: I-Chunk 1: No more rows on the fixed step", td->thread_id);
+      set_integer_step_finished(&cs->integer_step);
+      goto end_process;
+    }
+  }
   trace("Thread %d: I-Chunk 1: step %d rows %d", td->thread_id, cs->integer_step.step, cs->integer_step.rows_in_explain);
   // Stage 2: Setting the step size if multicolumn pk is found
 
@@ -688,29 +788,19 @@ guint process_integer_chunk_step(struct table_job *tj, struct chunk_step_item *c
     guint   local_max_split_of_step_in_integer_chunk = 0;
   retry:
     // We are setting cursor to build the WHERE clause for the EXPLAIN which can change the step size
+    set_cursor_by_step(&cs->integer_step, integer_step_step);
     if (cs->integer_step.is_unsigned)
-    {
-      if (integer_step_step > cs->integer_step.type.unsign.max - cs->integer_step.type.unsign.min + 1)
-        cs->integer_step.type.unsign.cursor = cs->integer_step.type.unsign.max;
-      else
-        cs->integer_step.type.unsign.cursor = cs->integer_step.type.unsign.min + integer_step_step - 1;
       trace("Thread %d: I-Chunk 2: cs->integer_step.type.unsign.cursor: %lld", td->thread_id, cs->integer_step.type.unsign.cursor);
-    }
     else
-    {
-      if (integer_step_step > gint64_abs(cs->integer_step.type.sign.max - cs->integer_step.type.sign.min) + 1)
-        cs->integer_step.type.sign.cursor = cs->integer_step.type.sign.max;
-      else
-        cs->integer_step.type.sign.cursor = cs->integer_step.type.sign.min + integer_step_step - 1;
       trace("Thread %d: I-Chunk 2: cs->integer_step.type.sign.cursor: %lld", td->thread_id, cs->integer_step.type.sign.cursor);
-    }
     update_where_on_integer_step(csi);
     guint64 rows = check_row_count ? get_rows_from_count(td->thrconn, tj->dbt, csi->where) : get_rows_from_explain(td->thrconn, tj->dbt, csi->where, csi->field);
     trace("Thread %d: I-Chunk 2: multicolumn and next == NULL with rows: %lld", td->thread_id, rows);
 
-    guint64 tmpstep = csi->chunk_step->integer_step.is_unsigned ? csi->chunk_step->integer_step.type.unsign.cursor - csi->chunk_step->integer_step.type.unsign.min : gint64_abs(csi->chunk_step->integer_step.type.sign.cursor - csi->chunk_step->integer_step.type.sign.min);
-    tmpstep++;
-    integer_step_step = integer_step_step > tmpstep ? tmpstep : integer_step_step;
+    // The values from the minimum to the cursor, minus one: + 1 can overflow
+    guint64 tmpstep = csi->chunk_step->integer_step.is_unsigned ? csi->chunk_step->integer_step.type.unsign.cursor - csi->chunk_step->integer_step.type.unsign.min : signed_distance(csi->chunk_step->integer_step.type.sign.min, csi->chunk_step->integer_step.type.sign.cursor);
+    if (integer_step_step > 0 && integer_step_step - 1 > tmpstep)
+      integer_step_step = tmpstep + 1;
 
     if (integer_step_step > 1)
     {
@@ -758,34 +848,22 @@ guint process_integer_chunk_step(struct table_job *tj, struct chunk_step_item *c
   trace("Thread %d: I-Chunk 2-3: step %lld ", td->thread_id, cs->integer_step.step);
 
   // Stage 3: Setting cursor based on the step size
+  set_cursor_by_step(&cs->integer_step, cs->integer_step.step);
   if (cs->integer_step.is_unsigned)
   {
-    if (cs->integer_step.step > cs->integer_step.type.unsign.max - cs->integer_step.type.unsign.min + 1)
-      cs->integer_step.type.unsign.cursor = cs->integer_step.type.unsign.max;
-    else
-      cs->integer_step.type.unsign.cursor = cs->integer_step.type.unsign.min + cs->integer_step.step - 1;
-
     if (cs->integer_step.type.unsign.cursor < cs->integer_step.type.unsign.min)
       g_error("Thread %d: I-Chunk 3: integer_step.type.unsign.cursor: %" G_GUINT64_FORMAT "  | integer_step.type.unsign.min %" G_GUINT64_FORMAT "  | cs->integer_step.type.unsign.max : %" G_GUINT64_FORMAT " | cs->integer_step.step %" G_GUINT64_FORMAT, td->thread_id, cs->integer_step.type.unsign.cursor, cs->integer_step.type.unsign.min, cs->integer_step.type.unsign.max, cs->integer_step.step);
 
     g_assert(cs->integer_step.type.unsign.cursor >= cs->integer_step.type.unsign.min);
-
-    cs->integer_step.estimated_remaining_steps = cs->integer_step.step > 0 ? (cs->integer_step.type.unsign.max - cs->integer_step.type.unsign.cursor) / cs->integer_step.step : 1;
   }
   else
   {
-    if (cs->integer_step.step > gint64_abs(cs->integer_step.type.sign.max - cs->integer_step.type.sign.min) + 1)
-      cs->integer_step.type.sign.cursor = cs->integer_step.type.sign.max;
-    else
-      cs->integer_step.type.sign.cursor = cs->integer_step.type.sign.min + cs->integer_step.step - 1;
-
     if (cs->integer_step.type.sign.cursor < cs->integer_step.type.sign.min)
       g_error("Thread %d: I-Chunk 3: integer_step.type.sign.cursor: %" G_GINT64_FORMAT "  | integer_step.type.sign.min %" G_GINT64_FORMAT "  | cs->integer_step.type.sign.max : %" G_GINT64_FORMAT " | cs->integer_step.step %" G_GUINT64_FORMAT, td->thread_id, cs->integer_step.type.sign.cursor, cs->integer_step.type.sign.min, cs->integer_step.type.sign.max, cs->integer_step.step);
 
     g_assert(cs->integer_step.type.sign.cursor >= cs->integer_step.type.sign.min);
-
-    cs->integer_step.estimated_remaining_steps = cs->integer_step.step > 0 ? (cs->integer_step.type.sign.max - cs->integer_step.type.sign.cursor) / cs->integer_step.step : 1;
   }
+  cs->integer_step.estimated_remaining_steps = cs->integer_step.step > 0 ? distance_to_max(&cs->integer_step, TRUE) / cs->integer_step.step : 1;
 
   if (csi->next != NULL && csi->status == UNSPLITTABLE)
   {
@@ -827,13 +905,16 @@ guint process_integer_chunk_step(struct table_job *tj, struct chunk_step_item *c
 
     if (cs->integer_step.is_step_fixed_length)
     {
-      if (cs->integer_step.is_unsigned)
-        tj->part = cs->integer_step.type.unsign.min / cs->integer_step.step + 1;
-      else
-        tj->part = cs->integer_step.type.sign.min / cs->integer_step.step + 1;
+      tj->part = fixed_step_part(&cs->integer_step);
       trace("Thread %d: I-Chunk 4: part updated to %d | %d | %d", td->thread_id, tj->part, cs->integer_step.type.sign.min, cs->integer_step.step);
       close_table_job_files(tj);
       write_table_job_into_file(tj);
+      if (tj->num_rows_of_last_run == 0)
+      {
+        g_mutex_lock(csi->mutex);
+        cs->integer_step.check_min = TRUE;
+        g_mutex_unlock(csi->mutex);
+      }
     }
     else if (is_last(csi))
     {
@@ -892,39 +973,27 @@ update_min:
   g_mutex_lock(csi->mutex);
   if (csi->status != COMPLETED)
     csi->status = ASSIGNED;
-  if (cs->integer_step.is_unsigned)
+  // cursor + 1 overflows when the cursor is the maximum of its type
+  if (cs->integer_step.is_unsigned ? cs->integer_step.type.unsign.cursor >= cs->integer_step.type.unsign.max : cs->integer_step.type.sign.cursor >= cs->integer_step.type.sign.max)
   {
-    if (cs->integer_step.type.unsign.cursor + 1 < cs->integer_step.type.unsign.min)
-    {
-      // Overflow
-      trace("Thread %d: I-Chunk 5: Overflow due integer_step.type.unsign.cursor: %" G_GUINT64_FORMAT "  | integer_step.type.unsign.min %" G_GUINT64_FORMAT, td->thread_id, cs->integer_step.type.unsign.cursor, cs->integer_step.type.unsign.min);
-      cs->integer_step.type.unsign.min = cs->integer_step.type.unsign.max;
-      cs->integer_step.type.unsign.max--;
-    }
-    else
-      cs->integer_step.type.unsign.min = cs->integer_step.type.unsign.cursor + 1;
+    trace("Thread %d: I-Chunk 5: The cursor reached the maximum", td->thread_id);
+    set_integer_step_finished(&cs->integer_step);
   }
+  else if (cs->integer_step.is_unsigned)
+    cs->integer_step.type.unsign.min = cs->integer_step.type.unsign.cursor + 1;
   else
-  {
-    if (cs->integer_step.type.sign.cursor + 1 < cs->integer_step.type.sign.min)
-    {
-      trace("Thread %d: I-Chunk 5: Overflow due integer_step.type.unsign.cursor: %" G_GUINT64_FORMAT "  | integer_step.type.unsign.min %" G_GINT64_FORMAT, td->thread_id, cs->integer_step.type.sign.cursor, cs->integer_step.type.sign.min);
-      cs->integer_step.type.sign.min = cs->integer_step.type.sign.max;
-      cs->integer_step.type.sign.max--;
-    }
-    else
-      cs->integer_step.type.sign.min = cs->integer_step.type.sign.cursor + 1;
-  }
+    cs->integer_step.type.sign.min = cs->integer_step.type.sign.cursor + 1;
 
   // Step 6: Updating step again
 
-  if (!cs->integer_step.is_step_fixed_length)
+  if (!cs->integer_step.is_step_fixed_length && !is_empty_range(&cs->integer_step))
   {
-    guint64 tmpstep = csi->chunk_step->integer_step.is_unsigned ? csi->chunk_step->integer_step.type.unsign.max - csi->chunk_step->integer_step.type.unsign.min : gint64_abs(csi->chunk_step->integer_step.type.sign.max - csi->chunk_step->integer_step.type.sign.min);
-    tmpstep++;
+    // The values from the minimum to the maximum, minus one: + 1 can overflow
+    guint64 tmpstep = distance_to_max(&cs->integer_step, FALSE);
 
     trace("Thread %d: I-Chunk 5: integer_step.type.sign.cursor: %" G_GINT64_FORMAT "  | integer_step.type.sign.min %" G_GINT64_FORMAT "  | cs->integer_step.type.sign.max : %" G_GINT64_FORMAT " | cs->integer_step.step %ld | tmpstep: %d", td->thread_id, cs->integer_step.type.sign.cursor, cs->integer_step.type.sign.min, cs->integer_step.type.sign.max, cs->integer_step.step, tmpstep);
-    cs->integer_step.step = cs->integer_step.step > tmpstep ? tmpstep : cs->integer_step.step;
+    if (cs->integer_step.step > 0 && cs->integer_step.step - 1 > tmpstep)
+      cs->integer_step.step = tmpstep + 1;
   }
 
 end_process:
@@ -1095,7 +1164,7 @@ void determine_if_we_can_go_deeper(struct chunk_step_item *csi, guint64 rows)
         // This calculation will let us know how many rows are we getting on average per first column value
         // we need to have have at least 1 chunk size per first column to perform multi column spliting
         (csi->chunk_step->integer_step.is_unsigned && (rows / (csi->chunk_step->integer_step.type.unsign.max - csi->chunk_step->integer_step.type.unsign.min) > 1)) ||
-        (!csi->chunk_step->integer_step.is_unsigned && (rows / gint64_abs(csi->chunk_step->integer_step.type.sign.max - csi->chunk_step->integer_step.type.sign.min) > 1)))
+        (!csi->chunk_step->integer_step.is_unsigned && (rows / signed_distance(csi->chunk_step->integer_step.type.sign.min, csi->chunk_step->integer_step.type.sign.max) > 1)))
     {
       csi->chunk_step->integer_step.min_chunk_step_size = 1;
       csi->chunk_step->integer_step.is_step_fixed_length = TRUE;
