@@ -700,8 +700,10 @@ void remove_ignore_set_session_from_hash(GHashTable *set_session_hash)
   {
     gchar   *name = g_utf8_strup(l->data, -1);
     gpointer key = NULL, value = NULL;
-    if (g_hash_table_steal_extended(set_session_hash, name, &key, &value))
+    // Not g_hash_table_steal_extended(): it needs GLib 2.58
+    if (g_hash_table_lookup_extended(set_session_hash, name, &key, &value))
     {
+      g_hash_table_steal(set_session_hash, name);
       g_free(key);
       g_free(value);
     }
