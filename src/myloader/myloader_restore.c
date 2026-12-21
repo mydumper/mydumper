@@ -1474,7 +1474,10 @@ read_file:
         }
         else
         {
-          if (g_strrstr_len(data->str, 3, "/*!"))
+          // The SET statements of the header, run again on every connection
+          // that joins the restore of the file: with version comment, or plain
+          // (--header-set, servers that are not MySQL-like)
+          if (header && (g_strrstr_len(data->str, 3, "/*!") || is_plain_set_statement(data->str)))
           {
             // Perf: Use data->len instead of strlen(data->str)
             if (should_ignore_set_statement(data))

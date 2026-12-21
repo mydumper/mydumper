@@ -63,5 +63,9 @@ extern guint       server_version;
 extern const char *routine_type[];
 void               initialize_header_in_gstring(GString *statement, gchar *charset);
 gboolean           m_pstrstr(char **str_list, const gchar *needle);
+// --header-set
+gboolean set_header_set(const gchar *value, GError **error);
+GList   *get_header_set_list();
+void     resolve_header_set(MYSQL *conn);
 
 #endif

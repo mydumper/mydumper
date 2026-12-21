@@ -9,6 +9,10 @@
 [mydumper]
 ignore-engines=tokudb
 load-data-character-set=binary
+# The SET statements written in the header of the .sql files, after SET NAMES
+# (set-names). VARIABLE=VALUE is written as given, a bare VARIABLE with the
+# value of the session the data is read with. Empty writes none. Default:
+# header-set=FOREIGN_KEY_CHECKS=0,SQL_MODE,TIME_ZONE
 # String primary key planning defaults
 # string-pk-planner=auto
 # string-pk-planner-timeout=30
@@ -160,6 +164,9 @@ max-threads-for-schema-creation=1
 sync-thread-lock-mode=NO_LOCK
 source-data=-1
 ignore-set=SQL_MODE,FOREIGN_KEY_CHECKS,CHARACTER_SET_RESULTS,INFORMATION_SCHEMA_STATS_EXPIRY
+# The SET statements of the header of the .sql files: SQL_MODE is the one of
+# [mydumper_session_variables_clickhouse], not read from ClickHouse
+header-set=FOREIGN_KEY_CHECKS=0,SQL_MODE
 skip-tz-utc=1
 ignore-engines=tokudb
 # No SHOW TABLE STATUS: the tables come from information_schema.TABLES, and

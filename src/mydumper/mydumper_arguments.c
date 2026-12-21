@@ -61,6 +61,8 @@ gchar                          *load_data_character_set = NULL;
 gboolean arguments_callback(const gchar *option_name, const gchar *value, gpointer data, GError **error)
 {
   *error = NULL;
+  if (!g_strcmp0(option_name, "--header-set"))
+    return set_header_set(value, error);
   if (g_strstr_len(option_name, 10, "--compress") || g_strstr_len(option_name, 2, "-c"))
   {
     if (value == NULL)
@@ -337,6 +339,12 @@ static GOptionEntry extra_entries[] = {
         "Sort the data by Primary Key or Unique key if no primary key exists", NULL},
     {"compact", 0, 0, G_OPTION_ARG_NONE, &compact,
         "Give less verbose output. Disables header/footer constructs.", NULL},
+    {"header-set", 0, 0, G_OPTION_ARG_CALLBACK, &arguments_callback,
+        "List of the SET statements written in the header of the .sql files: VARIABLE=VALUE writes the value as given, "
+        "a bare VARIABLE the value of the session the data is read with. Empty writes none. "
+        "Default: FOREIGN_KEY_CHECKS=0,SQL_MODE,TIME_ZONE, without SQL_MODE with --compact and without TIME_ZONE with --skip-tz-utc. "
+        "SET NAMES is set by --set-names",
+        NULL},
     {"compress", 'c', G_OPTION_FLAG_OPTIONAL_ARG, G_OPTION_ARG_CALLBACK, &arguments_callback,
         "Compress output files using: gzip and zstd. Options: gzip and zstd. Default: gzip. On future releases the default will be zstd", NULL},
     {"use-defer", 0, 0, G_OPTION_ARG_NONE, &use_defer,

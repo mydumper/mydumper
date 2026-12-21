@@ -307,6 +307,12 @@ add_test(NAME log_connection_binlog
 add_test(NAME clickhouse_format
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_clickhouse_format.sh $<TARGET_FILE:mydumper> ${CMAKE_SOURCE_DIR}/mydumper.cnf $<TARGET_FILE:myloader>)
 
+# --header-set of mydumper (issue #2479): the SET statements of the headers of
+# the .sql files. Needs a MySQL-compatible server; skipped without one. Also
+# dumps from ClickHouse with mydumper.cnf when one is reachable.
+add_test(NAME header_set
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_header_set.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader> ${CMAKE_SOURCE_DIR}/mydumper.cnf)
+
 # myloader into ClickHouse through its MySQL protocol port (issue #886).
 # Needs a MySQL-compatible server and a ClickHouse server; skipped without them.
 add_test(NAME clickhouse_myloader

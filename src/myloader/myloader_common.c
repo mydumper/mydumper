@@ -94,6 +94,16 @@ void initialize_common()
   }
 }
 
+// A SET statement without version comment, as in the header of the backups
+// of the servers that are not MySQL-like (ClickHouse) and the variables of
+// mydumper --header-set
+gboolean is_plain_set_statement(const gchar *statement)
+{
+  while (g_ascii_isspace(*statement))
+    statement++;
+  return g_ascii_strncasecmp(statement, "SET ", 4) == 0;
+}
+
 gboolean should_ignore_set_statement(GString *data)
 {
   if (skip_set_statements)

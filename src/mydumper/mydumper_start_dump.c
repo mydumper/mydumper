@@ -624,6 +624,8 @@ static MYSQL *create_main_connection()
   execute_gstring(conn, set_session);
   execute_gstring(conn, set_global);
   detect_quote_character(conn);
+  // After the session variables: the bare names of --header-set are read here
+  resolve_header_set(conn);
   initialize_headers();
   initialize_write();
 
