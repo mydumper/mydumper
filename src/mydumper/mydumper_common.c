@@ -483,32 +483,224 @@ void determine_charset_and_coll_columns_from_show(MYSQL_RES *result, guint *char
   g_assert(*collcol > 0);
 }
 
+// --header-set: the SET statements written in the header of the .sql files,
+// after SET NAMES (--set-names). Each item is VARIABLE=VALUE, written as
+// given, or a bare VARIABLE, written with the value read_header_set_value()
+// gives it. Not given, the default is
+// FOREIGN_KEY_CHECKS=0,SQL_MODE,TIME_ZONE, without SQL_MODE with --compact
+// and without TIME_ZONE with --skip-tz-utc, and limited to what each kind of
+// server got before: TIME_ZONE only on TiDB, no TIME_ZONE on the servers that
+// are neither MySQL-like nor TiDB (ClickHouse).
+static gboolean header_set_given = FALSE;
+static GList   *header_set_list = NULL;
+// struct header_set_item, once resolve_header_set() ran
+static GList *header_set_items = NULL;
+
+struct header_set_item
+{
+  gchar *name;
+  gchar *value;
+};
+
+static gboolean is_variable_name(const gchar *name)
+{
+  if (*name == '\0')
+    return FALSE;
+  for (const gchar *c = name; *c; c++)
+    if (!g_ascii_isalnum(*c) && *c != '_' && *c != '.')
+      return FALSE;
+  return TRUE;
+}
+
+// Splits on the commas that are not inside quotes: SQL_MODE='A,B' is one item
+static GList *split_header_set(const gchar *value)
+{
+  GList   *items = NULL;
+  GString *item = g_string_new(NULL);
+  gchar    quote = '\0';
+  for (const gchar *c = value;; c++)
+  {
+    if (*c == '\0' || (*c == ',' && quote == '\0'))
+    {
+      gchar *stripped = g_strstrip(g_strdup(item->str));
+      if (*stripped != '\0')
+        items = g_list_append(items, stripped);
+      else
+        g_free(stripped);
+      g_string_set_size(item, 0);
+      if (*c == '\0')
+        break;
+      continue;
+    }
+    if (quote == '\0' && (*c == '\'' || *c == '"' || *c == '`'))
+      quote = *c;
+    else if (*c == quote)
+      quote = '\0';
+    g_string_append_c(item, *c);
+  }
+  g_string_free(item, TRUE);
+  return items;
+}
+
+gboolean set_header_set(const gchar *value, GError **error)
+{
+  GList *items = split_header_set(value ? value : "");
+  for (GList *l = items; l != NULL; l = l->next)
+  {
+    gchar   *item = l->data;
+    gchar   *equal = strchr(item, '=');
+    gchar   *name = equal ? g_strstrip(g_strndup(item, equal - item)) : g_strdup(item);
+    gboolean valid = is_variable_name(name) && (!equal || *g_strstrip(equal + 1) != '\0');
+    g_free(name);
+    if (!valid)
+    {
+      g_set_error(error, G_OPTION_ERROR, G_OPTION_ERROR_BAD_VALUE,
+          "--header-set: '%s' is not VARIABLE nor VARIABLE=VALUE", item);
+      g_list_free_full(items, g_free);
+      return FALSE;
+    }
+  }
+  // A later --header-set, like the one of a per-product section, replaces it
+  g_list_free_full(header_set_list, g_free);
+  header_set_list = items;
+  header_set_given = TRUE;
+  return TRUE;
+}
+
+GList *get_header_set_list()
+{
+  return header_set_list;
+}
+
+static GList *default_header_set()
+{
+  GList *items = NULL;
+  if (get_product() != SERVER_TYPE_TIDB)
+  {
+    items = g_list_append(items, g_strdup("FOREIGN_KEY_CHECKS=0"));
+    if (!compact)
+      items = g_list_append(items, g_strdup("SQL_MODE"));
+  }
+  if (!skip_tz && (is_mysql_like() || get_product() == SERVER_TYPE_TIDB))
+    items = g_list_append(items, g_strdup("TIME_ZONE"));
+  return items;
+}
+
+static gboolean is_number(const gchar *value)
+{
+  const gchar *c = value;
+  if (*c == '-')
+    c++;
+  if (!g_ascii_isdigit(*c))
+    return FALSE;
+  for (; *c; c++)
+    if (!g_ascii_isdigit(*c) && *c != '.')
+      return FALSE;
+  return TRUE;
+}
+
+// The value of a bare VARIABLE:
+// - SQL_MODE: the sql_mode mydumper prepares for the backup, the one
+//   detect_sql_mode() adjusts (adds NO_AUTO_VALUE_ON_ZERO, removes
+//   NO_BACKSLASH_ESCAPES, PIPES_AS_CONCAT, NO_KEY_OPTIONS, NO_TABLE_OPTIONS,
+//   NO_FIELD_OPTIONS and STRICT_TRANS_TABLES, keeps ORACLE, which the session
+//   drops) or the SQL_MODE of [mydumper_session_variables]. It is not read
+//   from the session
+// - TIME_ZONE: '+00:00', the one of the sessions that read the data, unless
+//   --skip-tz-utc, then the session time zone
+// - any other: SELECT @@SESSION.<var> on the main connection, which has the
+//   session variables applied
+static gchar *read_header_set_value(MYSQL *conn, const gchar *name)
+{
+  // Without a SQL_MODE (not detected), none is written, as before --header-set
+  if (!g_ascii_strcasecmp(name, "SQL_MODE"))
+    return g_strdup(sql_mode);
+  if (!g_ascii_strcasecmp(name, "TIME_ZONE") && !skip_tz)
+    return g_strdup("'+00:00'");
+  if (conn == NULL)
+    return NULL;
+  // A server that can not report it (ClickHouse) does not stop the dump
+  gchar     *query = g_strdup_printf("SELECT @@SESSION.%s", name);
+  MYSQL_RES *res = m_store_result(conn, query, NULL, NULL);
+  g_free(query);
+  if (res == NULL)
+    g_warning("--header-set: can not read %s, it is not written in the header - ERROR %u: %s", name, mysql_errno(conn), mysql_error(conn));
+  gchar    *value = NULL;
+  MYSQL_ROW row = res ? mysql_fetch_row(res) : NULL;
+  if (row)
+  {
+    if (row[0] == NULL)
+      value = g_strdup("NULL");
+    else if (is_number(row[0]))
+      value = g_strdup(row[0]);
+    else
+    {
+      GString *quoted = g_string_new("'");
+      for (const gchar *c = row[0]; *c; c++)
+      {
+        if (*c == '\'' || *c == '\\')
+          g_string_append_c(quoted, *c);
+        g_string_append_c(quoted, *c);
+      }
+      g_string_append_c(quoted, '\'');
+      value = g_string_free(quoted, FALSE);
+    }
+  }
+  else if (res)
+    g_warning("--header-set: %s has no value, it is not written in the header", name);
+  if (res)
+    mysql_free_result(res);
+  return value;
+}
+
+void resolve_header_set(MYSQL *conn)
+{
+  GList *list = header_set_given ? header_set_list : default_header_set();
+  for (GList *l = list; l != NULL; l = l->next)
+  {
+    const gchar            *item = l->data;
+    const gchar            *equal = strchr(item, '=');
+    struct header_set_item *hsi = g_new0(struct header_set_item, 1);
+    if (equal)
+    {
+      hsi->name = g_strstrip(g_strndup(item, equal - item));
+      hsi->value = g_strstrip(g_strdup(equal + 1));
+    }
+    else
+    {
+      hsi->name = g_strdup(item);
+      hsi->value = read_header_set_value(conn, item);
+    }
+    if (hsi->value == NULL)
+    {
+      g_free(hsi->name);
+      g_free(hsi);
+      continue;
+    }
+    header_set_items = g_list_append(header_set_items, hsi);
+  }
+  if (!header_set_given)
+    g_list_free_full(list, g_free);
+}
+
 void initialize_header_in_gstring(GString *_headers, gchar *charset)
 {
-  if (is_mysql_like())
+  // The version comments of the statements written before --header-set
+  gboolean version_comments = is_mysql_like() || get_product() == SERVER_TYPE_TIDB;
+  g_string_set_size(_headers, 0);
+  if (is_mysql_like() && charset)
+    g_string_printf(_headers, "/*!40101 SET NAMES %s*/;\n", charset);
+  for (GList *l = header_set_items; l != NULL; l = l->next)
   {
-    if (charset)
-      g_string_printf(_headers, "/*!40101 SET NAMES %s*/;\n", charset);
-    g_string_append(_headers, "/*!40014 SET FOREIGN_KEY_CHECKS=0*/;\n");
-    if (sql_mode && !compact)
-      g_string_append_printf(_headers, "/*!40101 SET SQL_MODE=%s*/;\n", sql_mode);
-    if (!skip_tz)
-    {
-      g_string_append(_headers, "/*!40103 SET TIME_ZONE='+00:00' */;\n");
-    }
-  }
-  else if (get_product() == SERVER_TYPE_TIDB)
-  {
-    if (!skip_tz)
-    {
-      g_string_printf(_headers, "/*!40103 SET TIME_ZONE='+00:00' */;\n");
-    }
-  }
-  else
-  {
-    g_string_printf(_headers, "SET FOREIGN_KEY_CHECKS=0;\n");
-    if (sql_mode && !compact)
-      g_string_append_printf(_headers, "SET SQL_MODE=%s;\n", sql_mode);
+    struct header_set_item *hsi = l->data;
+    if (version_comments && !g_ascii_strcasecmp(hsi->name, "FOREIGN_KEY_CHECKS"))
+      g_string_append_printf(_headers, "/*!40014 SET FOREIGN_KEY_CHECKS=%s*/;\n", hsi->value);
+    else if (version_comments && !g_ascii_strcasecmp(hsi->name, "SQL_MODE"))
+      g_string_append_printf(_headers, "/*!40101 SET SQL_MODE=%s*/;\n", hsi->value);
+    else if (version_comments && !g_ascii_strcasecmp(hsi->name, "TIME_ZONE"))
+      g_string_append_printf(_headers, "/*!40103 SET TIME_ZONE=%s */;\n", hsi->value);
+    else
+      g_string_append_printf(_headers, "SET %s=%s;\n", hsi->name, hsi->value);
   }
 }
 

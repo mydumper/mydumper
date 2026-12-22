@@ -61,6 +61,8 @@ gchar                          *load_data_character_set = NULL;
 gboolean arguments_callback(const gchar *option_name, const gchar *value, gpointer data, GError **error)
 {
   *error = NULL;
+  if (!g_strcmp0(option_name, "--header-set"))
+    return set_header_set(value, error);
   if (g_strstr_len(option_name, 10, "--compress") || g_strstr_len(option_name, 2, "-c"))
   {
     if (value == NULL)
@@ -317,6 +319,10 @@ static GOptionEntry extra_entries[] = {
         "Exits if a broken table has been found", NULL},
     {"skip-set-statements", 0, 0, G_OPTION_ARG_NONE, &skip_set_statements,
         "Do not send the SET statements of the session and global variables: for servers without the variables of MySQL. SQL_MODE is still written in the backup", NULL},
+    {"ignore-set", 0, 0, G_OPTION_ARG_CALLBACK, &arguments_callback,
+        "List of session variables that are not set on the connections, from the defaults and [mydumper_session_variables]. "
+        "An ignored SQL_MODE is still written in the backup",
+        NULL},
     {"skip-column-type-check", 0, 0, G_OPTION_ARG_NONE, &skip_column_type_check,
         "Do not stop when a column of a non numeric DATA_TYPE is sent as a number: for servers whose DATA_TYPE are not the ones of MySQL", NULL},
     {"build-empty-files", 'e', 0, G_OPTION_ARG_NONE, &build_empty_files,
@@ -333,6 +339,14 @@ static GOptionEntry extra_entries[] = {
         "Sort the data by Primary Key or Unique key if no primary key exists", NULL},
     {"compact", 0, 0, G_OPTION_ARG_NONE, &compact,
         "Give less verbose output. Disables header/footer constructs.", NULL},
+    {"header-set", 0, 0, G_OPTION_ARG_CALLBACK, &arguments_callback,
+        "List of the SET statements written in the header of the .sql files: VARIABLE=VALUE writes the value as given. "
+        "For a bare VARIABLE, SQL_MODE writes the SQL_MODE mydumper prepares for the backup (detected and adjusted, or the configured one), "
+        "TIME_ZONE writes '+00:00', or the session time zone with --skip-tz-utc, and any other variable its value in the session of mydumper "
+        "(SELECT @@SESSION.<var>, after the session variables are applied). Empty writes none. "
+        "Default: FOREIGN_KEY_CHECKS=0,SQL_MODE,TIME_ZONE, without SQL_MODE with --compact and without TIME_ZONE with --skip-tz-utc. "
+        "SET NAMES is set by --set-names",
+        NULL},
     {"compress", 'c', G_OPTION_FLAG_OPTIONAL_ARG, G_OPTION_ARG_CALLBACK, &arguments_callback,
         "Compress output files using: gzip and zstd. Options: gzip and zstd. Default: gzip. On future releases the default will be zstd", NULL},
     {"use-defer", 0, 0, G_OPTION_ARG_NONE, &use_defer,

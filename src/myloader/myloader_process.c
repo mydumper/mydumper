@@ -278,13 +278,6 @@ void process_tablespace_filename(char *filename)
 }
 
 // A SET statement without the /*!40101 ... */ of MySQL
-static gboolean is_plain_set_statement(const gchar *statement)
-{
-  while (g_ascii_isspace(*statement))
-    statement++;
-  return g_ascii_strncasecmp(statement, "SET ", 4) == 0;
-}
-
 static gboolean parse_create_table_from_file(struct db_table *dbt, gchar *filename)
 {
   void    *infile;

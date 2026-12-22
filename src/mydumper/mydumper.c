@@ -34,6 +34,7 @@
 #include "mydumper/mydumper.h"
 
 #include "mydumper/mydumper_arguments.h"
+#include "mydumper/mydumper_common.h"
 #include "mydumper/mydumper_daemon_thread.h"
 #include "mydumper/mydumper_file_handler.h"
 #include "mydumper/mydumper_global.h"
@@ -190,6 +191,8 @@ void print_defaults_arguments()
   print_bool("system-versioning-history", system_versioning_history);
   print_bool("hex-blob", hex_blob);
   print_bool("skip-set-statements", skip_set_statements);
+  print_list("ignore-set", ignore_set_list, NULL);
+  print_list("header-set", get_header_set_list(), NULL);
   print_bool("skip-column-type-check", skip_column_type_check);
   print_bool("skip-definer", skip_definer);
   print_string("replace-definer", replace_definer);

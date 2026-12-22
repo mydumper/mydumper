@@ -118,8 +118,6 @@ extern guint                       refresh_table_list_interval;
 
 extern GKeyFile *key_file;
 
-extern GList *ignore_set_list;
-
 extern GMutex *index_mutex;
 extern GMutex  sequences_mutex;
 
