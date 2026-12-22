@@ -99,6 +99,17 @@ static gboolean per_table_setting(const gchar *key, gchar *db_table_key, gchar *
   return v ? v == PER_TABLE_TRUE : default_value;
 }
 
+// Whether the section of key (not one of its wildcards) sets setting
+static gboolean per_table_section_has(const gchar *setting, gchar *key)
+{
+  GHashTable *hash = g_hash_table_lookup(conf_per_table, setting);
+  return hash != NULL && g_hash_table_lookup(hash, key) != NULL;
+}
+
+// What the deprecated object_to_import=NONE skips
+static const struct skip_filter skip_all_indexes = {ELEMENT_INDEX_TYPES, NULL, TRUE, (gchar *)"1"};
+static const struct skip_filter skip_all_constraints = {ELEMENT_CONSTRAINT_TYPES, NULL, TRUE, (gchar *)"1"};
+
 gboolean append_new_db_table(struct db_table **p_dbt, struct database *_database, gchar *source_table_name, gchar *table_filename, gboolean is_view)
 {
   struct db_table *dbt = NULL;
@@ -134,8 +145,19 @@ gboolean append_new_db_table(struct db_table **p_dbt, struct database *_database
       o->no_schema = per_table_setting(SKIP_CREATE_TABLE, config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key, o->no_schema || skip_create_table);
       o->no_view = per_table_setting(SKIP_CREATE_VIEW, config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key, o->no_view || skip_create_view);
       o->no_trigger = per_table_setting(SKIP_TRIGGERS, config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key, o->no_trigger || skip_triggers);
-      o->no_index = per_table_setting(SKIP_INDEXES, config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key, o->no_index || skip_indexes);
-      o->no_constraint = per_table_setting(SKIP_CONSTRAINTS, config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key, o->no_constraint || skip_constraints);
+      // What to skip: the setting of the table, or everything with the
+      // deprecated object_to_import, or the global option (#2469)
+      dbt->skip_indexes = m_coalesce_hash(g_hash_table_lookup(conf_per_table, SKIP_INDEXES), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);
+      dbt->skip_constraints = m_coalesce_hash(g_hash_table_lookup(conf_per_table, SKIP_CONSTRAINTS), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);
+      // Set in the section of the table itself: its names are checked
+      dbt->skip_indexes_on_table = per_table_section_has(SKIP_INDEXES, config_file_dbt_key);
+      dbt->skip_constraints_on_table = per_table_section_has(SKIP_CONSTRAINTS, config_file_dbt_key);
+      if (!dbt->skip_indexes)
+        dbt->skip_indexes = o->no_index ? &skip_all_indexes : &skip_indexes;
+      if (!dbt->skip_constraints)
+        dbt->skip_constraints = o->no_constraint ? &skip_all_constraints : &skip_constraints;
+      o->no_index = SKIP_FILTER_SKIPS_ALL(dbt->skip_indexes, ELEMENT_INDEX_TYPES);
+      o->no_constraint = SKIP_FILTER_SKIPS_ALL(dbt->skip_constraints, ELEMENT_CONSTRAINT_TYPES);
       o->no_data = per_table_setting(NO_DATA, config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key, o->no_data || no_data);
       dbt->engine = m_coalesce_hash(g_hash_table_lookup(conf_per_table, ENGINE), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);
 
@@ -176,8 +198,8 @@ gboolean append_new_db_table(struct db_table **p_dbt, struct database *_database
         dbt->checksum.skip_schema = c ? c : (schema_checksums ? skip_table_checksums : TRUE);
       }
       c = GPOINTER_TO_INT(m_coalesce_hash(g_hash_table_lookup(conf_per_table, SKIP_INDEX_CHECKSUMS), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key));
-      // Indexes are not created when --skip-indexes is used, so they cannot be verified
-      dbt->checksum.skip_index = c ? c : (dbt->object_to_import.no_index || (schema_checksums ? skip_index_checksums : TRUE));
+      // Indexes skipped by --skip-indexes are not created, so they cannot be verified
+      dbt->checksum.skip_index = c ? c : (SKIP_FILTER_IS_SET(dbt->skip_indexes) || (schema_checksums ? skip_index_checksums : TRUE));
       c = GPOINTER_TO_INT(m_coalesce_hash(g_hash_table_lookup(conf_per_table, SKIP_TRIGGER_CHECKSUMS), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key));
       dbt->checksum.skip_trigger = c ? c : (schema_checksums ? skip_trigger_checksums : TRUE);
       c = GPOINTER_TO_INT(m_coalesce_hash(g_hash_table_lookup(conf_per_table, SKIP_DATA_CHECKSUMS), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key));

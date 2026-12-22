@@ -1,5 +1,6 @@
 /* The per table settings of myloader (skip-create-table, skip-create-view, skip-triggers,
-   skip-indexes, skip-constraints and no-data) resolved by append_new_db_table(). */
+   skip-indexes, skip-constraints and no-data) resolved by append_new_db_table().
+   skip-indexes and skip-constraints are struct skip_filter (#2469). */
 #include <glib.h>
 #include "common.h"
 #include "checksum.h"
@@ -12,7 +13,13 @@ guint       max_threads_per_table = 1, num_threads = 1, retry_count = 0;
 gboolean    schema_checksums = TRUE, routine_checksums, data_checksums = FALSE;
 gboolean    skip_view_checksums = FALSE, skip_table_checksums = FALSE;
 gboolean    skip_index_checksums, skip_trigger_checksums, skip_data_checksums = FALSE;
-gboolean    skip_indexes = FALSE, skip_create_table = FALSE, skip_create_view = FALSE, skip_triggers = FALSE, skip_constraints = FALSE, no_data = FALSE;
+gboolean    skip_create_table = FALSE, skip_create_view = FALSE, skip_triggers = FALSE, no_data = FALSE;
+struct skip_filter skip_indexes, skip_constraints;
+/* What no value, 0 or a list give */
+static struct skip_filter all_indexes = {ELEMENT_INDEX_TYPES, NULL, TRUE, (gchar *)"1"};
+static struct skip_filter all_constraints = {ELEMENT_CONSTRAINT_TYPES, NULL, TRUE, (gchar *)"1"};
+static struct skip_filter nothing = {0, NULL, FALSE, (gchar *)"0"};
+static struct skip_filter fulltext = {ELEMENT_FULLTEXT, NULL, FALSE, (gchar *)"FULLTEXT"};
 
 void trace(const char *fmt, ...) { (void)fmt; }
 void refresh_table_list_without_table_hash_lock(struct configuration *conf, gboolean force)
@@ -70,7 +77,8 @@ static void reset(void)
   if (conf_per_table)
     g_hash_table_destroy(conf_per_table);
   conf_per_table = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_hash_table_destroy);
-  skip_indexes = skip_create_table = skip_create_view = skip_triggers = skip_constraints = no_data = FALSE;
+  skip_create_table = skip_create_view = skip_triggers = no_data = FALSE;
+  skip_indexes = skip_constraints = nothing;
 }
 
 static void expect(struct db_table *t, gboolean create_table, gboolean view, gboolean trigger, gboolean index, gboolean constraint, gboolean data)
@@ -92,19 +100,41 @@ int main(void)
 
   /* The global options are the default of every table */
   reset();
-  skip_create_table = skip_create_view = skip_triggers = skip_indexes = skip_constraints = no_data = TRUE;
+  skip_create_table = skip_create_view = skip_triggers = no_data = TRUE;
+  skip_indexes = all_indexes;
+  skip_constraints = all_constraints;
   expect(new_table(FALSE), TRUE, TRUE, TRUE, TRUE, TRUE, TRUE);
 
   /* A table setting overrides the global option, also to restore what it skips */
   reset();
-  skip_indexes = TRUE;
+  skip_indexes = all_indexes;
   no_data = TRUE;
-  set(SKIP_INDEXES, "db.t", PER_TABLE_FALSE);
-  set(SKIP_CONSTRAINTS, "db.t", PER_TABLE_TRUE);
+  set(SKIP_INDEXES, "db.t", &nothing);
+  set(SKIP_CONSTRAINTS, "db.t", &all_constraints);
   struct db_table *t = new_table(FALSE);
   expect(t, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE);
   /* The index checksum follows the indexes that are restored */
   g_assert_false(t->checksum.skip_index);
+  g_assert_true(t->skip_indexes == &nothing);
+  g_assert_true(t->skip_indexes_on_table && t->skip_constraints_on_table);
+
+  /* Some indexes: not every index is restored, nor verified (#2469) */
+  reset();
+  set(SKIP_INDEXES, "db.", &fulltext);
+  t = new_table(FALSE);
+  expect(t, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE);
+  g_assert_true(t->skip_indexes == &fulltext);
+  g_assert_true(t->checksum.skip_index);
+  /* Set by a wildcard section: its names are not checked on the table */
+  g_assert_false(t->skip_indexes_on_table);
+  /* The global option, the same */
+  reset();
+  skip_indexes = fulltext;
+  t = new_table(FALSE);
+  expect(t, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE);
+  g_assert_true(t->skip_indexes == &skip_indexes);
+  g_assert_true(t->checksum.skip_index);
+  g_assert_false(t->skip_indexes_on_table);
 
   /* [`db`.`t`] before [``.`t`] before [`db`.``] */
   reset();
@@ -121,7 +151,7 @@ int main(void)
   set(SKIP_CREATE_TABLE, "db.", PER_TABLE_TRUE);
   set(SKIP_CREATE_VIEW, "db.", PER_TABLE_TRUE);
   set(SKIP_TRIGGERS, "db.", PER_TABLE_TRUE);
-  set(SKIP_CONSTRAINTS, "db.", PER_TABLE_TRUE);
+  set(SKIP_CONSTRAINTS, "db.", &all_constraints);
   set(NO_DATA, "db.", PER_TABLE_TRUE);
   expect(new_table(FALSE), TRUE, TRUE, TRUE, FALSE, TRUE, TRUE);
 
@@ -129,7 +159,7 @@ int main(void)
   reset();
   set(OBJECT_TO_IMPORT, "db.t", (gpointer) "NONE");
   expect(new_table(FALSE), TRUE, TRUE, TRUE, TRUE, TRUE, TRUE);
-  set(SKIP_INDEXES, "db.t", PER_TABLE_FALSE);
+  set(SKIP_INDEXES, "db.t", &nothing);
   expect(new_table(FALSE), TRUE, TRUE, TRUE, FALSE, TRUE, TRUE);
 
   /* is_view of the metadata is kept on a new table, to skip the placeholder table of a skipped view */

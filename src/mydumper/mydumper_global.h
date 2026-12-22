@@ -93,8 +93,6 @@ extern gboolean      no_stream;
 extern gboolean      shutdown_triggered;
 extern gboolean      skip_definer;
 extern gchar        *replace_definer;
-extern gboolean      skip_constraints;
-extern gboolean      skip_indexes;
 extern gboolean      skip_metadata_sorting;
 extern gboolean      stream;
 extern gboolean      use_fifo;
@@ -155,6 +153,10 @@ extern guint64       max_chunk_step_size;
 extern gboolean      compact;
 extern gboolean      split_integer_tables;
 extern const gchar  *rows_file_extension;
+
+// --skip-indexes and --skip-constraints (#2469)
+extern struct skip_filter skip_indexes;
+extern struct skip_filter skip_constraints;
 
 extern struct replication_settings replica_data;
 extern struct replication_settings source_data;

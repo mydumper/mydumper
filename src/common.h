@@ -28,6 +28,32 @@
 #define IS_TRX_TABLE 2
 #define INCLUDE_CONSTRAINT 4
 #define IS_ALTER_TABLE_PRESENT 8
+
+// The element types of a CREATE TABLE (#2469)
+#define ELEMENT_PRIMARY (1 << 0)
+#define ELEMENT_UNIQUE (1 << 1)
+#define ELEMENT_SECONDARY (1 << 2)
+#define ELEMENT_FULLTEXT (1 << 3)
+#define ELEMENT_SPATIAL (1 << 4)
+#define ELEMENT_FOREIGN (1 << 5)
+#define ELEMENT_CHECK (1 << 6)
+// The ones --skip-indexes and --skip-constraints can skip
+#define ELEMENT_INDEX_TYPES (ELEMENT_UNIQUE | ELEMENT_SECONDARY | ELEMENT_FULLTEXT | ELEMENT_SPATIAL)
+#define ELEMENT_CONSTRAINT_TYPES (ELEMENT_FOREIGN | ELEMENT_CHECK)
+
+// The value of --skip-indexes or --skip-constraints (#2469): the element types
+// and the names (unquoted) that are skipped. all is set by no value, 1 or true:
+// every type, as before #2469.
+struct skip_filter
+{
+  guint    types;
+  GList   *names;
+  gboolean all;
+  gchar   *value;
+};
+// Whether the filter skips something, and every type of family
+#define SKIP_FILTER_IS_SET(f) ((f) != NULL && ((f)->types != 0 || (f)->names != NULL))
+#define SKIP_FILTER_SKIPS_ALL(f, family) ((f) != NULL && ((f)->types & (family)) == (family))
 #define START_SLAVE "START SLAVE"
 #define START_SLAVE_SQL_THREAD "START SLAVE SQL_THREAD"
 #define CALL_START_REPLICATION "CALL mysql.rds_start_replication()"
@@ -89,6 +115,7 @@
 #define SKIP_CREATE_TABLE "skip-create-table"
 #define SKIP_CREATE_VIEW "skip-create-view"
 #define SKIP_TRIGGERS "skip-triggers"
+// Per table settings stored as a struct skip_filter
 #define SKIP_INDEXES "skip-indexes"
 #define SKIP_CONSTRAINTS "skip-constraints"
 #define NO_DATA "no-data"
@@ -261,6 +288,13 @@ char         *show_warnings_if_possible(MYSQL *conn);
 gboolean      is_engine_in_list(GList *engines, const gchar *engine);
 void          set_create_table_engine(GString *statement, const gchar *engine);
 gboolean      is_check_constraint_line(const gchar *line);
+gboolean      parse_skip_filter(const gchar *value, guint family, struct skip_filter *filter, gchar **error);
+void          free_skip_filter(struct skip_filter *filter);
+void          print_skip_filter(const gchar *key, const struct skip_filter *filter);
+guint         create_table_element_type(const gchar *line);
+gchar        *create_table_element_name(const gchar *line);
+gchar        *create_table_element_columns(const gchar *line);
+int           split_create_table_statement(gchar *statement, GString *create_table_statement, GString *alter_table_statement, GString *alter_table_constraint_statement, gchar *real_table, guint moved_types, const struct skip_filter *skip_indexes, const struct skip_filter *skip_constraints, GHashTable *matched_names, gboolean table_option_modifier(GString *), const gchar *default_engine);
 int           global_process_create_table_statement(gchar *statement, GString *create_table_statement, GString *alter_table_statement, GString *alter_table_constraint_statement, gchar *real_table, gboolean split_indexes, gboolean keep_check_constraints, gboolean table_option_modifier(GString *), const gchar *default_engine);
 void          parse_object_scope(struct object_scope *object_to_export, gchar *val);
 gchar        *build_dbt_key(gchar *a, gchar *b);

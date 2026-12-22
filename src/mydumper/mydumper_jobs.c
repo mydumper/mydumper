@@ -340,7 +340,6 @@ static void write_table_definition_into_file(MYSQL *conn, struct db_table *dbt, 
   GString *alter_table_statement = g_string_sized_new(statement_size);
   GString *alter_table_constraint_statement = g_string_sized_new(statement_size);
   GString *create_table_statement = g_string_sized_new(statement_size);
-  int      flag = global_process_create_table_statement(statement->str, create_table_statement, alter_table_statement, alter_table_constraint_statement, dbt->table, TRUE, FALSE, NULL, NULL);
   if (!dbt->is_view && !dbt->is_transactional && trx_tables && sync_thread_lock_mode != NO_LOCK)
   {
     m_critical("Non transactional table found: `%s`.`%s` on a consistent backup attempt. Restart backup using --trx-tables=0 to indicate that you have non transactional tables.", dbt->database->source_database, dbt->table);
@@ -350,8 +349,11 @@ static void write_table_definition_into_file(MYSQL *conn, struct db_table *dbt, 
     g_warning("Non transactional table `%s`.`%s` is not locked with --sync-thread-lock-mode=SNAP_CLONE, its data might not be consistent with the snapshot", dbt->database->source_database, dbt->table);
   }
 
-  if (skip_indexes || skip_constraints)
+  if (SKIP_FILTER_IS_SET(&skip_indexes) || SKIP_FILTER_IS_SET(&skip_constraints))
   {
+    // Nothing is moved to ALTER TABLE: what --skip-indexes and
+    // --skip-constraints match is removed from the CREATE TABLE (#2469)
+    split_create_table_statement(statement->str, create_table_statement, alter_table_statement, alter_table_constraint_statement, dbt->table, 0, &skip_indexes, &skip_constraints, NULL, NULL, NULL);
     if (!write_data(outfile, create_table_statement))
     {
       emit_dump_file_event(G_LOG_LEVEL_CRITICAL, "could not write table schema",
@@ -360,10 +362,6 @@ static void write_table_definition_into_file(MYSQL *conn, struct db_table *dbt, 
       g_critical("Could not write schema for %s.%s", dbt->database->source_database, dbt->table);
       errors++;
     }
-    if (!skip_indexes && (flag & IS_ALTER_TABLE_PRESENT))
-      write_data(outfile, alter_table_statement);
-    if (!skip_constraints && (flag & INCLUDE_CONSTRAINT))
-      write_data(outfile, alter_table_constraint_statement);
   }
   else
   {
