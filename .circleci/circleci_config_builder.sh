@@ -1420,8 +1420,6 @@ do
   source_db=${all_clickhouse[${ch}_0]}
   for target_vendor in ${all_databases_vendors[@]}
   do
-    # Not into TiDB yet: #2477
-    [ "${target_vendor}" = tidb ] && continue
     target_db=${all_vendors[${target_vendor}_0]}
     cat <<EOF
     - run:
@@ -1433,6 +1431,12 @@ do
           echo "Source (mydumper): ${source_db} on \${CLICKHOUSE_HOST}:\${CLICKHOUSE_MYSQL_PORT}"
           echo "Target (myloader): ${target_db} on \${MYSQL_HOST}:\${MYSQL_TCP_PORT}"
 EOF
+    # sakila is dumped from TiDB on its way into ClickHouse: it needs a GC safe
+    # point, as in the steps from TiDB into ClickHouse
+    if [ "${target_vendor}" = tidb ]
+    then
+        echo "          mysql --protocol=tcp -h \${MYSQL_HOST} -P \${MYSQL_TCP_PORT} -u root -e \"INSERT IGNORE INTO mysql.tidb VALUES ('tikv_gc_safe_point', '20000101-00:00:00.000 +0000', 'CI: standalone TiDB has no GC worker')\""
+    fi
     echo "          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf"
   done
 done
