@@ -12349,6 +12349,19 @@ jobs:
           ${tidb_mysql} -e "SET GLOBAL tidb_server_memory_limit = '2GB'"
           ${tidb_mysql} -e "SELECT @@GLOBAL.tidb_server_memory_limit AS limit_for_ci"
     - run:
+        name: Backup from percona57 and restore into percona57
+        when: always
+        command: |
+          SOURCE_DB=percona57
+          SOURCE_PORT=${MYSQL_PORT_percona57}
+          TARGET_DB=percona57
+          TARGET_PORT=${MYSQL_PORT_percona57}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'percona:5.7' --target-db 'percona:5.7'
+          bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'percona:5.7' --target-db 'percona:5.7'
+    - run:
         name: Backup from percona57 and restore into percona80
         when: always
         command: |
@@ -12491,6 +12504,19 @@ jobs:
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'percona:5.7' --target-db 'mariadb:13.1'
           bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'percona:5.7' --target-db 'mariadb:13.1'
     - run:
+        name: Backup from percona80 and restore into percona80
+        when: always
+        command: |
+          SOURCE_DB=percona80
+          SOURCE_PORT=${MYSQL_PORT_percona80}
+          TARGET_DB=percona80
+          TARGET_PORT=${MYSQL_PORT_percona80}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'percona:8.0' --target-db 'percona:8.0'
+          bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'percona:8.0' --target-db 'percona:8.0'
+    - run:
         name: Backup from percona80 and restore into percona84
         when: always
         command: |
@@ -12620,6 +12646,19 @@ jobs:
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'percona:8.0' --target-db 'mariadb:13.1'
           bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'percona:8.0' --target-db 'mariadb:13.1'
     - run:
+        name: Backup from percona84 and restore into percona84
+        when: always
+        command: |
+          SOURCE_DB=percona84
+          SOURCE_PORT=${MYSQL_PORT_percona84}
+          TARGET_DB=percona84
+          TARGET_PORT=${MYSQL_PORT_percona84}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'percona:8.4' --target-db 'percona:8.4'
+          bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'percona:8.4' --target-db 'percona:8.4'
+    - run:
         name: Backup from percona84 and restore into mysql97
         when: always
         command: |
@@ -12736,6 +12775,19 @@ jobs:
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'percona:8.4' --target-db 'mariadb:13.1'
           bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'percona:8.4' --target-db 'mariadb:13.1'
     - run:
+        name: Backup from mysql97 and restore into mysql97
+        when: always
+        command: |
+          SOURCE_DB=mysql97
+          SOURCE_PORT=${MYSQL_PORT_mysql97}
+          TARGET_DB=mysql97
+          TARGET_PORT=${MYSQL_PORT_mysql97}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mysql:9.7' --target-db 'mysql:9.7'
+          bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mysql:9.7' --target-db 'mysql:9.7'
+    - run:
         name: Backup from mysql97 and restore into mysql_innovation
         when: always
         command: |
@@ -12839,6 +12891,19 @@ jobs:
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mysql:9.7' --target-db 'mariadb:13.1'
           bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mysql:9.7' --target-db 'mariadb:13.1'
     - run:
+        name: Backup from mysql_innovation and restore into mysql_innovation
+        when: always
+        command: |
+          SOURCE_DB=mysql_innovation
+          SOURCE_PORT=${MYSQL_PORT_mysql_innovation}
+          TARGET_DB=mysql_innovation
+          TARGET_PORT=${MYSQL_PORT_mysql_innovation}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mysql:26.10' --target-db 'mysql:26.10'
+          bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mysql:26.10' --target-db 'mysql:26.10'
+    - run:
         name: Backup from tidb and restore into percona57
         when: always
         command: |
@@ -12898,6 +12963,18 @@ jobs:
           echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
           export MYSQL_TCP_PORT=${SOURCE_PORT}
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'tidb:8.5' --target-db 'mysql:26.10'
+    - run:
+        name: Backup from tidb and restore into tidb
+        when: always
+        command: |
+          SOURCE_DB=tidb
+          SOURCE_PORT=${MYSQL_PORT_tidb}
+          TARGET_DB=tidb
+          TARGET_PORT=${MYSQL_PORT_tidb}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'tidb:8.5' --target-db 'tidb:8.5'
     - run:
         name: Backup from tidb and restore into mariadb1006
         when: always
@@ -13048,6 +13125,19 @@ jobs:
           export MYSQL_TCP_PORT=${SOURCE_PORT}
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:10.6' --target-db 'tidb:8.5'
     - run:
+        name: Backup from mariadb1006 and restore into mariadb1006
+        when: always
+        command: |
+          SOURCE_DB=mariadb1006
+          SOURCE_PORT=${MYSQL_PORT_mariadb1006}
+          TARGET_DB=mariadb1006
+          TARGET_PORT=${MYSQL_PORT_mariadb1006}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:10.6' --target-db 'mariadb:10.6'
+          bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mariadb:10.6' --target-db 'mariadb:10.6'
+    - run:
         name: Backup from mariadb1006 and restore into mariadb1011
         when: always
         command: |
@@ -13190,6 +13280,19 @@ jobs:
           export MYSQL_TCP_PORT=${SOURCE_PORT}
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:10.11' --target-db 'tidb:8.5'
     - run:
+        name: Backup from mariadb1011 and restore into mariadb1011
+        when: always
+        command: |
+          SOURCE_DB=mariadb1011
+          SOURCE_PORT=${MYSQL_PORT_mariadb1011}
+          TARGET_DB=mariadb1011
+          TARGET_PORT=${MYSQL_PORT_mariadb1011}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:10.11' --target-db 'mariadb:10.11'
+          bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mariadb:10.11' --target-db 'mariadb:10.11'
+    - run:
         name: Backup from mariadb1011 and restore into mariadb1104
         when: always
         command: |
@@ -13319,6 +13422,19 @@ jobs:
           export MYSQL_TCP_PORT=${SOURCE_PORT}
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:11.4' --target-db 'tidb:8.5'
     - run:
+        name: Backup from mariadb1104 and restore into mariadb1104
+        when: always
+        command: |
+          SOURCE_DB=mariadb1104
+          SOURCE_PORT=${MYSQL_PORT_mariadb1104}
+          TARGET_DB=mariadb1104
+          TARGET_PORT=${MYSQL_PORT_mariadb1104}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:11.4' --target-db 'mariadb:11.4'
+          bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mariadb:11.4' --target-db 'mariadb:11.4'
+    - run:
         name: Backup from mariadb1104 and restore into mariadb1108
         when: always
         command: |
@@ -13435,6 +13551,19 @@ jobs:
           export MYSQL_TCP_PORT=${SOURCE_PORT}
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:11.8' --target-db 'tidb:8.5'
     - run:
+        name: Backup from mariadb1108 and restore into mariadb1108
+        when: always
+        command: |
+          SOURCE_DB=mariadb1108
+          SOURCE_PORT=${MYSQL_PORT_mariadb1108}
+          TARGET_DB=mariadb1108
+          TARGET_PORT=${MYSQL_PORT_mariadb1108}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:11.8' --target-db 'mariadb:11.8'
+          bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mariadb:11.8' --target-db 'mariadb:11.8'
+    - run:
         name: Backup from mariadb1108 and restore into mariadb1203
         when: always
         command: |
@@ -13538,6 +13667,19 @@ jobs:
           export MYSQL_TCP_PORT=${SOURCE_PORT}
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:12.3' --target-db 'tidb:8.5'
     - run:
+        name: Backup from mariadb1203 and restore into mariadb1203
+        when: always
+        command: |
+          SOURCE_DB=mariadb1203
+          SOURCE_PORT=${MYSQL_PORT_mariadb1203}
+          TARGET_DB=mariadb1203
+          TARGET_PORT=${MYSQL_PORT_mariadb1203}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:12.3' --target-db 'mariadb:12.3'
+          bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mariadb:12.3' --target-db 'mariadb:12.3'
+    - run:
         name: Backup from mariadb1203 and restore into mariadb_rolling
         when: always
         command: |
@@ -13550,6 +13692,19 @@ jobs:
           export MYSQL_TCP_PORT=${SOURCE_PORT}
           bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:12.3' --target-db 'mariadb:13.1'
           bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mariadb:12.3' --target-db 'mariadb:13.1'
+    - run:
+        name: Backup from mariadb_rolling and restore into mariadb_rolling
+        when: always
+        command: |
+          SOURCE_DB=mariadb_rolling
+          SOURCE_PORT=${MYSQL_PORT_mariadb_rolling}
+          TARGET_DB=mariadb_rolling
+          TARGET_PORT=${MYSQL_PORT_mariadb_rolling}
+          echo "Source (mydumper): ${SOURCE_DB} on ${MYSQL_HOST}:${SOURCE_PORT}"
+          echo "Target (myloader): ${TARGET_DB} on ${MYSQL_HOST}:${TARGET_PORT}"
+          export MYSQL_TCP_PORT=${SOURCE_PORT}
+          bash ./test_mydumper.sh -c 1:1 -d SSL --replica-port ${TARGET_PORT} --source-db 'mariadb:13.1' --target-db 'mariadb:13.1'
+          bash ./test_mydumper.sh -c 1:1 -d SSL --encrypt-tables --replica-port ${TARGET_PORT} --source-db 'mariadb:13.1' --target-db 'mariadb:13.1'
     - run:
         name: Backup from percona57 and restore into clickhouse
         when: always
@@ -13760,6 +13915,15 @@ jobs:
           echo "Source (mydumper): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_MYSQL_PORT}"
           echo "Target (myloader): mariadb_rolling on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
           CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf
+    - run:
+        name: Backup from clickhouse and restore into clickhouse
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=${MYSQL_PORT_percona84}
+          export CLICKHOUSE_MYSQL_PORT=9004
+          echo "Source (mydumper) and target (myloader): clickhouse on ${CLICKHOUSE_HOST}:${CLICKHOUSE_MYSQL_PORT}"
+          echo "Original sakila: percona84 on ${MYSQL_HOST}:${MYSQL_TCP_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf clickhouse
 
   build_el7_mysql80_aarch64:
     executor: el7

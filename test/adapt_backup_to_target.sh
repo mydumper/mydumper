@@ -37,6 +37,8 @@
 #     ClickHouse key as a plain KEY), the view files are removed, as their
 #     SQL is the one of ClickHouse, and so are all the checksums, which
 #     ClickHouse can not compute
+#   - from ClickHouse into ClickHouse: the same, but the tables keep their
+#     ClickHouse definition, without the database in their name
 #   - into ClickHouse: the CREATE TABLE statements become MergeTree tables
 #     ordered by the primary key, with ClickHouse types, and CREATE DATABASE
 #     gets an IF NOT EXISTS that ClickHouse runs
@@ -92,12 +94,14 @@ drop_view_checksums=0
 drop_database_schema_checksums=0
 drop_nullable_data_checksums=0
 from_clickhouse=0
+from_clickhouse_options=()
 to_clickhouse=0
 drop_all_checksums=0
 if [ "$source_family" = clickhouse ]
 then
   from_clickhouse=1
   drop_all_checksums=1
+  [ "$target_family" = clickhouse ] && from_clickhouse_options=(--to-clickhouse)
 elif [ "$target_family" = clickhouse ]
 then
   to_clickhouse=1
@@ -270,7 +274,8 @@ do
 done
 
 # From ClickHouse: the views are in its SQL, and their checksums go with
-# all the others; the other schema files get MySQL statements
+# all the others; the other schema files get MySQL statements, or the
+# ClickHouse ones that myloader can restore
 if (( from_clickhouse ))
 then
   for file in "$backup_dir"/*-schema-view.sql "$backup_dir"/*-schema-view.sql.gz "$backup_dir"/*-schema-view.sql.zst
@@ -280,7 +285,7 @@ then
   translator="$(cd "$(dirname "$0")" && pwd)/clickhouse_schema_to_mysql.py"
   for file in "$backup_dir"/*-schema*.sql "$backup_dir"/*-schema*.sql.gz "$backup_dir"/*-schema*.sql.zst
   do
-    filter_file "$file" python3 -I "$translator" || errors=1
+    filter_file "$file" python3 -I "$translator" "${from_clickhouse_options[@]}" || errors=1
   done
 fi
 
