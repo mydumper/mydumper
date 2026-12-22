@@ -51,9 +51,16 @@ struct skip_filter
   gboolean all;
   gchar   *value;
 };
-// Whether the filter skips something, and every type of family
-#define SKIP_FILTER_IS_SET(f) ((f) != NULL && ((f)->types != 0 || (f)->names != NULL))
-#define SKIP_FILTER_SKIPS_ALL(f, family) ((f) != NULL && ((f)->types & (family)) == (family))
+// Whether the filter skips something, and every type of family. Functions:
+// as macros, old gcc rejects their NULL check on &filter (-Werror=address)
+static inline gboolean SKIP_FILTER_IS_SET(const struct skip_filter *f)
+{
+  return f != NULL && (f->types != 0 || f->names != NULL);
+}
+static inline gboolean SKIP_FILTER_SKIPS_ALL(const struct skip_filter *f, guint family)
+{
+  return f != NULL && (f->types & family) == family;
+}
 #define START_SLAVE "START SLAVE"
 #define START_SLAVE_SQL_THREAD "START SLAVE SQL_THREAD"
 #define CALL_START_REPLICATION "CALL mysql.rds_start_replication()"
