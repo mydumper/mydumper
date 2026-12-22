@@ -10,8 +10,12 @@
 ignore-engines=tokudb
 load-data-character-set=binary
 # The SET statements written in the header of the .sql files, after SET NAMES
-# (set-names). VARIABLE=VALUE is written as given, a bare VARIABLE with the
-# value of the session the data is read with. Empty writes none. Default:
+# (set-names). VARIABLE=VALUE is written as given. A bare SQL_MODE is the
+# SQL_MODE mydumper prepares for the backup (detected and adjusted, or the one
+# of [mydumper_session_variables]), a bare TIME_ZONE is '+00:00', or the
+# session time zone with skip-tz-utc, and any other bare VARIABLE is its value
+# in the session of mydumper (SELECT @@SESSION.<var>, after the session
+# variables are applied). Empty writes none. Default:
 # header-set=FOREIGN_KEY_CHECKS=0,SQL_MODE,TIME_ZONE
 # String primary key planning defaults
 # string-pk-planner=auto

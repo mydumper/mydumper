@@ -6,9 +6,11 @@
 #     FOREIGN_KEY_CHECKS=0, SQL_MODE and TIME_ZONE with their version
 #     comments, without SQL_MODE with --compact and without TIME_ZONE with
 #     --skip-tz-utc.
-#   - VARIABLE=VALUE is written as given (a comma inside quotes is kept), a
-#     bare VARIABLE with the value of the session the data is read with, in
-#     the order of the list. The variables written before keep their version
+#   - VARIABLE=VALUE is written as given (a comma inside quotes is kept), in
+#     the order of the list. A bare SQL_MODE is the SQL_MODE mydumper
+#     prepares for the backup (detected and adjusted), a bare TIME_ZONE is
+#     '+00:00', or the session time zone with --skip-tz-utc, and any other
+#     bare VARIABLE its value in the session of mydumper. The variables written before keep their version
 #     comments, the others are a plain SET.
 #   - An empty list writes no SET but SET NAMES (--set-names).
 #   - A variable the server can not report is left out with a warning, and
@@ -161,7 +163,7 @@ fi
 
 ########## Explicit lists
 
-# In order; VAR=VALUE as given; bare names read from the session; mixed case
+# In order; VAR=VALUE as given; a bare TIME_ZONE is '+00:00', the other bare names are read from the session; mixed case
 dump explicit "${empty_cnf}" \
   "--header-set=time_zone, unique_checks=0,SQL_MODE='NO_AUTO_VALUE_ON_ZERO,NO_ENGINE_SUBSTITUTION',wait_timeout,character_set_client,Foreign_Key_Checks" &&
   expect_header explicit "${names_line_re}" \

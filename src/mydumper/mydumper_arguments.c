@@ -340,8 +340,10 @@ static GOptionEntry extra_entries[] = {
     {"compact", 0, 0, G_OPTION_ARG_NONE, &compact,
         "Give less verbose output. Disables header/footer constructs.", NULL},
     {"header-set", 0, 0, G_OPTION_ARG_CALLBACK, &arguments_callback,
-        "List of the SET statements written in the header of the .sql files: VARIABLE=VALUE writes the value as given, "
-        "a bare VARIABLE the value of the session the data is read with. Empty writes none. "
+        "List of the SET statements written in the header of the .sql files: VARIABLE=VALUE writes the value as given. "
+        "For a bare VARIABLE, SQL_MODE writes the SQL_MODE mydumper prepares for the backup (detected and adjusted, or the configured one), "
+        "TIME_ZONE writes '+00:00', or the session time zone with --skip-tz-utc, and any other variable its value in the session of mydumper "
+        "(SELECT @@SESSION.<var>, after the session variables are applied). Empty writes none. "
         "Default: FOREIGN_KEY_CHECKS=0,SQL_MODE,TIME_ZONE, without SQL_MODE with --compact and without TIME_ZONE with --skip-tz-utc. "
         "SET NAMES is set by --set-names",
         NULL},

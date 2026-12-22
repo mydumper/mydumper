@@ -485,8 +485,8 @@ void determine_charset_and_coll_columns_from_show(MYSQL_RES *result, guint *char
 
 // --header-set: the SET statements written in the header of the .sql files,
 // after SET NAMES (--set-names). Each item is VARIABLE=VALUE, written as
-// given, or a bare VARIABLE, written with the value of the session the data
-// is read with (resolve_header_set()). Not given, the default is
+// given, or a bare VARIABLE, written with the value read_header_set_value()
+// gives it. Not given, the default is
 // FOREIGN_KEY_CHECKS=0,SQL_MODE,TIME_ZONE, without SQL_MODE with --compact
 // and without TIME_ZONE with --skip-tz-utc, and limited to what each kind of
 // server got before: TIME_ZONE only on TiDB, no TIME_ZONE on the servers that
@@ -599,9 +599,17 @@ static gboolean is_number(const gchar *value)
   return TRUE;
 }
 
-// The value of a bare VARIABLE: the one mydumper sets on the sessions that
-// read the data (SQL_MODE, TIME_ZONE with --tz-utc), or else the one of the
-// main connection, which has the session variables applied
+// The value of a bare VARIABLE:
+// - SQL_MODE: the sql_mode mydumper prepares for the backup, the one
+//   detect_sql_mode() adjusts (adds NO_AUTO_VALUE_ON_ZERO, removes
+//   NO_BACKSLASH_ESCAPES, PIPES_AS_CONCAT, NO_KEY_OPTIONS, NO_TABLE_OPTIONS,
+//   NO_FIELD_OPTIONS and STRICT_TRANS_TABLES, keeps ORACLE, which the session
+//   drops) or the SQL_MODE of [mydumper_session_variables]. It is not read
+//   from the session
+// - TIME_ZONE: '+00:00', the one of the sessions that read the data, unless
+//   --skip-tz-utc, then the session time zone
+// - any other: SELECT @@SESSION.<var> on the main connection, which has the
+//   session variables applied
 static gchar *read_header_set_value(MYSQL *conn, const gchar *name)
 {
   // Without a SQL_MODE (not detected), none is written, as before --header-set
