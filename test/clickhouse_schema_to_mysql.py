@@ -14,6 +14,11 @@ stdout. The statements are separated by ";\\n", as in every mydumper file.
   CREATE DICTIONARY
   anything else                     kept (the /*!...*/ SET headers)
 
+With --to-clickhouse, for a backup restored into ClickHouse again, the tables
+and databases keep their ClickHouse definition: the names are quoted, as
+myloader needs, and the tables lose their database, so that they can be
+restored into another one (-B).
+
 In a table, the MATERIALIZED, ALIAS and EPHEMERAL columns are left out, as
 SELECT * does not return them, and so are the INDEX, PROJECTION and
 CONSTRAINT lines, the defaults, codecs, comments, TTL and table settings.
@@ -228,9 +233,23 @@ def translate_table(statement):
     return 'CREATE TABLE %s (\n%s\n)' % (quote(name), ',\n'.join(columns))
 
 
-def translate(statement):
+def requalify(statement):
+    """The ClickHouse CREATE DATABASE or CREATE TABLE that myloader restores
+    into ClickHouse: only the name changes"""
+    m = re.match(r'CREATE\s+DATABASE\s+(IF\s+NOT\s+EXISTS\s+)?(`(?:[^`\\]|\\.)*`|\S+)', statement, re.I)
+    if m:
+        return 'CREATE DATABASE IF NOT EXISTS %s%s' % (quote(unquote(m.group(2))), statement[m.end():])
+    m = re.match(r'CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?(.+?)\s*\(', statement, re.S | re.I)
+    if m:
+        return 'CREATE TABLE %s\n%s' % (quote(object_name(m.group(2))), statement[m.end() - 1:])
+    return statement
+
+
+def translate(statement, to_clickhouse=False):
     body = statement.strip()
     upper = body.upper()
+    if to_clickhouse and upper.startswith(('CREATE DATABASE', 'CREATE TABLE')):
+        return requalify(body)
     if upper.startswith('CREATE DATABASE'):
         m = re.match(r'CREATE\s+DATABASE\s+(IF\s+NOT\s+EXISTS\s+)?(\S+)', body, re.I)
         return 'CREATE DATABASE IF NOT EXISTS %s' % quote(unquote(m.group(2)))
@@ -242,12 +261,13 @@ def translate(statement):
 
 
 def main():
+    to_clickhouse = '--to-clickhouse' in sys.argv[1:]
     content = sys.stdin.read()
     out = []
     for statement in content.split(';\n'):
         if not statement.strip():
             continue
-        translated = translate(statement)
+        translated = translate(statement, to_clickhouse)
         if translated is not None:
             out.append(translated.strip('\n') + ';\n')
     sys.stdout.write(''.join(out))

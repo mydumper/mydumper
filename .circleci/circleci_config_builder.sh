@@ -534,12 +534,16 @@ all_databases_os=resolute
 # migration steps below rely on this order.
 all_databases_vendors=( percona57 percona80 percona84 mysql97 mysql_innovation tidb mariadb1006 mariadb1011 mariadb1104 mariadb1108 mariadb1203 mariadb_rolling )
 # Innovation and rolling releases are only restore targets, to catch issues
-# with the next LTS early; nobody is expected to migrate away from them.
+# with the next LTS early; nobody is expected to migrate away from them. They
+# are only restored into themselves.
 all_databases_target_only=( mysql_innovation mariadb_rolling )
 all_databases_first_port=3310
 all_databases_client=mysql84
-# ClickHouse servers, only targets of --format=CLICKHOUSE dumps from every
-# server that is a migration source (CLICKHOUSE_PORT_<name> in the builder).
+# Server with the original sakila of the ClickHouse into ClickHouse step
+all_databases_clickhouse_original=percona84
+# ClickHouse servers, targets of --format=CLICKHOUSE dumps from every server
+# that is a migration source (CLICKHOUSE_PORT_<name> in the builder), and
+# sources of the migrations into every server and into themselves.
 # clickhouse_latest is left out: with a second ClickHouse server the job ran
 # out of memory and the TiDB container was killed.
 all_databases_clickhouse=( clickhouse )
@@ -1335,10 +1339,11 @@ then
           \${tidb_mysql} -e "SELECT @@GLOBAL.tidb_server_memory_limit AS limit_for_ci"
 EOF
 fi
-# Migration steps: never the same server; inside a family (MySQL/Percona or
-# MariaDB) only from an older to a newer version; between families (TiDB is
-# one of its own) both ways; the all_databases_target_only servers are never
-# a source.
+# Migration steps: every server into itself (test_mydumper.sh drops the
+# databases of the test between the backup and the restore); inside a family
+# (MySQL/Percona or MariaDB) only from an older to a newer version; between
+# families (TiDB is one of its own) both ways; the all_databases_target_only
+# servers are only a source for themselves.
 vendor_family() {
     case $1 in
       mariadb*) echo mariadb ;;
@@ -1348,15 +1353,17 @@ vendor_family() {
 }
 for (( s=0; s<${#all_databases_vendors[@]}; s++ ))
 do
-  [[ " ${all_databases_target_only[*]} " == *" ${all_databases_vendors[$s]} "* ]] && continue
   for (( t=0; t<${#all_databases_vendors[@]}; t++ ))
   do
     source_vendor=${all_databases_vendors[$s]}
     target_vendor=${all_databases_vendors[$t]}
-    (( s == t )) && continue
-    if [ "$(vendor_family ${source_vendor})" = "$(vendor_family ${target_vendor})" ] && (( t < s ))
+    if (( s != t ))
     then
-        continue
+        [[ " ${all_databases_target_only[*]} " == *" ${source_vendor} "* ]] && continue
+        if [ "$(vendor_family ${source_vendor})" = "$(vendor_family ${target_vendor})" ] && (( t < s ))
+        then
+            continue
+        fi
     fi
     source_db=${all_vendors[${source_vendor}_0]}
     target_db=${all_vendors[${target_vendor}_0]}
@@ -1439,6 +1446,19 @@ EOF
     fi
     echo "          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf"
   done
+  # Into itself, as another database; the original sakila is in a MySQL server
+  original_db=${all_vendors[${all_databases_clickhouse_original}_0]}
+  cat <<EOF
+    - run:
+        name: Backup from ${source_db} and restore into ${source_db}
+        when: always
+        command: |
+          export MYSQL_TCP_PORT=\${MYSQL_PORT_${original_db}}
+          export CLICKHOUSE_MYSQL_PORT=${all_clickhouse[${ch}_4]}
+          echo "Source (mydumper) and target (myloader): ${source_db} on \${CLICKHOUSE_HOST}:\${CLICKHOUSE_MYSQL_PORT}"
+          echo "Original sakila: ${original_db} on \${MYSQL_HOST}:\${MYSQL_TCP_PORT}"
+          CLICKHOUSE_TEST_REQUIRE_DB=1 bash ./test/test_clickhouse_adapt_backup.sh ./mydumper ./myloader ./mydumper.cnf clickhouse
+EOF
 done
 echo
 

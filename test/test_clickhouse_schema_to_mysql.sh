@@ -123,10 +123,66 @@ FROM adapt_probe.t
 EOF
 )
 
-if [[ "${result}" == "${expected}" ]]; then
-  echo "ClickHouse schema translated as expected"
-  exit 0
+if [[ "${result}" != "${expected}" ]]; then
+  echo "unexpected translation (expected < > result):"
+  diff <(echo "${expected}") <(echo "${result}")
+  exit 1
 fi
-echo "unexpected translation (expected < > result):"
-diff <(echo "${expected}") <(echo "${result}")
-exit 1
+
+# Into ClickHouse again: only the names change, and the views are removed
+expected=$(cat <<'EOF'
+SET SQL_MODE='NO_AUTO_VALUE_ON_ZERO';
+CREATE DATABASE IF NOT EXISTS `adapt_probe`
+ENGINE = Atomic;
+CREATE TABLE `t`
+(
+    `id` UInt32,
+    `dec` Decimal(10, 2)
+)
+ENGINE = MergeTree
+ORDER BY (id, dec)
+SETTINGS index_granularity = 8192;
+CREATE TABLE `no key`
+(
+    `s` String
+)
+ENGINE = MergeTree
+ORDER BY tuple();
+EOF
+)
+result=$(python3 -I "${translator}" --to-clickhouse <<'EOF'
+SET SQL_MODE='NO_AUTO_VALUE_ON_ZERO';
+CREATE DATABASE adapt_probe
+ENGINE = Atomic
+;
+CREATE TABLE adapt_probe.t
+(
+    `id` UInt32,
+    `dec` Decimal(10, 2)
+)
+ENGINE = MergeTree
+ORDER BY (id, dec)
+SETTINGS index_granularity = 8192
+;
+CREATE TABLE adapt_probe.`no key`
+(
+    `s` String
+)
+ENGINE = MergeTree
+ORDER BY tuple()
+;
+CREATE VIEW adapt_probe.v
+(
+    `id` UInt32
+)
+AS SELECT id
+FROM adapt_probe.t
+;
+EOF
+)
+if [[ "${result}" != "${expected}" ]]; then
+  echo "unexpected translation into ClickHouse (expected < > result):"
+  diff <(echo "${expected}") <(echo "${result}")
+  exit 1
+fi
+echo "ClickHouse schema translated as expected"

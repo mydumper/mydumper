@@ -12,7 +12,13 @@
 # section of the configuration file: the schema files hold the CREATE
 # statements of ClickHouse, and the data files plain INSERT statements.
 #
-# Usage: test/test_clickhouse_adapt_backup.sh <mydumper> <myloader> <mydumper.cnf>
+# With a last argument, clickhouse, the backup is restored into ClickHouse
+# itself, as another database, and not into the server: mydumper then dumps
+# with --format=CLICKHOUSE, as ClickHouse does not read every escape of the
+# plain INSERT statements, and the values are compared with the original
+# sakila by compare_database (test/clickhouse_migration.sh).
+#
+# Usage: test/test_clickhouse_adapt_backup.sh <mydumper> <myloader> <mydumper.cnf> [clickhouse]
 # Server (the original sakila and the target): $MYSQL_HOST, $MYSQL_TCP_PORT,
 # $MYSQL_USER, $MYSQL_PASSWORD (127.0.0.1:3306, root, no password).
 # ClickHouse: $CLICKHOUSE_HOST, $CLICKHOUSE_MYSQL_PORT (MySQL protocol port),
@@ -27,6 +33,12 @@ set -uo pipefail
 mydumper_bin="${1:-./mydumper}"
 myloader_bin="${2:-./myloader}"
 cnf_file="${3:-./mydumper.cnf}"
+into_clickhouse=0
+case "${4:-}" in
+  "") ;;
+  clickhouse) into_clickhouse=1 ;;
+  *) echo "unknown target: $4 (only clickhouse, or none for the server)" >&2; exit 1 ;;
+esac
 
 skip() {
   echo "Skipping ClickHouse adapt backup test: $*" >&2
@@ -79,11 +91,13 @@ clickhouse_spec="clickhouse:$(sed -E 's/^([0-9]+)\.([0-9]+).*/\1.\2/' <<< "${ch_
 sakila_db="mydumper_ch_adapt_sakila"
 ch_db="mydumper_ch_adapt_sakila_ch"
 restored_db="mydumper_ch_adapt_sakila_restored"
+ch_restored_db="mydumper_ch_adapt_sakila_ch_restored"
 
 workdir="$(mktemp -d "${TMPDIR:-/tmp}/mydumper-clickhouse-adapt.XXXXXX")"
 cleanup() {
   "${mysql_cmd[@]}" -e "DROP DATABASE IF EXISTS \`${sakila_db}\`; DROP DATABASE IF EXISTS \`${restored_db}\`" >/dev/null 2>&1
   "${ch_cmd[@]}" -e "DROP DATABASE IF EXISTS ${ch_db}" >/dev/null 2>&1
+  "${ch_cmd[@]}" -e "DROP DATABASE IF EXISTS ${ch_restored_db}" >/dev/null 2>&1
   if [[ "${CLICKHOUSE_TEST_KEEP_WORKDIR:-0}" == "1" ]]; then
     echo "Keeping workdir: ${workdir}" >&2
   else
@@ -96,6 +110,18 @@ source "${test_dir}/clickhouse_migration.sh"
 load_sakila "${sakila_db}"
 # The target as adapt_backup_to_target.sh names it: vendor:major.minor
 target=$(source_spec)
+target_name="${target} on ${mysql_host}:${mysql_port}"
+target_cmd=("${mysql_cmd[@]}")
+target_conn=("${src_conn[@]}")
+dump_options=()
+if [[ ${into_clickhouse} -eq 1 ]]; then
+  target="${clickhouse_spec}"
+  target_name="${target} on ${ch_host}:${ch_port}"
+  target_cmd=("${ch_cmd[@]}")
+  target_conn=("${ch_conn[@]}")
+  restored_db="${ch_restored_db}"
+  dump_options=(--format=CLICKHOUSE "--fields-enclosed-by='")
+fi
 
 fail() {
   echo "FAIL [$1] $2"
@@ -103,7 +129,7 @@ fail() {
   exit 1
 }
 
-echo "== ${clickhouse_spec} on ${ch_host}:${ch_port} -> ${target} on ${mysql_host}:${mysql_port} =="
+echo "== ${clickhouse_spec} on ${ch_host}:${ch_port} -> ${target_name} =="
 : > "${workdir}/empty.cnf"
 backup="${workdir}/backup"
 
@@ -119,7 +145,7 @@ adapt_to_clickhouse "${backup}" "${ch_version}" || fail clickhouse "adapt_backup
 # 2. The backup taken from ClickHouse by mydumper, with the
 # [mydumper_clickhouse] section of the configuration file
 backup="${workdir}/backup.clickhouse"
-"${mydumper_bin}" --defaults-file "${cnf_file}" "${ch_conn[@]}" -B "${ch_db}" -t 2 -v 3 \
+"${mydumper_bin}" --defaults-file "${cnf_file}" "${ch_conn[@]}" -B "${ch_db}" "${dump_options[@]}" -t 2 -v 3 \
   -o "${backup}" > "${workdir}/mydumper_clickhouse.log" 2>&1 ||
   fail dump "mydumper from ClickHouse failed" "${workdir}/mydumper_clickhouse.log"
 grep -q 'CRITICAL' "${workdir}/mydumper_clickhouse.log" &&
@@ -129,17 +155,30 @@ cp -r "${backup}" "${workdir}/backup.clickhouse.orig"
 # 3. Adapted to the target, then restored by myloader
 bash "${test_dir}/adapt_backup_to_target.sh" "${clickhouse_spec}" "${target}" "${backup}" > "${workdir}/adapt.log" 2>&1 ||
   { cat "${workdir}/adapt.log"; fail adapt "adapt_backup_to_target.sh failed"; }
-"${mysql_cmd[@]}" -e "DROP DATABASE IF EXISTS \`${restored_db}\`"
-"${myloader_bin}" --defaults-file "${cnf_file}" "${src_conn[@]}" -B "${restored_db}" -d "${backup}" -t 2 -v 3 \
+"${target_cmd[@]}" -e "DROP DATABASE IF EXISTS \`${restored_db}\`"
+"${myloader_bin}" --defaults-file "${cnf_file}" "${target_conn[@]}" -B "${restored_db}" -d "${backup}" -t 2 -v 3 \
   > "${workdir}/myloader.log" 2>&1 || fail restore "myloader into ${target} failed" "${workdir}/myloader.log"
 grep -qE 'CRITICAL|ERROR' "${workdir}/myloader.log" && fail restore "myloader into ${target} logged errors" "${workdir}/myloader.log"
+
+failures=0
+if [[ ${into_clickhouse} -eq 1 ]]; then
+  # 4. The restored ClickHouse database against the original sakila
+  source_sql() { "${mysql_cmd[@]}" "$1" -e "$2"; }
+  clickhouse_sql() { "${ch_cmd[@]}" "$1" -e "$2"; }
+  compare_database clickhouse "${sakila_db}" "${restored_db}"
+  if [[ ${failures} -ne 0 ]]; then
+    echo "${failures} table(s) differ" >&2
+    exit 1
+  fi
+  echo "all tables restored from ClickHouse"
+  exit 0
+fi
 
 # 4. Every table of the original sakila against the restored one, values as
 # the hex of their text form: ClickHouse keeps the bytes of the text, binary,
 # spatial, ENUM and SET values, and the restored columns hold them. A table can
 # be empty on both sides (film_text on TiDB, which sakila fills with triggers)
 # as long as both queries succeeded
-failures=0
 tables=$("${mysql_cmd[@]}" -e "SELECT TABLE_NAME FROM information_schema.TABLES
     WHERE TABLE_SCHEMA = '${sakila_db}' AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME")
 for table in ${tables}; do
