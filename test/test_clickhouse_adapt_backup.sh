@@ -136,7 +136,9 @@ grep -qE 'CRITICAL|ERROR' "${workdir}/myloader.log" && fail restore "myloader in
 
 # 4. Every table of the original sakila against the restored one, values as
 # the hex of their text form: ClickHouse keeps the bytes of the text, binary,
-# spatial, ENUM and SET values, and the restored columns hold them
+# spatial, ENUM and SET values, and the restored columns hold them. A table can
+# be empty on both sides (film_text on TiDB, which sakila fills with triggers)
+# as long as both queries succeeded
 failures=0
 tables=$("${mysql_cmd[@]}" -e "SELECT TABLE_NAME FROM information_schema.TABLES
     WHERE TABLE_SCHEMA = '${sakila_db}' AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME")
@@ -144,15 +146,18 @@ for table in ${tables}; do
   list=$("${mysql_cmd[@]}" -e "SELECT GROUP_CONCAT(CONCAT('IFNULL(HEX(CONCAT(\`', COLUMN_NAME, '\`)), ''N'')') ORDER BY ORDINAL_POSITION)
       FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '${sakila_db}' AND TABLE_NAME = '${table}' AND EXTRA NOT LIKE '%GENERATED%'")
   # TIMESTAMP values are dumped in UTC, and restored as DATETIME
-  "${mysql_cmd[@]}" "${sakila_db}" -e "SET time_zone = '+00:00'; SELECT ${list} FROM \`${table}\`" 2>/dev/null | LC_ALL=C sort > "${workdir}/${table}.source.tsv"
+  "${mysql_cmd[@]}" "${sakila_db}" -e "SET time_zone = '+00:00'; SELECT ${list} FROM \`${table}\`" 2> "${workdir}/${table}.source.err" | LC_ALL=C sort > "${workdir}/${table}.source.tsv"
+  source_status=$?  # of the client too: pipefail
   "${mysql_cmd[@]}" "${restored_db}" -e "SELECT ${list} FROM \`${table}\`" 2> "${workdir}/${table}.restored.err" | LC_ALL=C sort > "${workdir}/${table}.restored.tsv"
+  restored_status=$?
   rows=$(wc -l < "${workdir}/${table}.source.tsv")
-  if cmp -s "${workdir}/${table}.source.tsv" "${workdir}/${table}.restored.tsv" && [[ "${rows}" -gt 0 ]]; then
+  if [[ ${source_status} -eq 0 && ${restored_status} -eq 0 ]] &&
+     cmp -s "${workdir}/${table}.source.tsv" "${workdir}/${table}.restored.tsv"; then
     echo "ok   [${target}] ${table}: ${rows} rows"
   else
     failures=$((failures + 1))
     echo "FAIL [${target}] ${table}: $(wc -l < "${workdir}/${table}.restored.tsv") rows restored, ${rows} in the original"
-    grep -h -m1 ERROR "${workdir}/${table}.restored.err" | cut -c1-200 | sed 's/^/       /'
+    grep -h -m1 ERROR "${workdir}/${table}.source.err" "${workdir}/${table}.restored.err" | cut -c1-200 | sed 's/^/       /'
     diff "${workdir}/${table}.source.tsv" "${workdir}/${table}.restored.tsv" | grep '^[<>]' | head -2 | cut -c1-200 | sed 's/^/       /'
   fi
 done
