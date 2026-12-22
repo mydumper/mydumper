@@ -35,6 +35,10 @@ struct db_table
   gchar                      *table_filename;
   gchar                      *create_table_name;
   gchar                      *engine;  // engine= of the table in the configuration file
+  const struct skip_filter   *skip_indexes;
+  const struct skip_filter   *skip_constraints;
+  gboolean                    skip_indexes_on_table;      // set in the section of the table
+  gboolean                    skip_constraints_on_table;  // set in the section of the table
   struct object_scope         object_to_import;
   guint64                     rows;
   guint64                     rows_inserted;

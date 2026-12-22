@@ -54,9 +54,11 @@ gchar   *disk_limits = NULL;
 gboolean stream = FALSE;
 gboolean no_delete = FALSE;
 
-gboolean skip_constraints = FALSE;
-gboolean skip_indexes = FALSE;
 gboolean skip_metadata_sorting = FALSE;
+
+// --skip-indexes and --skip-constraints: what they remove (#2469)
+struct skip_filter skip_indexes = {0, NULL, FALSE, NULL};
+struct skip_filter skip_constraints = {0, NULL, FALSE, NULL};
 
 // gboolean no_stream = FALSE;
 //  For daemon mode
@@ -171,8 +173,8 @@ void print_defaults_arguments()
   print_bool("triggers", dump_triggers);
   print_bool("events", dump_events);
   print_bool("routines", dump_routines);
-  print_bool("skip-constraints", skip_constraints);
-  print_bool("skip-indexes", skip_indexes);
+  print_skip_filter("skip-constraints", &skip_constraints);
+  print_skip_filter("skip-indexes", &skip_indexes);
   print_bool("skip-metadata-sorting", skip_metadata_sorting);
   print_bool("views-as-tables", views_as_tables);
   print_bool("no-views", no_dump_views);

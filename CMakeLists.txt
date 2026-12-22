@@ -158,6 +158,12 @@ target_compile_options(test_check_constraint_split PRIVATE -ffunction-sections -
 set_property(TARGET test_check_constraint_split APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
 target_link_libraries(test_check_constraint_split ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY})
 add_test(NAME check_constraint_split COMMAND test_check_constraint_split)
+# --skip-indexes and --skip-constraints with types and names (#2469)
+add_executable(test_skip_filter test/unit/test_skip_filter.c src/common.c)
+target_compile_options(test_skip_filter PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)
+set_property(TARGET test_skip_filter APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
+target_link_libraries(test_skip_filter ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY})
+add_test(NAME skip_filter COMMAND test_skip_filter)
 
 # Issue #2302: a failed config file section parse must not revert options set
 # by earlier parses.
@@ -469,6 +475,13 @@ IF(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME ignore_set
       COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_ignore_set.sh
               $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader> $<TARGET_FILE:capture_queries> ${CMAKE_SOURCE_DIR}/mydumper.cnf)
+  # Issue #2469: --skip-indexes and --skip-constraints with types and names,
+  # checked on the statements that capture_queries captures, and on the dump
+  # of mydumper. Needs a MySQL-compatible server with CHECK constraints;
+  # skipped without one.
+  add_test(NAME skip_indexes_constraints
+      COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_skip_indexes_constraints.sh
+              $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader> $<TARGET_FILE:capture_queries>)
   add_test(NAME glibguard_selftest
       COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/test/glibguard/run_selftest.sh
               $<TARGET_FILE:glibguard> $<TARGET_FILE:test_glibguard>)

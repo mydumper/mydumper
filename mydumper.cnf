@@ -228,3 +228,5 @@ checksum=skip
 # split-partitions = 1
 # partition-per-file = 1
 # partition_regex = (p1|p3)
+# skip-indexes = FULLTEXT,`idx_title`
+# skip-constraints = CHECK

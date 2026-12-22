@@ -278,6 +278,22 @@ void process_tablespace_filename(char *filename)
 }
 
 // A SET statement without the /*!40101 ... */ of MySQL
+// A name of skip-indexes or skip-constraints in the section of the table that
+// matches no index or constraint of it, as a misspelt one (#2469)
+static void warn_skipped_names_not_found(struct db_table *dbt, GHashTable *matched_names)
+{
+  for (int i = 0; i < 2; i++)
+  {
+    const struct skip_filter *filter = i ? dbt->skip_constraints : dbt->skip_indexes;
+    if (!(i ? dbt->skip_constraints_on_table : dbt->skip_indexes_on_table))
+      continue;
+    for (GList *l = filter->names; l; l = l->next)
+      if (!g_hash_table_contains(matched_names, l->data))
+        g_warning("%s of `%s`.`%s`: there is no %s `%s`", i ? SKIP_CONSTRAINTS : SKIP_INDEXES, dbt->database->source_database,
+            dbt->table_filename, i ? "constraint" : "index", (gchar *)l->data);
+  }
+}
+
 static gboolean parse_create_table_from_file(struct db_table *dbt, gchar *filename)
 {
   void    *infile;
@@ -373,7 +389,7 @@ static gboolean parse_create_table_from_file(struct db_table *dbt, gchar *filena
           if (dbt->engine)
             set_create_table_engine(data, dbt->engine);
         }
-        if (optimize_keys || dbt->object_to_import.no_constraint || dbt->object_to_import.no_index)
+        if (optimize_keys || SKIP_FILTER_IS_SET(dbt->skip_constraints) || SKIP_FILTER_IS_SET(dbt->skip_indexes))
         {
           GString *alter_table_statement = g_string_sized_new(512);
           GString *alter_table_constraint_statement = g_string_sized_new(512);
@@ -391,8 +407,13 @@ static gboolean parse_create_table_from_file(struct db_table *dbt, gchar *filena
           else
           {
             // Processing CREATE TABLE statement
-            int flag =  // process_create_table_statement(data->str, create_table_statement, alter_table_statement, alter_table_constraint_statement, dbt, (dbt->rows == 0 || dbt->rows >= 1000000 || skip_constraints || skip_indexes));
-                global_process_create_table_statement(data->str, create_table_statement, alter_table_statement, alter_table_constraint_statement, dbt->source_table_name ? dbt->source_table_name : dbt->create_table_name, TRUE, !dbt->object_to_import.no_constraint, table_option_modifier, default_storage_engine);
+            // The CHECK constraints stay in the CREATE TABLE (#2326); what
+            // --skip-indexes and --skip-constraints match is left out (#2469)
+            GHashTable *matched_names = g_hash_table_new(g_direct_hash, g_direct_equal);
+            int         flag = split_create_table_statement(data->str, create_table_statement, alter_table_statement, alter_table_constraint_statement, dbt->source_table_name ? dbt->source_table_name : dbt->create_table_name, ELEMENT_INDEX_TYPES | ELEMENT_FOREIGN, dbt->skip_indexes, dbt->skip_constraints, matched_names, table_option_modifier, default_storage_engine);
+            if (flag & IS_TRX_TABLE)
+              warn_skipped_names_not_found(dbt, matched_names);
+            g_hash_table_destroy(matched_names);
             if (flag & IS_TRX_TABLE)
             {
               trace("IS_TRX_TABLE: %s.%s", dbt->database->target_database, dbt->source_table_name);

@@ -51,8 +51,6 @@ extern gboolean skip_create_database;
 extern gboolean skip_create_view;
 extern gboolean skip_triggers;
 extern gboolean skip_set_statements;
-extern gboolean skip_constraints;
-extern gboolean skip_indexes;
 extern gboolean stream;
 extern gboolean no_stream;
 extern gboolean kill_at_once;
@@ -62,6 +60,10 @@ extern gint     enable_binlog;
 extern gboolean skip_table_sorting;
 extern gboolean mysqldump;
 extern gboolean drop_database;
+
+// --skip-indexes and --skip-constraints (#2469)
+extern struct skip_filter skip_indexes;
+extern struct skip_filter skip_constraints;
 
 extern gchar                      *exec_per_thread;
 extern gchar                      *exec_per_thread_extension;

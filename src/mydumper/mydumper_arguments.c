@@ -63,6 +63,16 @@ gboolean arguments_callback(const gchar *option_name, const gchar *value, gpoint
   *error = NULL;
   if (!g_strcmp0(option_name, "--header-set"))
     return set_header_set(value, error);
+  if (!g_strcmp0(option_name, "--skip-indexes") || !g_strcmp0(option_name, "--skip-constraints"))
+  {
+    gboolean            indexes = !g_strcmp0(option_name, "--skip-indexes");
+    struct skip_filter *filter = indexes ? &skip_indexes : &skip_constraints;
+    gchar              *parse_error = NULL;
+    free_skip_filter(filter);
+    if (!parse_skip_filter(value, indexes ? ELEMENT_INDEX_TYPES : ELEMENT_CONSTRAINT_TYPES, filter, &parse_error))
+      m_critical("%s: %s", option_name, parse_error);
+    return TRUE;
+  }
   if (g_strstr_len(option_name, 10, "--compress") || g_strstr_len(option_name, 2, "-c"))
   {
     if (value == NULL)
@@ -492,10 +502,16 @@ static GOptionEntry objects_entries[] = {
         "Dump events. By default, it do not dump events", NULL},
     {"routines", 'R', 0, G_OPTION_ARG_NONE, &dump_routines,
         "Dump stored procedures and functions. By default, it does not dump stored procedures nor functions", NULL},
-    {"skip-constraints", 0, 0, G_OPTION_ARG_NONE, &skip_constraints,
-        "Remove the constraints from the CREATE TABLE statement. By default, the statement is not modified", NULL},
-    {"skip-indexes", 0, 0, G_OPTION_ARG_NONE, &skip_indexes,
-        "Remove the indexes from the CREATE TABLE statement. By default, the statement is not modified", NULL},
+    {"skip-constraints", 0, G_OPTION_FLAG_OPTIONAL_ARG, G_OPTION_ARG_CALLBACK, &arguments_callback,
+        "Remove the constraints from the CREATE TABLE statement. Without a value (or with 1 or true) every FOREIGN KEY and CHECK constraint; "
+        "--skip-constraints=<list> only the ones of the list: FOREIGN, CHECK and names in backticks, as --skip-constraints=CHECK,`fk_parent`. "
+        "By default, the statement is not modified",
+        NULL},
+    {"skip-indexes", 0, G_OPTION_FLAG_OPTIONAL_ARG, G_OPTION_ARG_CALLBACK, &arguments_callback,
+        "Remove the indexes from the CREATE TABLE statement. Without a value (or with 1 or true) every secondary index; "
+        "--skip-indexes=<list> only the ones of the list: UNIQUE, SECONDARY, FULLTEXT, SPATIAL and names in backticks, as --skip-indexes=FULLTEXT,`idx_title`. "
+        "The PRIMARY KEY, and an index on the AUTO_INCREMENT column, are kept. By default, the statement is not modified",
+        NULL},
     {"skip-metadata-sorting", 0, 0, G_OPTION_ARG_NONE, &skip_metadata_sorting,
         "Skip sorting tables/databases in metadata file. Saves 30-60s on 250K+ tables. "
         "Only affects metadata file readability, not restore functionality",

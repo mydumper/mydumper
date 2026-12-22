@@ -41,6 +41,10 @@ extern guint    optimize_keys_batchsize;
 guint64         max_statement_size = 0;
 guint           statement_buffer_shrink_threshold_mb = 2;
 
+// --skip-indexes and --skip-constraints: what they skip (#2469)
+struct skip_filter skip_indexes = {0, NULL, FALSE, NULL};
+struct skip_filter skip_constraints = {0, NULL, FALSE, NULL};
+
 static void append_normalized_sql(GString *buffer, const gchar *command)
 {
   gchar *normalized = g_strdup(command);
@@ -104,6 +108,16 @@ gboolean arguments_callback(const gchar *option_name, const gchar *value, gpoint
       return TRUE;
     }
     g_critical("--optimize-keys accepts: after_import_per_table (default value), after_import_all_tables");
+  }
+  else if (!g_strcmp0(option_name, "--skip-indexes") || !g_strcmp0(option_name, "--skip-constraints"))
+  {
+    gboolean            indexes = !g_strcmp0(option_name, "--skip-indexes");
+    struct skip_filter *filter = indexes ? &skip_indexes : &skip_constraints;
+    gchar              *parse_error = NULL;
+    free_skip_filter(filter);
+    if (!parse_skip_filter(value, indexes ? ELEMENT_INDEX_TYPES : ELEMENT_CONSTRAINT_TYPES, filter, &parse_error))
+      m_critical("%s: %s", option_name, parse_error);
+    return TRUE;
   }
   else if (!g_strcmp0(option_name, "--quote-character"))
   {
@@ -345,10 +359,17 @@ static GOptionEntry filter_entries[] = {
         "Do not import stored procedures and functions. By default, it imports stored procedures and functions", NULL},
     {"skip-events", 0, 0, G_OPTION_ARG_NONE, &skip_events,
         "Do not import events. By default, it imports events", NULL},
-    {"skip-constraints", 0, 0, G_OPTION_ARG_NONE, &skip_constraints,
-        "Do not import constraints. By default, it imports constraints", NULL},
-    {"skip-indexes", 0, 0, G_OPTION_ARG_NONE, &skip_indexes,
-        "Do not import secondary indexes on InnoDB tables. By default, it import the indexes", NULL},
+    {"skip-constraints", 0, G_OPTION_FLAG_OPTIONAL_ARG, G_OPTION_ARG_CALLBACK, &arguments_callback,
+        "Do not import constraints. Without a value (or with 1 or true) every FOREIGN KEY and CHECK constraint; "
+        "--skip-constraints=<list> only the ones of the list: FOREIGN, CHECK and names in backticks, "
+        "as --skip-constraints=CHECK,`fk_parent`. By default, it imports constraints",
+        NULL},
+    {"skip-indexes", 0, G_OPTION_FLAG_OPTIONAL_ARG, G_OPTION_ARG_CALLBACK, &arguments_callback,
+        "Do not import secondary indexes on InnoDB tables. Without a value (or with 1 or true) every one; "
+        "--skip-indexes=<list> only the ones of the list: UNIQUE, SECONDARY, FULLTEXT, SPATIAL and names in backticks, "
+        "as --skip-indexes=FULLTEXT,`idx_title`. The PRIMARY KEY, and an index on the AUTO_INCREMENT column, are kept. "
+        "By default, it imports the indexes",
+        NULL},
     {"no-data", 0, 0, G_OPTION_ARG_NONE, &no_data,
         "Do not dump or import table data", NULL},
     {NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL}};

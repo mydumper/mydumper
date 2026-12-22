@@ -530,11 +530,27 @@ void load_per_table_info_from_key_file(GKeyFile *kf, GHashTable *cpt, struct fun
             g_hash_table_insert(local_cpt, g_strdup(groups[i]), GINT_TO_POINTER(g_ascii_strtoull(value, NULL, 10) != 0));
           }
 
+          // A boolean, as before #2469, or what to skip: stored as a
+          // struct skip_filter
+          if ((g_strcmp0(keys[j], SKIP_INDEXES) == 0) || (g_strcmp0(keys[j], SKIP_CONSTRAINTS) == 0))
+          {
+            struct skip_filter *filter = g_new0(struct skip_filter, 1);
+            gchar              *parse_error = NULL;
+            value = g_key_file_get_value(kf, groups[i], keys[j], &error);
+            if (!parse_skip_filter(value, g_strcmp0(keys[j], SKIP_INDEXES) == 0 ? ELEMENT_INDEX_TYPES : ELEMENT_CONSTRAINT_TYPES, filter, &parse_error))
+              m_critical("%s in [%s]: %s", keys[j], groups[i], parse_error);
+            local_cpt = g_hash_table_lookup(cpt, keys[j]);
+            if (!local_cpt)
+            {
+              local_cpt = g_hash_table_new(g_str_hash, g_str_equal);
+              g_hash_table_insert(cpt, g_strdup(keys[j]), local_cpt);
+            }
+            g_hash_table_insert(local_cpt, g_strdup(groups[i]), filter);
+          }
+
           if ((g_strcmp0(keys[j], SKIP_CREATE_TABLE) == 0) ||
               (g_strcmp0(keys[j], SKIP_CREATE_VIEW) == 0) ||
               (g_strcmp0(keys[j], SKIP_TRIGGERS) == 0) ||
-              (g_strcmp0(keys[j], SKIP_INDEXES) == 0) ||
-              (g_strcmp0(keys[j], SKIP_CONSTRAINTS) == 0) ||
               (g_strcmp0(keys[j], NO_DATA) == 0) ||
               (g_strcmp0(keys[j], SPLIT_PARTITIONS) == 0) ||
               (g_strcmp0(keys[j], PARTITION_PER_FILE) == 0))
@@ -2067,80 +2083,400 @@ gboolean is_check_constraint_line(const gchar *line)
   return g_ascii_strncasecmp(p, "CHECK", 5) == 0 && (g_ascii_isspace(p[5]) || p[5] == '(');
 }
 
+// The keywords of --skip-indexes and --skip-constraints, by type
+static const gchar *element_type_names[] = {"PRIMARY", "UNIQUE", "SECONDARY", "FULLTEXT", "SPATIAL", "FOREIGN", "CHECK"};
+#define ELEMENT_TYPE_COUNT 7
+
+// Parses the value of --skip-indexes (family ELEMENT_INDEX_TYPES) or
+// --skip-constraints (ELEMENT_CONSTRAINT_TYPES), case-insensitive:
+// no value, an empty one, 1 or true skip every type; 0 or false nothing;
+// otherwise a comma separated list of types of the family and of names in
+// backticks (`` in a name is a backtick), as FULLTEXT,`idx_title`.
+// On error, *error tells what is wrong.
+gboolean parse_skip_filter(const gchar *value, guint family, struct skip_filter *filter, gchar **error)
+{
+  filter->types = 0;
+  filter->names = NULL;
+  filter->all = FALSE;
+  filter->value = NULL;
+  *error = NULL;
+  gchar *v = g_strstrip(g_strdup(value ? value : ""));
+  if (!strlen(v) || !g_strcmp0(v, "1") || !g_ascii_strcasecmp(v, "true"))
+  {
+    filter->types = family;
+    filter->all = TRUE;
+    filter->value = g_strdup("1");
+    g_free(v);
+    return TRUE;
+  }
+  if (!g_strcmp0(v, "0") || !g_ascii_strcasecmp(v, "false"))
+  {
+    filter->value = g_strdup("0");
+    g_free(v);
+    return TRUE;
+  }
+  GString     *canonical = g_string_new(NULL);
+  const gchar *p = v;
+  while (!*error)
+  {
+    while (g_ascii_isspace(*p))
+      p++;
+    if (canonical->len)
+      g_string_append_c(canonical, ',');
+    if (*p == '`')
+    {
+      GString *name = g_string_new(NULL);
+      p++;
+      while (*p && !(*p == '`' && *(p + 1) != '`'))
+      {
+        if (*p == '`')
+          p++;
+        g_string_append_c(name, *p);
+        p++;
+      }
+      if (!*p)
+        *error = g_strdup_printf("unterminated backtick in '%s'", value);
+      else if (!name->len)
+        *error = g_strdup_printf("empty name in '%s'", value);
+      else
+      {
+        p++;
+        g_string_append_c(canonical, '`');
+        for (const gchar *c = name->str; *c; c++)
+        {
+          if (*c == '`')
+            g_string_append_c(canonical, '`');
+          g_string_append_c(canonical, *c);
+        }
+        g_string_append_c(canonical, '`');
+        filter->names = g_list_append(filter->names, g_strdup(name->str));
+      }
+      g_string_free(name, TRUE);
+    }
+    else
+    {
+      const gchar *end = p;
+      while (*end && *end != ',')
+        end++;
+      gchar *keyword = g_strstrip(g_strndup(p, end - p));
+      guint  t = 0;
+      while (t < ELEMENT_TYPE_COUNT && g_ascii_strcasecmp(keyword, element_type_names[t]))
+        t++;
+      if (!strlen(keyword))
+        *error = g_strdup_printf("empty element in '%s'", value);
+      else if (t < ELEMENT_TYPE_COUNT && (1 << t) == ELEMENT_PRIMARY)
+        *error = g_strdup("the PRIMARY KEY can not be skipped");
+      else if (t == ELEMENT_TYPE_COUNT || !(family & (1 << t)))
+        *error = g_strdup_printf("unknown keyword '%s': use %s, or names in backticks", keyword,
+            family == ELEMENT_INDEX_TYPES ? "UNIQUE, SECONDARY, FULLTEXT, SPATIAL" : "FOREIGN, CHECK");
+      else
+      {
+        filter->types |= 1 << t;
+        g_string_append(canonical, element_type_names[t]);
+      }
+      g_free(keyword);
+      p = end;
+    }
+    if (*error)
+      break;
+    while (g_ascii_isspace(*p))
+      p++;
+    if (!*p)
+      break;
+    if (*p != ',')
+      *error = g_strdup_printf("expected a comma before '%s' in '%s'", p, value);
+    p++;
+  }
+  g_free(v);
+  if (*error)
+  {
+    g_string_free(canonical, TRUE);
+    free_skip_filter(filter);
+    return FALSE;
+  }
+  filter->value = g_string_free(canonical, FALSE);
+  return TRUE;
+}
+
+void free_skip_filter(struct skip_filter *filter)
+{
+  g_list_free_full(filter->names, g_free);
+  filter->names = NULL;
+  g_free(filter->value);
+  filter->value = NULL;
+  filter->types = 0;
+  filter->all = FALSE;
+}
+
+// Prints the setting as print_bool does for no value, 1 or true, as before
+void print_skip_filter(const gchar *key, const struct skip_filter *filter)
+{
+  if (!SKIP_FILTER_IS_SET(filter))
+    print_bool(key, FALSE);
+  else if (filter->all)
+    print_bool(key, TRUE);
+  else
+    print_string(key, filter->value);
+}
+
+// The element type (ELEMENT_*) that a line of SHOW CREATE TABLE defines, or 0
+// for a column, the table options and any other line
+guint create_table_element_type(const gchar *line)
+{
+  if (g_str_has_prefix(line, "  PRIMARY KEY"))
+    return ELEMENT_PRIMARY;
+  if (g_str_has_prefix(line, "  UNIQUE"))
+    return ELEMENT_UNIQUE;
+  if (g_str_has_prefix(line, "  KEY") || g_str_has_prefix(line, "  INDEX"))
+    return ELEMENT_SECONDARY;
+  if (g_str_has_prefix(line, "  FULLTEXT"))
+    return ELEMENT_FULLTEXT;
+  if (g_str_has_prefix(line, "  SPATIAL"))
+    return ELEMENT_SPATIAL;
+  if (g_str_has_prefix(line, "  CONSTRAINT"))
+    return is_check_constraint_line(line) ? ELEMENT_CHECK : ELEMENT_FOREIGN;
+  return 0;
+}
+
+// The end of the quoted identifier that starts at p (on its quote), or NULL
+static const gchar *end_of_quoted(const gchar *p)
+{
+  gchar q = *p++;
+  while (*p)
+  {
+    if (*p == q && *(p + 1) == q)
+      p += 2;
+    else if (*p == q)
+      return p;
+    else
+      p++;
+  }
+  return NULL;
+}
+
+// The name, unquoted, of the index or constraint of a line of SHOW CREATE
+// TABLE: its first quoted identifier. NULL for a PRIMARY KEY or another line.
+gchar *create_table_element_name(const gchar *line)
+{
+  guint type = create_table_element_type(line);
+  if (!type || type == ELEMENT_PRIMARY)
+    return NULL;
+  const gchar *start = line;
+  while (*start && *start != '`' && *start != '"')
+    start++;
+  const gchar *end = *start ? end_of_quoted(start) : NULL;
+  if (!end)
+    return NULL;
+  GString *name = g_string_new(NULL);
+  for (const gchar *c = start + 1; c < end; c++)
+  {
+    if (*c == *start)
+      c++;
+    g_string_append_c(name, *c);
+  }
+  return g_string_free(name, FALSE);
+}
+
+// The columns of the index or FOREIGN KEY of a line of SHOW CREATE TABLE, as
+// written between its parentheses, or NULL
+gchar *create_table_element_columns(const gchar *line)
+{
+  guint type = create_table_element_type(line);
+  if (!type || type == ELEMENT_CHECK)
+    return NULL;
+  const gchar *p = line;
+  if (type == ELEMENT_FOREIGN)
+  {
+    p = strstr(line, "FOREIGN KEY");
+    if (!p)
+      return NULL;
+  }
+  // Skip the name of the index
+  while (*p && *p != '(')
+  {
+    if (*p == '`' || *p == '"')
+    {
+      p = end_of_quoted(p);
+      if (!p)
+        return NULL;
+    }
+    p++;
+  }
+  if (!*p)
+    return NULL;
+  const gchar *start = ++p;
+  int          depth = 0;
+  while (*p && (depth > 0 || *p != ')'))
+  {
+    if (*p == '`' || *p == '"')
+    {
+      p = end_of_quoted(p);
+      if (!p)
+        return NULL;
+    }
+    else if (*p == '(')
+      depth++;
+    else if (*p == ')')
+      depth--;
+    p++;
+  }
+  return *p ? g_strndup(start, p - start) : NULL;
+}
+
+// How filter matches an element: 1 by its type, 2 by its name, which is added
+// to matched_names
+static int skip_filter_match(const struct skip_filter *filter, guint type, const gchar *name, GHashTable *matched_names)
+{
+  if (!filter)
+    return 0;
+  int match = (filter->types & type) ? 1 : 0;
+  if (name)
+  {
+    gchar *folded = g_utf8_casefold(name, -1);
+    for (GList *l = filter->names; l; l = l->next)
+    {
+      gchar *n = g_utf8_casefold(l->data, -1);
+      if (!g_strcmp0(n, folded))
+      {
+        match |= 2;
+        if (matched_names)
+          g_hash_table_add(matched_names, l->data);
+      }
+      g_free(n);
+    }
+    g_free(folded);
+  }
+  return match;
+}
+
+// Whether the index columns start with the columns of a FOREIGN KEY
+static gboolean index_backs_foreign_key(const gchar *index_columns, const gchar *foreign_columns)
+{
+  if (!index_columns || !foreign_columns)
+    return FALSE;
+  gsize len = strlen(foreign_columns);
+  return !strncmp(index_columns, foreign_columns, len) && (index_columns[len] == '\0' || index_columns[len] == ',' || index_columns[len] == '(');
+}
+
+// Splits a CREATE TABLE statement: the indexes (UNIQUE, SECONDARY, FULLTEXT
+// and SPATIAL) whose type is in moved_types go to alter_table_statement, and
+// the FOREIGN KEY and CHECK constraints whose type is in moved_types to
+// alter_table_constraint_statement, as ALTER TABLE <real_table> ADD ...; the
+// other elements stay in create_table_statement. An index whose first column
+// is the AUTO_INCREMENT column always stays. In alter_table_statement, a
+// FULLTEXT index after the first one starts a new ALTER TABLE, and so does an
+// index past optimize_keys_batchsize.
+// The elements that skip_indexes or skip_constraints match (can be NULL) are
+// left out; the names they match are added to matched_names (can be NULL).
 // default_engine is the engine the table is created with when the statement
 // has no ENGINE= (SHOW CREATE TABLE omits it in ANSI mode, #2301): the target's
 // default_storage_engine. NULL when unknown.
-// With keep_check_constraints, CHECK constraints stay in the CREATE TABLE and
-// only the other constraints (FOREIGN KEY) go to alter_table_constraint_statement:
-// adding a CHECK constraint afterwards rebuilds the table (#2326).
-int global_process_create_table_statement(gchar *statement, GString *create_table_statement, GString *alter_table_statement, GString *alter_table_constraint_statement, gchar *real_table, gboolean split_indexes, gboolean keep_check_constraints, gboolean table_option_modifier(GString *), const gchar *default_engine)
+// Returns IS_TRX_TABLE if the engine is in optimize_key_engines,
+// IS_ALTER_TABLE_PRESENT if an index was moved and INCLUDE_CONSTRAINT if a
+// constraint was.
+int split_create_table_statement(gchar *statement, GString *create_table_statement, GString *alter_table_statement, GString *alter_table_constraint_statement, gchar *real_table, guint moved_types, const struct skip_filter *skip_indexes, const struct skip_filter *skip_constraints, GHashTable *matched_names, gboolean table_option_modifier(GString *), const gchar *default_engine)
 {
-  int     flag = 0;
-  gchar **split_file = g_strsplit(statement, "\n", -1);
-  gchar  *autoinc_column = NULL;
-  append_alter_table(alter_table_statement, real_table);
-  append_alter_table(alter_table_constraint_statement, real_table);
+  int      flag = 0;
+  gchar  **split_file = g_strsplit(statement, "\n", -1);
+  gchar   *autoinc_column = NULL;
   int      fulltext_counter = 0;
   int      i = 0;
   gchar   *engine_pos = NULL;
   gboolean engine_found = FALSE;
   guint    index_in_alter_counter = 0;
+  // To warn about a skipped index that backed a FOREIGN KEY that is kept:
+  // the columns of the indexes kept, and the names and columns of the
+  // indexes skipped and of the FOREIGN KEYs kept
+  GPtrArray *kept_index_columns = g_ptr_array_new_with_free_func(g_free);
+  GPtrArray *skipped_index_names = g_ptr_array_new_with_free_func(g_free);
+  GPtrArray *skipped_index_columns = g_ptr_array_new_with_free_func(g_free);
+  GPtrArray *foreign_key_names = g_ptr_array_new_with_free_func(g_free);
+  GPtrArray *foreign_key_columns = g_ptr_array_new_with_free_func(g_free);
+  append_alter_table(alter_table_statement, real_table);
+  append_alter_table(alter_table_constraint_statement, real_table);
   while (!g_strstr_len(split_file[i], -1, "("))
   {
     i++;
   }
   for (; i < (int)g_strv_length(split_file); i++)
   {
-    if (split_indexes && (g_strstr_len(split_file[i], 5, "  KEY") || g_strstr_len(split_file[i], 8, "  UNIQUE") || g_strstr_len(split_file[i], 9, "  SPATIAL") || g_strstr_len(split_file[i], 10, "  FULLTEXT") || g_strstr_len(split_file[i], 7, "  INDEX")))
+    guint  type = create_table_element_type(split_file[i]);
+    gchar *name = create_table_element_name(split_file[i]);
+    int    skip = 0;
+    if (type & ELEMENT_INDEX_TYPES)
+      skip = skip_filter_match(skip_indexes, type, name, matched_names);
+    else if (type & ELEMENT_CONSTRAINT_TYPES)
+      skip = skip_filter_match(skip_constraints, type, name, matched_names);
+    // An index on the AUTO_INCREMENT column stays: the column needs it
+    if ((type & (ELEMENT_PRIMARY | ELEMENT_INDEX_TYPES)) && autoinc_column != NULL && g_strrstr(split_file[i], autoinc_column))
     {
-      // Ignore if the first column of the index is the AUTO_INCREMENT column
-      if ((autoinc_column != NULL) && (g_strrstr(split_file[i], autoinc_column)))
+      if (skip & 2)
+        g_warning("Index `%s` of %s is not skipped: the AUTO_INCREMENT column needs it", name, real_table);
+      g_ptr_array_add(kept_index_columns, create_table_element_columns(split_file[i]));
+      skip = 0;
+      type = 0;
+    }
+    if ((type & (ELEMENT_PRIMARY | ELEMENT_INDEX_TYPES)) && skip)
+    {
+      g_ptr_array_add(skipped_index_names, g_strdup(name));
+      g_ptr_array_add(skipped_index_columns, create_table_element_columns(split_file[i]));
+    }
+    else if (type & (ELEMENT_PRIMARY | ELEMENT_INDEX_TYPES))
+      g_ptr_array_add(kept_index_columns, create_table_element_columns(split_file[i]));
+    else if (type == ELEMENT_FOREIGN && !skip)
+    {
+      g_ptr_array_add(foreign_key_names, g_strdup(name));
+      g_ptr_array_add(foreign_key_columns, create_table_element_columns(split_file[i]));
+    }
+    if (skip)
+    {
+      // Left out
+    }
+    else if (type & ELEMENT_INDEX_TYPES & moved_types)
+    {
+      index_in_alter_counter++;
+      flag |= IS_ALTER_TABLE_PRESENT;
+      if (type == ELEMENT_FULLTEXT)
+        fulltext_counter++;
+      if (fulltext_counter > 1)
       {
-        g_string_append(create_table_statement, split_file[i]);
-        g_string_append_c(create_table_statement, '\n');
+        fulltext_counter = 1;
+        finish_alter_table(alter_table_statement);
+        append_alter_table(alter_table_statement, real_table);
+        index_in_alter_counter = 1;
       }
-      else
+      else if (optimize_keys_batchsize > 0 && index_in_alter_counter > optimize_keys_batchsize)
       {
-        index_in_alter_counter++;
-        flag |= IS_ALTER_TABLE_PRESENT;
-        if (g_strrstr(split_file[i], "  FULLTEXT"))
-          fulltext_counter++;
-        if (fulltext_counter > 1)
-        {
-          fulltext_counter = 1;
-          finish_alter_table(alter_table_statement);
-          append_alter_table(alter_table_statement, real_table);
-          index_in_alter_counter = 1;
-        }
-        else if (optimize_keys_batchsize > 0 && index_in_alter_counter > optimize_keys_batchsize)
-        {
-          finish_alter_table(alter_table_statement);
-          append_alter_table(alter_table_statement, real_table);
-          index_in_alter_counter = 1;
-        }
-        g_string_append(alter_table_statement, "\n ADD");
-        g_string_append(alter_table_statement, split_file[i]);
+        finish_alter_table(alter_table_statement);
+        append_alter_table(alter_table_statement, real_table);
+        index_in_alter_counter = 1;
       }
+      g_string_append(alter_table_statement, "\n ADD");
+      g_string_append(alter_table_statement, split_file[i]);
+    }
+    else if (type & ELEMENT_CONSTRAINT_TYPES & moved_types)
+    {
+      flag |= INCLUDE_CONSTRAINT;
+      g_string_append(alter_table_constraint_statement, "\n ADD");
+      g_string_append(alter_table_constraint_statement, split_file[i]);
     }
     else
     {
-      if (g_strstr_len(split_file[i], 12, "  CONSTRAINT") && !(keep_check_constraints && is_check_constraint_line(split_file[i])))
+      if (!type && g_strrstr(split_file[i], "AUTO_INCREMENT"))
       {
-        flag |= INCLUDE_CONSTRAINT;
-        g_string_append(alter_table_constraint_statement, "\n ADD");
-        g_string_append(alter_table_constraint_statement, split_file[i]);
-      }
-      else
-      {
-        if (g_strrstr(split_file[i], "AUTO_INCREMENT"))
+        gchar **autoinc_split = g_strsplit(split_file[i], identifier_quote_character_str, 3);
+        // Not the AUTO_INCREMENT= of the table options, after the elements
+        if (autoinc_split[0] && autoinc_split[1])
         {
-          gchar **autoinc_split = g_strsplit(split_file[i], identifier_quote_character_str, 3);
+          g_free(autoinc_column);
           autoinc_column = g_strdup_printf("(%c%s%c", identifier_quote_character, autoinc_split[1], identifier_quote_character);
         }
-        g_string_append(create_table_statement, split_file[i]);
-        g_string_append_c(create_table_statement, '\n');
+        g_strfreev(autoinc_split);
       }
+      g_string_append(create_table_statement, split_file[i]);
+      g_string_append_c(create_table_statement, '\n');
     }
+    g_free(name);
     engine_pos = g_strrstr(split_file[i], "ENGINE=");
     if (engine_pos)
     {
@@ -2159,7 +2495,41 @@ int global_process_create_table_statement(gchar *statement, GString *create_tabl
   g_string_replace(create_table_statement, ",\n)", "\n)", 0);
   finish_alter_table(alter_table_statement);
   finish_alter_table(alter_table_constraint_statement);
+  // A FOREIGN KEY needs an index on its columns: MySQL creates one when the
+  // skipped index was the only one (not warned with every index skipped)
+  if (skip_indexes && !skip_indexes->all)
+    for (guint f = 0; f < foreign_key_names->len; f++)
+    {
+      const gchar *foreign_columns = g_ptr_array_index(foreign_key_columns, f);
+      gboolean     backed = FALSE;
+      for (guint k = 0; k < kept_index_columns->len && !backed; k++)
+        backed = index_backs_foreign_key(g_ptr_array_index(kept_index_columns, k), foreign_columns);
+      for (guint k = 0; k < skipped_index_names->len && !backed; k++)
+        if (index_backs_foreign_key(g_ptr_array_index(skipped_index_columns, k), foreign_columns))
+        {
+          g_warning("Skipped index `%s` of %s backs the FOREIGN KEY `%s`: MySQL will create an index for it",
+              (gchar *)g_ptr_array_index(skipped_index_names, k), real_table, (gchar *)g_ptr_array_index(foreign_key_names, f));
+          backed = TRUE;
+        }
+    }
+  g_ptr_array_free(kept_index_columns, TRUE);
+  g_ptr_array_free(skipped_index_names, TRUE);
+  g_ptr_array_free(skipped_index_columns, TRUE);
+  g_ptr_array_free(foreign_key_names, TRUE);
+  g_ptr_array_free(foreign_key_columns, TRUE);
+  g_free(autoinc_column);
+  g_strfreev(split_file);
   return flag;
+}
+
+// With split_indexes, the secondary indexes go to alter_table_statement; the
+// FOREIGN KEY constraints, and the CHECK ones unless keep_check_constraints,
+// to alter_table_constraint_statement: adding a CHECK constraint afterwards
+// rebuilds the table (#2326).
+int global_process_create_table_statement(gchar *statement, GString *create_table_statement, GString *alter_table_statement, GString *alter_table_constraint_statement, gchar *real_table, gboolean split_indexes, gboolean keep_check_constraints, gboolean table_option_modifier(GString *), const gchar *default_engine)
+{
+  guint moved_types = (split_indexes ? ELEMENT_INDEX_TYPES : 0) | ELEMENT_FOREIGN | (keep_check_constraints ? 0 : ELEMENT_CHECK);
+  return split_create_table_statement(statement, create_table_statement, alter_table_statement, alter_table_constraint_statement, real_table, moved_types, NULL, NULL, NULL, table_option_modifier, default_engine);
 }
 
 /*

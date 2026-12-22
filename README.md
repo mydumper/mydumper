@@ -263,6 +263,45 @@ with the `default_storage_engine` of `[myloader_session_variables]`, else of
 the one in the schema file, whether `--optimize-keys` creates the indexes after
 loading the data (`--optimize-keys-engines`, compared case-insensitively).
 
+### Skipping some indexes or constraints: --skip-indexes and --skip-constraints
+
+`--skip-indexes` and `--skip-constraints` of myloader (not restored) and of
+mydumper (removed from the CREATE TABLE of the dump) take a value:
+
+- no value, `1` or `true`: every secondary index or every constraint, as before;
+  `0` or `false`: none;
+- a comma separated list of element types, case-insensitive: `UNIQUE`,
+  `SECONDARY`, `FULLTEXT` and `SPATIAL` for `--skip-indexes`, `FOREIGN` and
+  `CHECK` for `--skip-constraints`;
+- and of names in backticks: index names for `--skip-indexes`, FOREIGN KEY
+  and CHECK constraint names for `--skip-constraints`. A name can have commas
+  or spaces, and a backtick in it is written twice.
+
+Give a value with `=`, quoted for the shell: ``--skip-indexes='FULLTEXT,`idx_title`'``
+(`--skip-indexes FULLTEXT` also works, as the next argument is taken when it
+does not start with `-`). The PRIMARY KEY can not be skipped, and an index whose
+first column is the AUTO_INCREMENT column is always kept, as the column needs
+it. A skipped index that backs a FOREIGN KEY that is kept is reported: the
+server creates an index for the FOREIGN KEY.
+
+In the config file, `[myloader]` and `[mydumper]` take the same values, and
+for myloader a table section too, over the global value; a name of a table
+section (not of a wildcard one) that the table does not have is reported:
+```bash
+[myloader]
+skip-indexes = FULLTEXT,SPATIAL
+
+[`db`.`big_table`]
+skip-indexes = SECONDARY,`idx_created_at`
+skip-constraints = CHECK
+
+[`db`.`small_table`]
+skip-indexes = 0
+```
+myloader still creates the indexes and FOREIGN KEYs that are not skipped after
+the data, as `--optimize-keys` says. mydumper leaves every other index and
+constraint in the CREATE TABLE.
+
 `split-partitions` dumps the partitions of the table in separate files, like
 `--split-partitions`, and `split-partitions = 0` turns the global option off
 for the table. `partition_regex` dumps only the partitions whose name matches
@@ -297,7 +336,8 @@ IMPORTANT: when using options that don't require an argument like: --no-data or 
 [mydumper]
 no-data=0
 ```
-Will NOT export the data as no-data is being specified.
+Will NOT export the data as no-data is being specified. `skip-indexes` and
+`skip-constraints` take a value: `skip-indexes=0` skips nothing.
 
 
 # Misc
