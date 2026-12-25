@@ -13,9 +13,15 @@
 #   - the queries that find the prefixes did not escape them, so a prefix
 #     with a backslash or a quote made them fail, which was taken as no more
 #     prefixes
+# The metadata planner, which --string-pk-planner=auto uses from 1,000,000
+# rows, lost more: its chunks were the keys that start with a letter, a digit,
+# '_' or '-', so the keys that start with anything else, like '/' or a Cyrillic
+# letter, the empty ones, and the ones like 'j.smith' when it splits on the
+# second character, were in no chunk.
 # The tables have keys that are split on their first character, in several
 # collations: hexadecimal digits, mixed case, punctuation, LIKE wildcards, the
-# escape character, quotes and accents, and a string and integer key. Each
+# escape character, quotes and accents, and a string and integer key, and for
+# the planner also mail addresses, bytes, NULLs, integers and an ENUM. Each
 # dump must succeed, have the rows of the source in its metadata, and restore
 # to tables with the checksums of the source.
 #
@@ -47,6 +53,7 @@ src_db="split_string_pk_src"
 dst_db="split_string_pk_dst"
 rows=20000
 tables=(hex_ai hex_bin mixed_ai mixed_cs punct_l1 special comp)
+planner_tables=(mail bytes nulls ints enums)
 
 for f in "${mydumper_bin}" "${myloader_bin}"; do
   [[ -x "${f}" ]] || { echo "not executable: ${f}" >&2; exit 1; }
@@ -107,12 +114,23 @@ CREATE TABLE special (k VARCHAR(40) NOT NULL PRIMARY KEY, v INT) CHARACTER SET u
 INSERT INTO special SELECT CONCAT(ELT(1 + n % 10, '%', '_', '\\\\', '''', 'é', 'E', 'f', '9', 'Z', 'z'), ELT(1 + (n DIV 10) % 4, '%', '_', 'a', '9'), n), n FROM n;
 CREATE TABLE comp (s VARCHAR(40) NOT NULL, i INT NOT NULL, v INT, PRIMARY KEY (s, i)) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 INSERT INTO comp SELECT CONCAT(LOWER(HEX(CRC32(n DIV 4))), n DIV 4), n % 4, n FROM n;
+CREATE TABLE mail (k VARCHAR(80) NOT NULL PRIMARY KEY, v INT) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+INSERT INTO mail SELECT CONCAT(CHAR(97 + n % 26), ELT(1 + n % 4, '.', '', '+', ' '), LOWER(HEX(CRC32(n))), n, '@example.com'), n FROM n;
+INSERT INTO mail VALUES ('', 0), ('a', 0), ('Z', 0), ('/home', 0), ('Яна@example.com', 0);
+CREATE TABLE bytes (k BINARY(8) NOT NULL PRIMARY KEY, v INT);
+INSERT INTO bytes SELECT UNHEX(CONCAT(HEX(33 + n % 223), LPAD(HEX(CRC32(n)), 8, '3'), LPAD(n, 6, '4'))), n FROM n;
+CREATE TABLE nulls (k VARCHAR(40) NULL UNIQUE KEY, v INT) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+INSERT INTO nulls SELECT IF(n % 5, k, NULL), n FROM special JOIN n ON n.n = special.v;
+CREATE TABLE ints (k INT NOT NULL PRIMARY KEY, v INT);
+INSERT INTO ints SELECT n * 7 - 70000, n FROM n;
+CREATE TABLE enums (e ENUM('b', 'a', '', 'c') NOT NULL, i INT NOT NULL, v INT, PRIMARY KEY (e, i)) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+INSERT INTO enums SELECT 1 + n % 4, n, n FROM n;
 DROP TABLE n;
-ANALYZE TABLE hex_ai, hex_bin, mixed_ai, mixed_cs, punct_l1, special, comp;
+ANALYZE TABLE hex_ai, hex_bin, mixed_ai, mixed_cs, punct_l1, special, mail, bytes, nulls, ints, enums, comp;
 SQL
 
 declare -A src_count src_sum
-for t in "${tables[@]}"; do
+for t in "${tables[@]}" "${planner_tables[@]}"; do
   src_count[$t]="$("${mysql_cmd[@]}" -e "SELECT COUNT(*) FROM \`${src_db}\`.\`${t}\`")"
   src_sum[$t]="$("${mysql_cmd[@]}" -e "CHECKSUM TABLE \`${src_db}\`.\`${t}\`" | cut -f2)"
 done
@@ -120,10 +138,11 @@ done
 failures=0
 # run <name> <mydumper arguments...>
 run() {
-  local name="$1" t rows sum rc
+  local name="$1" t rows sum rc list
   shift
+  list="$(printf ",${src_db}.%s" "${tables[@]}")"
   local dump="${workdir}/${name}"
-  timeout 300 "${mydumper_bin}" "${conn_args[@]}" -B "${src_db}" -o "${dump}" --split-string-pk "$@" \
+  timeout 300 "${mydumper_bin}" "${conn_args[@]}" -T "${list#,}" -o "${dump}" --split-string-pk "$@" \
     >"${dump}.log" 2>&1
   rc=$?
   if [[ "${rc}" -ne 0 ]]; then
@@ -157,6 +176,10 @@ run() {
 run default
 run small-chunks --threads 16 --rows 500:1000:2000
 run no-items-limit --threads 8 --max-items-per-string-chunk 0
+
+tables+=("${planner_tables[@]}")
+run planner --string-pk-planner=metadata
+run planner-two-levels --threads 8 --string-pk-planner=metadata --string-pk-planner-max-probes 0
 
 if [[ "${failures}" -ne 0 ]]; then
   echo "split string PK rows test: ${failures} failure(s)" >&2

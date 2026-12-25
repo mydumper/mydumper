@@ -49,4 +49,11 @@ guint64 string_pk_planner_compute_target(guint64 rows, guint64 target_rows_per_p
  */
 gboolean string_pk_planner_level_fits_budget(guint candidate_count, guint max_prefixes);
 
+/*
+ * Returns TRUE when data_type, the DATA_TYPE of information_schema.COLUMNS, is
+ * a string type.  The chunks of the planner are ranges between prefixes, which
+ * only follow the order of the values of a string column.
+ */
+gboolean string_pk_planner_supports_type(const gchar *data_type);
+
 #endif

@@ -547,8 +547,11 @@ gboolean set_prev_max(MYSQL *conn, struct db_table *dbt, struct chunk_step_item 
 
 static gboolean renew_min_and_max(MYSQL *conn, struct db_table *dbt, struct chunk_step_item *csi)
 {
-  gchar     *escaped_0 = escape_string_value(csi->chunk_step->string_step.str_min, TRUE);
-  MYSQL_RES *max = m_store_result_free_query(conn, g_strdup_printf("SELECT %s LEFT(MIN(%s%s%s),%d), LEFT(MAX(%s%s%s),%d) FROM %s%s%s.%s%s%s WHERE  %s%s%s LIKE '%s%%'", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, escaped_0), m_critical, "Query to get a new min failed", NULL);
+  gchar *escaped_0 = escape_string_value(csi->chunk_step->string_step.str_min, TRUE);
+  /* The chunks of the planner are ranges of the first column, which are in
+     their prefix: the minimum and the maximum of the whole table are not theirs */
+  const gchar *range = csi->position == 0 && csi->prefix ? csi->prefix->str : NULL;
+  MYSQL_RES   *max = m_store_result_free_query(conn, g_strdup_printf("SELECT %s LEFT(MIN(%s%s%s),%d), LEFT(MAX(%s%s%s),%d) FROM %s%s%s.%s%s%s WHERE  %s%s%s%s%s LIKE '%s%%'", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, range ? range : "", range ? " AND " : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, escaped_0), m_critical, "Query to get a new min failed", NULL);
   g_free(escaped_0);
 
   if (!max)
@@ -723,7 +726,12 @@ retry_split_chunk:
       goto execute_string_chunk;
     }
     csi->chunk_step->string_step.left_length++;
-    renew_min_and_max(td->thrconn, tj->dbt, csi);
+    if (!renew_min_and_max(td->thrconn, tj->dbt, csi))
+    {
+      // No rows to split
+      csi->chunk_step->string_step.str_cur = csi->chunk_step->string_step.str_max;
+      goto execute_string_chunk;
+    }
     goto retry_split_chunk;
   }
 
