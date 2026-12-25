@@ -68,30 +68,49 @@ static gchar *escape_like_sql_string(MYSQL *conn, const gchar *value)
   return escaped;
 }
 
-static gchar *get_probe_alphabet(MYSQL *conn, struct db_table *dbt)
+/* The first column of the key, which the planner splits */
+struct key_column
+{
+  /* An ENUM or a SET, which the server orders by number and not as strings */
+  gboolean is_numbered;
+  /* Both NULL if the column is binary, which is compared byte by byte */
+  gchar *character_set;
+  gchar *collation;
+};
+
+static void clear_key_column(struct key_column *column)
+{
+  g_free(column->character_set);
+  g_free(column->collation);
+  column->character_set = NULL;
+  column->collation = NULL;
+}
+
+/*
+ * Reads the type and the collation of the first column of the key.  Returns
+ * FALSE if it is not a string: the chunks compare the column with string
+ * prefixes, which is not the order of a number or a date.
+ */
+static gboolean get_key_column(MYSQL *conn, struct db_table *dbt, struct key_column *column)
 {
   gchar *schema = escape_sql_string(conn, dbt->database->source_database);
   gchar *table = escape_sql_string(conn, dbt->table);
-  gchar *column = escape_sql_string(conn, (const gchar *)dbt->primary_key->data);
+  gchar *field = escape_sql_string(conn, (const gchar *)dbt->primary_key->data);
   gchar *query = g_strdup_printf(
-      "SELECT COLLATION_NAME FROM information_schema.COLUMNS "
+      "SELECT DATA_TYPE, CHARACTER_SET_NAME, COLLATION_NAME FROM information_schema.COLUMNS "
       "WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s' AND COLUMN_NAME='%s' LIMIT 1",
-      schema, table, column);
+      schema, table, field);
   struct M_ROW *mr = m_store_result_row(conn, query, m_warning, m_warning,
-      "Failed to determine collation for %s.%s",
+      "Failed to determine the type of the key of %s.%s",
       dbt->database->source_database, dbt->table);
-  gchar        *alphabet = g_strdup(string_pk_probe_alphabet);
+  gboolean      is_string = FALSE;
 
-  if (mr != NULL && mr->res != NULL && mr->row != NULL && mr->row[0] != NULL &&
-      g_str_has_suffix(mr->row[0], "_ci"))
+  if (mr != NULL && mr->res != NULL && mr->row != NULL)
   {
-    /*
-     * LIKE uses the column collation.  Under a case-insensitive collation,
-     * both A% and a% select the same rows.  Keep one representative so the
-     * generated prefix roots remain disjoint.
-     */
-    g_free(alphabet);
-    alphabet = g_strdup("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_-");
+    column->is_numbered = !g_strcmp0(mr->row[0], "enum") || !g_strcmp0(mr->row[0], "set");
+    is_string = column->is_numbered || string_pk_planner_supports_type(mr->row[0]);
+    column->character_set = g_strdup(mr->row[1]);
+    column->collation = g_strdup(mr->row[2]);
   }
 
   if (mr != NULL)
@@ -101,8 +120,22 @@ static gchar *get_probe_alphabet(MYSQL *conn, struct db_table *dbt)
   g_free(query);
   g_free(schema);
   g_free(table);
-  g_free(column);
-  return alphabet;
+  g_free(field);
+  return is_string;
+}
+
+static const gchar *get_probe_alphabet(const struct key_column *column)
+{
+  if (column->collation != NULL && g_str_has_suffix(column->collation, "_ci"))
+  {
+    /*
+     * LIKE uses the column collation.  Under a case-insensitive collation,
+     * both A% and a% select the same rows.  Keep one representative so the
+     * rows are not counted twice.
+     */
+    return "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_-";
+  }
+  return string_pk_probe_alphabet;
 }
 
 static gboolean string_pk_planner_should_use_metadata_internal(guint64 rows)
@@ -263,7 +296,59 @@ static gint compare_prefix_estimate_prefix(gconstpointer a, gconstpointer b)
 }
 
 /*
- * Seeds the coarsest complete cover: every single-character prefix that the
+ * Orders the prefixes as the server orders the keys of the column.  The order
+ * of the bytes is only the one of a binary column: '_' sorts after 'Z' in
+ * latin1_swedish_ci and before '0' in utf8mb4_0900_ai_ci.  Returns NULL (and
+ * frees the list) if the server can not sort them.
+ */
+static GList *sort_prefixes_by_collation(MYSQL *conn, const struct key_column *column, GList *prefixes)
+{
+  if (column->collation == NULL)
+  {
+    return g_list_sort(prefixes, compare_prefix_estimate_prefix);
+  }
+
+  GPtrArray *unsorted = g_ptr_array_new();
+  GString   *query = g_string_new("SELECT i FROM (");
+  for (GList *iter = prefixes; iter != NULL; iter = iter->next)
+  {
+    struct prefix_estimate *pe = iter->data;
+    gchar                  *escaped_prefix = escape_sql_string(conn, pe->prefix);
+    g_string_append_printf(query, "%sSELECT %u AS i, '%s' AS p",
+        unsorted->len > 0 ? " UNION ALL " : "", unsorted->len, escaped_prefix);
+    g_free(escaped_prefix);
+    g_ptr_array_add(unsorted, pe);
+  }
+  g_string_append_printf(query, ") prefixes ORDER BY CONVERT(p USING %s) COLLATE %s",
+      column->character_set, column->collation);
+
+  GList     *sorted = NULL;
+  MYSQL_RES *result = m_store_result(conn, query->str, m_warning, "Failed to sort the prefixes of a string key", NULL);
+  g_string_free(query, TRUE);
+  if (result != NULL && mysql_num_rows(result) == unsorted->len)
+  {
+    MYSQL_ROW row;
+    while ((row = mysql_fetch_row(result)))
+    {
+      sorted = g_list_prepend(sorted, g_ptr_array_index(unsorted, strtoul(row[0], NULL, 10)));
+    }
+    sorted = g_list_reverse(sorted);
+    g_list_free(prefixes);
+  }
+  else
+  {
+    free_prefix_estimate_list(prefixes);
+  }
+  if (result != NULL)
+  {
+    mysql_free_result(result);
+  }
+  g_ptr_array_free(unsorted, TRUE);
+  return sorted;
+}
+
+/*
+ * Seeds the coarsest level: every single-character prefix that the
  * optimizer believes contains rows.  Returns NULL (and frees anything it
  * collected) when the probe/timeout budget is exhausted before the seed is
  * complete, so the caller can fall back to the recursive splitter with full
@@ -349,18 +434,19 @@ static GList *probe_prefix_children(MYSQL *conn, struct db_table *dbt, const str
  * reaches the max_char_size length ceiling, or once it can no longer be split
  * without exceeding the max_prefixes budget; in the latter two cases it stays a
  * root as-is.  The single-character seed is always kept, so the planner never
- * collapses to a single empty-prefix root and always yields a full cover.
- * *chosen_depth reports the deepest prefix length produced.
+ * collapses to a single empty-prefix root.  The prefixes only have characters
+ * of the alphabet, so they do not match every key: the caller makes the chunks
+ * out of the ranges between them.  They are returned in the order of the
+ * column.  *chosen_depth reports the deepest prefix length produced.
  */
-static GList *build_prefix_roots(MYSQL *conn, struct db_table *dbt, guint64 target_rows_per_root, guint *chosen_depth)
+static GList *build_prefix_roots(MYSQL *conn, struct db_table *dbt, const struct key_column *column, guint64 target_rows_per_root, guint *chosen_depth)
 {
-  gchar *alphabet = get_probe_alphabet(conn, dbt);
+  const gchar *alphabet = get_probe_alphabet(column);
 
   GList *cover = seed_prefix_level(conn, dbt, alphabet);
   if (cover == NULL || g_list_length(cover) == 0)
   {
     free_prefix_estimate_list(cover);
-    g_free(alphabet);
     if (chosen_depth != NULL)
     {
       *chosen_depth = 0;
@@ -430,8 +516,6 @@ static GList *build_prefix_roots(MYSQL *conn, struct db_table *dbt, guint64 targ
     cover = g_list_concat(cover, children);
   }
 
-  g_free(alphabet);
-
   if (cover == NULL || g_list_length(cover) == 0)
   {
     free_prefix_estimate_list(cover);
@@ -442,7 +526,7 @@ static GList *build_prefix_roots(MYSQL *conn, struct db_table *dbt, guint64 targ
     return NULL;
   }
 
-  cover = g_list_sort(cover, compare_prefix_estimate_prefix);
+  cover = sort_prefixes_by_collation(conn, column, cover);
   if (chosen_depth != NULL)
   {
     *chosen_depth = deepest;
@@ -450,11 +534,42 @@ static GList *build_prefix_roots(MYSQL *conn, struct db_table *dbt, guint64 targ
   return cover;
 }
 
-static void append_string_chunk_root(struct db_table *dbt, GList **chunks, const gchar *prefix, guint64 part, guint64 step, guint64 rows_in_explain, guint prefix_len)
+/*
+ * The chunk of the keys from the prefix lower to the prefix upper, which is
+ * not in it.  NULL means no bound: the first chunk has no lower one, and also
+ * has the NULLs of a unique key, and the last chunk has no upper one.
+ */
+static void append_string_chunk_root(MYSQL *conn, struct db_table *dbt, GList **chunks, const gchar *lower, const gchar *upper, guint64 part, guint64 step, guint64 rows_in_explain)
 {
+  gchar   *field = (gchar *)dbt->primary_key->data;
+  GString *range = NULL;
+  if (lower != NULL || upper != NULL)
+  {
+    range = g_string_new("(");
+    if (lower != NULL)
+    {
+      gchar *escaped_lower = escape_sql_string(conn, lower);
+      g_string_append_printf(range, "%s%s%s >= '%s'",
+          identifier_quote_character_str, field, identifier_quote_character_str, escaped_lower);
+      g_free(escaped_lower);
+    }
+    if (upper != NULL)
+    {
+      gchar *escaped_upper = escape_sql_string(conn, upper);
+      g_string_append_printf(range, "%s%s%s%s < '%s'", lower != NULL ? " AND " : "",
+          identifier_quote_character_str, field, identifier_quote_character_str, escaped_upper);
+      g_free(escaped_upper);
+    }
+    if (lower == NULL)
+    {
+      g_string_append_printf(range, " OR %s%s%s IS NULL",
+          identifier_quote_character_str, field, identifier_quote_character_str);
+    }
+    g_string_append_c(range, ')');
+  }
   struct chunk_step_item *csi = new_string_step_item(
-      FALSE, NULL, (gchar *)dbt->primary_key->data, 0, dbt->is_fixed_length,
-      prefix_len, g_strdup(prefix), g_strdup(prefix), step, part,
+      lower == NULL, range, field, 0, dbt->is_fixed_length,
+      0, g_strdup(""), g_strdup(""), step, part,
       FALSE, FALSE, NULL, 0, FALSE, rows_in_explain);
   csi->status = UNASSIGNED;
   *chunks = g_list_append(*chunks, csi);
@@ -476,8 +591,26 @@ gboolean string_pk_plan_prefix_chunks(MYSQL *conn, struct db_table *dbt, guint64
       rows, string_pk_planner_target_rows_per_prefix,
       string_pk_planner_max_prefixes, dbt->min_chunk_step_size);
 
+  struct key_column column = {FALSE, NULL, NULL};
+  if (!get_key_column(conn, dbt, &column))
+  {
+    clear_key_column(&column);
+    return FALSE;
+  }
+
   guint  chosen_depth = 0;
-  GList *prefixes = build_prefix_roots(conn, dbt, target_rows_per_root, &chosen_depth);
+  GList *prefixes = NULL;
+  if (column.is_numbered)
+  {
+    /* Its values are not in the order of prefixes: one chunk without bounds,
+       which the 0 rows of the estimate keep from being split */
+    prefixes = g_list_append(NULL, new_prefix_estimate("", 0));
+  }
+  else
+  {
+    prefixes = build_prefix_roots(conn, dbt, &column, target_rows_per_root, &chosen_depth);
+  }
+  clear_key_column(&column);
   if (prefixes == NULL || g_list_length(prefixes) == 0)
   {
     return FALSE;
@@ -499,8 +632,16 @@ gboolean string_pk_plan_prefix_chunks(MYSQL *conn, struct db_table *dbt, guint64
   for (GList *iter = prefixes; iter != NULL; iter = iter->next)
   {
     struct prefix_estimate *pe = iter->data;
-    /* Carry the real per-prefix estimate so the runtime split decision is accurate. */
-    append_string_chunk_root(dbt, &chunks, pe->prefix, part++, root_step, pe->rows, strlen(pe->prefix));
+    struct prefix_estimate *next = iter->next != NULL ? iter->next->data : NULL;
+    /*
+     * A chunk goes up to the prefix of the next one instead of having just the
+     * keys that start with its own: the keys with a character that was not
+     * probed, like '/' or 'a.' or the ones of other alphabets, are between two
+     * prefixes, and an empty key is before all of them.
+     * Carry the real per-prefix estimate so the runtime split decision is accurate.
+     */
+    append_string_chunk_root(conn, dbt, &chunks, iter->prev != NULL ? pe->prefix : NULL,
+        next != NULL ? next->prefix : NULL, part++, root_step, pe->rows);
   }
   free_prefix_estimate_list(prefixes);
 

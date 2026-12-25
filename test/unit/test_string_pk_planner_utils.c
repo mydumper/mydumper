@@ -97,12 +97,25 @@ static void test_level_fits_budget(void){
   ASSERT_TRUE("zero budget is unbounded", string_pk_planner_level_fits_budget(1000000, 0));
 }
 
+static void test_supports_type(void){
+  ASSERT_TRUE("char", string_pk_planner_supports_type("char"));
+  ASSERT_TRUE("varchar", string_pk_planner_supports_type("varchar"));
+  ASSERT_TRUE("varbinary", string_pk_planner_supports_type("varbinary"));
+  ASSERT_TRUE("mediumtext", string_pk_planner_supports_type("mediumtext"));
+  ASSERT_TRUE("tinyblob", string_pk_planner_supports_type("tinyblob"));
+  ASSERT_TRUE("bigint", !string_pk_planner_supports_type("bigint"));
+  ASSERT_TRUE("datetime", !string_pk_planner_supports_type("datetime"));
+  ASSERT_TRUE("enum", !string_pk_planner_supports_type("enum"));
+  ASSERT_TRUE("NULL", !string_pk_planner_supports_type(NULL));
+}
+
 int main(void){
   test_strategy_parser();
   test_strategy_decision();
   test_root_step();
   test_compute_target();
   test_level_fits_budget();
+  test_supports_type();
 
   if (total_failed != 0) {
     fprintf(stderr, "\nFAILED: %d assertion(s)\n", total_failed);
