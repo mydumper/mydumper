@@ -44,7 +44,6 @@ struct fifo
   int              child_pid;
   int              pipe[2];
   GMutex          *out_mutex;
-  int              error_number;
 };
 
 void                           set_pipe_backup();

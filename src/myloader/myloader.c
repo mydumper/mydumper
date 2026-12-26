@@ -490,7 +490,8 @@ int main(int argc, char *argv[])
   g_thread_init(NULL);
   set_thread_name("MNT");
 
-  signal(SIGCHLD, SIG_IGN);
+  // The exit status of the decompression commands is needed
+  signal(SIGCHLD, SIG_DFL);
 
   context = load_contex_entries();
 

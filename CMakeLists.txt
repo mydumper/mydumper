@@ -381,6 +381,11 @@ add_test(NAME myloader_insert_ignore
 # MySQL-compatible server; skipped without one.
 add_test(NAME ignore_errors_all
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_ignore_errors_all.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# A compression or --exec-per-thread command that fails makes mydumper and
+# myloader fail too, as a file is not complete (#2486). Needs a
+# MySQL-compatible server; skipped without one.
+add_test(NAME command_exit_status
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_command_exit_status.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # One test per option of issue #1192, each failing if its option stops working.
 # They share test/option_test_lib.sh. They need a MySQL-compatible server and
 # are skipped without one, or without the feature they test.
