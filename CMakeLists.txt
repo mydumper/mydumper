@@ -173,6 +173,14 @@ set_property(TARGET test_config_section_parse APPEND_STRING PROPERTY LINK_FLAGS 
 target_link_libraries(test_config_section_parse ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES} ${ZLIB_LIBRARIES} stdc++ ${OPENSSL_LINK_LIBRARIES})
 add_test(NAME config_section_parse COMMAND test_config_section_parse)
 
+# --include-from-file: CRLF line endings, trailing whitespace and blank lines,
+# and a file that cannot be read.
+add_executable(test_include_from_file test/unit/test_include_from_file.c src/tables_includelist.c src/common.c src/common_options.c src/logging.c)
+target_compile_options(test_include_from_file PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)
+set_property(TARGET test_include_from_file APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
+target_link_libraries(test_include_from_file ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES} ${ZLIB_LIBRARIES} stdc++ ${OPENSSL_LINK_LIBRARIES})
+add_test(NAME include_from_file COMMAND test_include_from_file)
+
 # Issue #2229: --threads defaults to 80% of the CPUs, --threads without value
 # means all the CPUs.
 add_executable(test_threads_option test/unit/test_threads_option.c src/common.c src/common_options.c src/logging.c)

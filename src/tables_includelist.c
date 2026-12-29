@@ -22,10 +22,9 @@ extern char **tables;
 extern gchar *pwd;
 extern guint  errors;
 
-static gchar **get_table_list_with_needle(gchar *haystack, const gchar *needle)
+static gchar **check_table_list(gchar **tl)
 {
-  gchar **tl = g_strsplit(haystack, needle, -1);
-  guint   i = 0;
+  guint i = 0;
   for (i = 0; i < g_strv_length(tl); i++)
   {
     if (g_strstr_len(tl[i], strlen(tl[i]), ".") == NULL)
@@ -36,12 +35,26 @@ static gchar **get_table_list_with_needle(gchar *haystack, const gchar *needle)
 
 gchar **get_table_list_from_parameter(gchar *_tables_list)
 {
-  return get_table_list_with_needle(_tables_list, ",");
+  return check_table_list(g_strsplit(_tables_list, ",", -1));
 }
 
 gchar **get_table_list_from_file(gchar *_tables_list)
 {
-  return get_table_list_with_needle(_tables_list, "\n");
+  // One table per line. As in --omit-from-file, the trailing whitespace of a
+  // line, like the \r of CRLF line endings, is not part of the name, and blank
+  // lines are skipped
+  gchar **tl = g_strsplit(_tables_list, "\n", -1);
+  guint   i = 0, j = 0;
+  for (i = 0; tl[i] != NULL; i++)
+  {
+    g_strchomp(tl[i]);
+    if (tl[i][0] == '\0')
+      g_free(tl[i]);
+    else
+      tl[j++] = tl[i];
+  }
+  tl[j] = NULL;
+  return check_table_list(tl);
 }
 
 #if GLIB_CHECK_VERSION(2, 68, 0)
@@ -82,7 +95,8 @@ void load_include_tables()
     {
       _filename = g_strdup_printf("%s/%s", pwd, tables_includelist_file);
     }
-    g_file_get_contents(_filename, &contents, &length, &error);
+    if (!g_file_get_contents(_filename, &contents, &length, &error))
+      m_critical("Cannot read --include-from-file %s: %s", _filename, error->message);
     while (length > 0 && contents[length - 1] == '\n')
     {
       contents[length - 1] = '\0';
@@ -121,7 +135,8 @@ void load_include_tables()
     {
       _filename = g_strdup_printf("%s/%s", pwd, tables_includelist_file);
     }
-    g_file_get_contents(_filename, &contents, &length, &error);
+    if (!g_file_get_contents(_filename, &contents, &length, &error))
+      m_critical("Cannot read --include-from-file %s: %s", _filename, error->message);
     while (length > 0 && contents[length - 1] == '\n')
     {
       contents[length - 1] = '\0';
