@@ -37,6 +37,8 @@ gchar             *build_schema_filename(const char *database, const char *suffi
 gchar             *build_meta_filename(char *database, char *table, const char *suffix);
 void               set_charset(GString *statement, char *character_set, char *collation_connection);
 void               restore_charset(GString *statement);
+void               set_object_variable(GString *statement, const gchar *variable, const gchar *value);
+void               restore_object_variable(GString *statement, const gchar *variable);
 void               clear_dump_directory(gchar *directory);
 gboolean           is_empty_dir(gchar *directory);
 void               set_transaction_isolation_level_repeatable_read(MYSQL *conn);
