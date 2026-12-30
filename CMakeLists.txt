@@ -399,6 +399,15 @@ add_test(NAME ignore_errors_all
 # MySQL-compatible server; skipped without one.
 add_test(NAME command_exit_status
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_command_exit_status.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# The decompression commands of myloader: none outlives a myloader that fails,
+# with its connections and their locks, and a LOAD DATA that is retried reads its
+# file again instead of waiting forever. Needs a MySQL-compatible server; skipped
+# without one.
+foreach(command_test orphan_command load_data_retry)
+  add_test(NAME myloader_${command_test}
+    COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_${command_test}.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+  set_tests_properties(myloader_${command_test} PROPERTIES TIMEOUT 180)
+endforeach()
 # One test per option of issue #1192, each failing if its option stops working.
 # They share test/option_test_lib.sh. They need a MySQL-compatible server and
 # are skipped without one, or without the feature they test.
