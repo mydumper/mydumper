@@ -339,7 +339,7 @@ static GOptionEntry extra_entries[] = {
         "Build dump files even if no data available from table", NULL},
     {"no-check-generated-fields", 0, 0, G_OPTION_ARG_NONE, &ignore_generated_fields,
         "Queries related to generated fields are not going to be executed."
-        "It will lead to restoration issues if you have generated columns",
+        "It will lead to restoration issues if you have generated columns, and the values of invisible columns are not dumped",
         NULL},
     {"bulk-metadata-prefetch", 0, 0, G_OPTION_ARG_NONE, &bulk_metadata_prefetch,
         "Prefetch JSON and generated column metadata in bulk at startup. "

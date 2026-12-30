@@ -394,6 +394,11 @@ endforeach()
 # server with CHECK constraints; skipped without one.
 add_test(NAME myloader_check_constraint_split
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_check_constraint_split.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# The values of invisible columns, which SELECT * does not return, are dumped
+# and restored. Needs a MySQL-compatible server with invisible columns; skipped
+# without one.
+add_test(NAME invisible_columns
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_invisible_columns.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # --all-tablespaces writes the FILE_BLOCK_SIZE of compressed tablespaces only,
 # and the ENCRYPTION of encrypted ones, so the tables restore into them (#2461).
 # Needs a MySQL server with general tablespaces; skipped without one.

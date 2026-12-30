@@ -90,6 +90,11 @@ void finalize_table()
 // written unquoted.
 #define NUMERIC_DATA_TYPES "'tinyint','smallint','mediumint','int','integer','bigint','decimal','numeric','float','double','real','year'"
 
+// Condition on information_schema.COLUMNS: the columns that need the INSERT to
+// name its columns. A value can not be given to a generated column, and an
+// invisible one is neither in SELECT * nor in an INSERT without column list.
+#define EXTRA_NEEDS_COLUMN_LIST "((extra LIKE '%GENERATED%' AND extra NOT LIKE '%DEFAULT_GENERATED%') OR extra LIKE '%INVISIBLE%')"
+
 static GHashTable *new_column_types()
 {
   // The types are interned strings: there are only a few distinct ones
@@ -155,10 +160,10 @@ void prefetch_table_metadata(MYSQL *conn)
     g_message("Prefetched %u tables with JSON columns", json_count);
   }
 
-  // Prefetch all tables with generated columns - single query for ALL tables
+  // Prefetch all tables with generated or invisible columns - single query for ALL tables
   const char *generated_query =
       "SELECT DISTINCT TABLE_SCHEMA, TABLE_NAME FROM information_schema.COLUMNS "
-      "WHERE extra LIKE '%GENERATED%' AND extra NOT LIKE '%DEFAULT_GENERATED%'";
+      "WHERE " EXTRA_NEEDS_COLUMN_LIST;
   result = m_store_result(conn, generated_query, m_warning, "Failed to prefetch generated column metadata", NULL);
   if (result)
   {
@@ -171,7 +176,7 @@ void prefetch_table_metadata(MYSQL *conn)
       generated_count++;
     }
     mysql_free_result(result);
-    g_message("Prefetched %u tables with generated columns", generated_count);
+    g_message("Prefetched %u tables with generated or invisible columns", generated_count);
   }
 
   // Prefetch the columns declared with a non numeric type, for every table
@@ -437,6 +442,7 @@ static GString *get_selectable_fields(MYSQL *conn, char *database, char *table)
   return field_list;
 }
 
+// TRUE when the table has generated or invisible columns
 static gboolean detect_generated_fields(MYSQL *conn, gchar *database, gchar *table)
 {
   gboolean result = FALSE;
@@ -455,9 +461,9 @@ static gboolean detect_generated_fields(MYSQL *conn, gchar *database, gchar *tab
   // Fall back to per-table query
   gchar *query = g_strdup_printf(
       "SELECT COLUMN_NAME FROM information_schema.COLUMNS "
-      "WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s' AND extra LIKE '%%GENERATED%%' AND extra NOT LIKE '%%DEFAULT_GENERATED%%' "
+      "WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s' AND %s "
       "LIMIT 1",
-      database, table);
+      database, table, EXTRA_NEEDS_COLUMN_LIST);
 
   struct M_ROW *mr = m_store_result_row(conn, query, m_warning, m_message, "Failed to detect generated fields", NULL);
   g_free(query);
