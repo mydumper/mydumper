@@ -712,12 +712,17 @@ int execute_file_per_thread(const gchar *sql_fn, gchar *sql_fn3, gchar **exec)
   {
     FILE *sql_file2 = g_fopen(sql_fn, "r");
     FILE *sql_file3 = g_fopen(sql_fn3, "w");
+    if (!sql_file2 || !sql_file3)
+      _exit(127);
     dup2(fileno(sql_file2), STDIN_FILENO);
     dup2(fileno(sql_file3), STDOUT_FILENO);
     //    close(fileno(sql_file2));
     //    close(fileno(sql_file3));
     execv(exec[0], exec);
+    _exit(127);
   }
+  if (childpid < 0)
+    m_critical("Not able to start the command that reads %s: %s", sql_fn, strerror(errno));
   return childpid;
 }
 

@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
@@ -1534,6 +1535,24 @@ void m_critical(const char *fmt, ...)
   }
   g_free(c);
   exit(EXIT_FAILURE);
+}
+
+// Waits for a command to end. Returns why it failed, NULL if it did not
+gchar *wait_command(int child_pid)
+{
+  int status = 0;
+  int pid = 0;
+  do
+  {
+    pid = waitpid(child_pid, &status, 0);
+  } while (pid < 0 && errno == EINTR);
+  if (pid < 0)
+    return g_strdup_printf("unknown exit status (%s)", strerror(errno));
+  if (WIFSIGNALED(status))
+    return g_strdup_printf("killed by signal %d (%s)", WTERMSIG(status), g_strsignal(WTERMSIG(status)));
+  if (WEXITSTATUS(status) != 0)
+    return g_strdup_printf("exit status %d", WEXITSTATUS(status));
+  return NULL;
 }
 
 void m_error(const char *fmt, ...)

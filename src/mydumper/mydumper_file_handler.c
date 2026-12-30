@@ -23,7 +23,7 @@
 #include <fcntl.h>
 #include <gio/gio.h>
 #include <glib-unix.h>
-#include <sys/wait.h>
+#include <signal.h>
 #include <unistd.h>
 
 #include "mydumper/mydumper_file_handler.h"
@@ -253,34 +253,15 @@ int m_close_file(guint thread_id, int file, gchar *filename, guint64 size, struc
 void close_file_queue_push(struct fifo *f)
 {
   g_async_queue_push(close_file_queue, f);
-  if (f->child_pid > 0)
+  gchar *error = wait_command(f->child_pid);
+  // A file without rows is removed, so the backup misses nothing
+  if (error && (f->size > 0 || build_empty_files))
   {
-    int      status;
-    int      pid;
-    gboolean b = TRUE;
-    do
-    {
-      do
-      {
-        g_mutex_lock(pipe_creation);
-        pid = waitpid(f->child_pid, &status, WNOHANG);
-        g_mutex_unlock(pipe_creation);
-        if (pid > 0)
-        {
-          b = FALSE;
-          break;
-        }
-        else if (pid == -1 && errno == ECHILD)
-        {
-          b = FALSE;
-          break;
-        }
-      } while (pid == -1 && errno == EINTR);
-    } while (b);
-    // g_message("close_file_queue_push:: %s child pid %d ended with %d and error: %d | EINTR=%d ECHILD=%d EINVAL=%d | b=%d",f->filename?f->filename:"NOFILENAME", f->child_pid, pid , errno, EINTR, ECHILD, EINVAL, b);
-    f->error_number = errno;
-    g_mutex_unlock(f->out_mutex);
+    g_critical("The command that writes %s failed: %s", f->stdout_filename, error);
+    errors++;
   }
+  g_free(error);
+  g_mutex_unlock(f->out_mutex);
 }
 
 void release_pid()
@@ -298,6 +279,7 @@ int execute_file_per_thread(int p_in[2], gchar *new_filename)
   int childpid = vfork();
   if (!childpid)
   {
+    signal(SIGPIPE, SIG_DFL);
     if (dup2(p_in[0], STDIN_FILENO) < 0)
       _exit(127);
     close(p_in[1]);
@@ -350,6 +332,11 @@ int m_open_pipe(gchar **filename, const char *type)
   }
 
   f->child_pid = execute_file_per_thread(f->pipe, new_filename);
+  if (f->child_pid < 0)
+    m_critical("Not able to start the command that writes %s: %s", new_filename, strerror(errno));
+  // Only the command reads the pipe: once it ends, a write fails instead of
+  // waiting forever
+  close(f->pipe[0]);
 
   g_mutex_unlock(pipe_creation);
   //  g_mutex_lock(fifo_table_mutex);
@@ -413,13 +400,8 @@ void *close_file_thread(void *data)
       break;
     g_mutex_lock(pipe_creation);
     close(f->pipe[1]);
-    close(f->pipe[0]);
     g_mutex_unlock(pipe_creation);
     g_mutex_lock(f->out_mutex);
-    if (f->error_number == EAGAIN)
-    {
-      usleep(1000);
-    }
     //    if (fsync(f->fdout))
     //      g_error("while syncing file %s (%d)", f->filename, errno);
     //    close(f->fdout);
@@ -473,6 +455,10 @@ void initialize_file_handler()
   {
     m_open = &m_open_pipe;
     m_close = &m_close_pipe;
+    // The exit status of the commands is needed, and a write to one that ended
+    // has to fail instead of killing mydumper
+    signal(SIGCHLD, SIG_DFL);
+    signal(SIGPIPE, SIG_IGN);
     available_pids = g_async_queue_new();
     close_file_queue = g_async_queue_new();
     guint i = 0;
