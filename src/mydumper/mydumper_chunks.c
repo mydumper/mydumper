@@ -411,6 +411,17 @@ guint64 get_rows_from_count(MYSQL *conn, struct db_table *dbt, GString *where)
   return rows;
 }
 
+/* The number of the file of the new half, the one with the higher keys, when csi
+ * is split by halves. Each depth has its own bit, so it is never repeated if
+ * both halves go to the next depth after this. It has to be an integer
+ * operation: pow() returns a double, which only has 53 bits, and two chunks
+ * with the same number write on the same file. */
+guint64 get_part_of_new_half(struct chunk_step_item *csi)
+{
+  g_assert(csi->deep <= MAX_SPLIT_DEPTH);
+  return csi->part + (G_GUINT64_CONSTANT(1) << csi->deep);
+}
+
 /* The chunk builder must not wait for a lock that a worker holds while it
    queries the server: such a query can wait for a DDL statement, which waits
    for the workers that read the table, and these workers wait for the chunk
@@ -494,6 +505,9 @@ void set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt)
   {
     csi = new_none_chunk_step();
   }
+  // The strings are numbered one by one, as each chunk leaves the rest to the next
+  if (csi->chunk_type == STRING)
+    dbt->data_files_order = DATA_FILES_ORDER_SEQUENTIAL;
   // Any other chunk is numbered by the splits: part + 2^depth
   if (csi->chunk_type != NONE && dbt->data_files_order == NULL)
     dbt->data_files_order = DATA_FILES_ORDER_BITWISE;

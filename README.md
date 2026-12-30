@@ -347,8 +347,8 @@ data_files_order = BITWISE
 ```
 * `BITWISE`: the chunk size changes during the backup. Each time that a chunk is
   split, the half with the higher keys gets the number plus 2^depth.
-* `SEQUENTIAL`: the number grows with the keys, as with a fixed `--rows=N` or
-  `--partition-per-file`. With a fixed `--rows`, the tables with a composite key
+* `SEQUENTIAL`: the number grows with the keys, as with a fixed `--rows=N`,
+  `--partition-per-file` or `--split-string-pk`. With a fixed `--rows`, the tables with a composite key
   that has more than 2 rows per value of its first column are split by halves,
   and are `BITWISE`.
 

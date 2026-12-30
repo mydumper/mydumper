@@ -650,6 +650,7 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
     dbt->current_threads_running = 0;
     dbt->data_files_order = NULL;
     dbt->first_column_cardinality = 0;
+    dbt->next_string_part = 1;
 
     // Load chunk step size values
     gchar *rows_p_chunk = m_coalesce_hash(g_hash_table_lookup(conf_per_table, ROWS), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);

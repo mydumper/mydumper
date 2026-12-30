@@ -503,6 +503,8 @@ gboolean string_pk_plan_prefix_chunks(MYSQL *conn, struct db_table *dbt, guint64
     append_string_chunk_root(dbt, &chunks, pe->prefix, part++, root_step, pe->rows, strlen(pe->prefix));
   }
   free_prefix_estimate_list(prefixes);
+  // The chunks that are split from a prefix are numbered after all of them
+  dbt->next_string_part = part;
 
   if (chunks == NULL)
   {
