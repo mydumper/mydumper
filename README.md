@@ -134,6 +134,11 @@ defaults file) they stop with an error when:
 - a value is not applied as written: a value for an option that takes none (`no-data = 0` enables
   `--no-data`), or the keys after a value starting with `-`, which ends the options (`routines = --`).
 
+mydumper also checks the masking rules of the ``[`db`.`table`]`` sections, `columns_on_select_replace` and the
+masquerade functions, against the table: a rule for a column that is not in the dump, such as a mistyped name, logs a
+warning, and stops the dump with `--strict-config`. The names are case-sensitive. A mistyped database or table name in
+the section itself is not detected.
+
 The per-product groups, such as `[myloader_mysql_8]`, are checked the same way when they are read, after
 connecting, and only the ones that match the server. Use `--print-defaults` to check the other groups without connecting.
 

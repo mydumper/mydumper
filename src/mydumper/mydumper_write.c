@@ -673,12 +673,20 @@ void append_columns(GString *statement, MYSQL_FIELD *fields, guint num_fields)
   }
 }
 
-static void set_anonymized_function_hash(struct db_table *dbt)
+static void set_anonymized_function_hash(struct db_table *dbt, MYSQL_FIELD *fields, guint num_fields)
 {
   // It is correct to use backticks in this case, as we are using the config file, not the identifier_quote_character:
   gchar      *k = g_strdup_printf("`%s`.`%s`", dbt->database->source_database, dbt->table);
   GHashTable *local_conf_per_table = g_hash_table_lookup(conf_per_table, ANONYMIZED_FUNCTION);
   dbt->anonymized_function = local_conf_per_table ? g_hash_table_lookup(local_conf_per_table, k) : NULL;
+  if (dbt->anonymized_function)
+  {
+    const gchar **columns = g_new0(const gchar *, num_fields + 1);
+    for (guint i = 0; i < num_fields; i++)
+      columns[i] = fields[i].name;
+    report_unknown_config_columns(k, "Masquerade", dbt->anonymized_function, columns);
+    g_free(columns);
+  }
   g_free(k);
 }
 
@@ -690,7 +698,7 @@ void build_insert_statement(struct db_table *dbt, MYSQL_FIELD *fields, guint num
   g_string_append(i_s, dbt->table);
   g_string_append_c(i_s, identifier_quote_character);
   // set_anonymized_function_list(dbt,fields,num_fields);
-  set_anonymized_function_hash(dbt);
+  set_anonymized_function_hash(dbt, fields, num_fields);
   if (dbt->columns_on_insert)
   {
     g_string_append(i_s, " (");
