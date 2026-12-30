@@ -245,6 +245,8 @@ void check_num_threads();
 guint get_available_cpus();
 guint cgroup_cpu_limit(const gchar *cpu_max, const gchar *quota, const gchar *period);
 
+gchar *wait_command(int child_pid);
+
 void m_error(const char *fmt, ...);
 void m_critical(const char *fmt, ...);
 void m_warning(const char *fmt, ...);

@@ -165,6 +165,20 @@ void restore_charset(GString *statement)
       "SET collation_connection = @PREV_COLLATION_CONNECTION;\n");
 }
 
+// Triggers, routines and events run with the SQL_MODE of the session that
+// created them, and the times of an event are in the TIME_ZONE of that session.
+// They are not part of the CREATE statement, so they are set around it.
+void set_object_variable(GString *statement, const gchar *variable, const gchar *value)
+{
+  g_string_append_printf(statement, "SET @PREV_%s=@@%s;\n", variable, variable);
+  g_string_append_printf(statement, "SET %s='%s';\n", variable, value ? value : "");
+}
+
+void restore_object_variable(GString *statement, const gchar *variable)
+{
+  g_string_append_printf(statement, "SET %s=@PREV_%s;\n", variable, variable);
+}
+
 void clear_dump_directory(gchar *directory)
 {
   GError *error = NULL;
