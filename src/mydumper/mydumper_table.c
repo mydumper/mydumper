@@ -485,7 +485,9 @@ static void load_column_metadata(MYSQL *conn, struct db_table *dbt, const char *
   free_column_metadata(metadata);
 }
 
-static void replace_select_fields(GString *select_fields, GHashTable *column_replace_hash)
+// section is the [`db`.`table`] section of the rules, or NULL when they come from
+// a section for any database or any table, where a column can be missing.
+static void replace_select_fields(GString *select_fields, GHashTable *column_replace_hash, const gchar *section)
 {
   if (column_replace_hash)
   {
@@ -503,6 +505,9 @@ static void replace_select_fields(GString *select_fields, GHashTable *column_rep
       else
         g_string_append(select_fields, select_fields_list[i]);
     }
+    if (section)
+      report_unknown_config_columns(section, COLUMNS_ON_SELECT_REPLACE, column_replace_hash, (const gchar *const *)select_fields_list);
+    g_strfreev(select_fields_list);
   }
 }
 
@@ -720,7 +725,9 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
     }
 
     set_system_versioning_history(conn, dbt, columns_on_select != NULL);
-    replace_select_fields(dbt->select_fields, column_replace_hash);
+    GHashTable *all_column_replace = g_hash_table_lookup(conf_per_table, COLUMNS_ON_SELECT_REPLACE);
+    gboolean    own_section = all_column_replace && g_hash_table_lookup(all_column_replace, config_file_dbt_key) != NULL;
+    replace_select_fields(dbt->select_fields, column_replace_hash, own_section ? config_file_dbt_key : NULL);
 
     //    dbt->anonymized_function=get_anonymized_function_for(conn, dbt);
     dbt->anonymized_function = g_hash_table_new(g_str_hash, g_str_equal);

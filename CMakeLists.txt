@@ -301,6 +301,10 @@ add_test(NAME config_file_double_free
 # partition_regex does not (issue #2451). Needs no server.
 add_test(NAME partition_regex_requires_split
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_partition_regex_requires_split.sh $<TARGET_FILE:mydumper>)
+# A masking rule for a column that is not in the dump is reported, and is an
+# error with --strict-config. Needs a MySQL-compatible server; skipped without one.
+add_test(NAME config_unknown_columns
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_config_unknown_columns.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # --partition-per-file: each data file holds the rows of one partition, and the
 # metadata maps its number to the partition (issue #2245). Needs a
 # MySQL-compatible server; skipped without one.
