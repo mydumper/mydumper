@@ -580,6 +580,19 @@ static void detect_sql_mode(MYSQL *conn)
   m_store_result_row_free(mr);
 }
 
+/*
+ * CHARACTER_SET_RESULTS follows the SET NAMES of the connection, whatever the
+ * config file has: mydumper writes values that it read in the WHERE of its next
+ * statements. NULL sends the same bytes as binary and keeps the character set
+ * of the columns in the metadata, so --hex-blob can tell TEXT from BLOB.
+ */
+static void initialize_character_set_results(GHashTable *set_session_hash)
+{
+  gboolean binary = !g_ascii_strcasecmp(set_names_in_conn_by_default, BINARY_CHARSET);
+  set_session_hash_insert(set_session_hash, "CHARACTER_SET_RESULTS",
+      g_strdup(binary ? "NULL" : set_names_in_conn_by_default));
+}
+
 static MYSQL *create_main_connection()
 {
   MYSQL *conn;
@@ -592,6 +605,10 @@ static MYSQL *create_main_connection()
   server_detect(conn);
   if (key_file)
     load_options_for_product_from_key_file(key_file, MYDUMPER, get_major(), get_secondary(), get_revision());
+  // The section of the product can set default-character-set
+  g_free(set_names_statement);
+  set_names_statement = set_names_statement_template(set_names_in_conn_by_default);
+  execute_set_names(conn, set_names_in_conn_by_default);
   g_message_connection_details_once(conn);
   GHashTable *set_session_hash = mydumper_initialize_hash_of_session_variables();
   GHashTable *set_global_hash = g_hash_table_new(g_str_hash, g_str_equal);
@@ -607,6 +624,7 @@ static MYSQL *create_main_connection()
     detect_sql_mode(conn);
     initialize_sql_mode(set_session_hash);
   }
+  initialize_character_set_results(set_session_hash);
   // After sql_mode is taken: an ignored SQL_MODE is still the one of the backup
   remove_ignore_set_session_from_hash(set_session_hash);
   refresh_set_session_from_hash(set_session, set_session_hash);
@@ -619,6 +637,11 @@ static MYSQL *create_main_connection()
     g_string_set_size(set_global, 0);
     g_string_set_size(set_global_back, 0);
   }
+  else
+    character_set_results = g_strdup(g_hash_table_lookup(set_session_hash, "CHARACTER_SET_RESULTS"));
+  // Without CHARACTER_SET_RESULTS the rows are in the one of SET NAMES
+  if (!load_data_character_set)
+    load_data_character_set = g_strdup(character_set_results ? BINARY_CHARSET : set_names_in_conn_by_default);
   free_hash_table(set_session_hash);
   g_hash_table_unref(set_session_hash);
   execute_gstring(conn, set_session);

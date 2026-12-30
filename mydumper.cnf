@@ -79,7 +79,9 @@ load-data-character-set=binary
 #
 # sql_mode = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'
 # sql_mode='ANSI_QUOTES';
-CHARACTER_SET_RESULTS = NULL
+#
+# CHARACTER_SET_RESULTS is not read from this section: mydumper sets it from default-character-set and,
+# for the rows, from set-names or, with LOAD_DATA and CSV, from load-data-character-set.
 
 [myloader]
 # Write the restore to the binary log: 1 keeps SQL_LOG_BIN as it is (no privilege

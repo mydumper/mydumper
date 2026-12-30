@@ -404,6 +404,11 @@ add_test(NAME myloader_check_constraint_split
 # procedures; skipped without one.
 add_test(NAME object_sql_mode
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_object_sql_mode.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# The rows are read in the character set that the data files declare, also with
+# the utf8mb4 of the installed config file. Needs a MySQL-compatible server;
+# skipped without one.
+add_test(NAME row_character_set
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_row_character_set.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # --all-tablespaces writes the FILE_BLOCK_SIZE of compressed tablespaces only,
 # and the ENCRYPTION of encrypted ones, so the tables restore into them (#2461).
 # Needs a MySQL server with general tablespaces; skipped without one.
