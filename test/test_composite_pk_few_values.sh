@@ -68,6 +68,13 @@ trap cleanup EXIT
 # The defaults of mydumper and myloader, not those of an installed config file
 defaults_file="${workdir}/empty.cnf"
 : >"${defaults_file}"
+# LOAD DATA LOCAL needs local_infile on the server, which MySQL 8.0+ disables
+# by default: myloader enables it for the restore when it is off
+myloader_cnf="${workdir}/myloader.cnf"
+: >"${myloader_cnf}"
+if [[ "$("${mysql_cmd[@]}" -e "SELECT @@GLOBAL.local_infile" 2>/dev/null)" == "0" ]]; then
+  printf '[myloader_global_variables]\nlocal_infile=ON\n' >"${myloader_cnf}"
+fi
 
 # table <name> <columns of the key> <their definition> <their values, from n> [UNIQUE]
 table() {
@@ -140,7 +147,7 @@ run() {
     return
   fi
   "${mysql_cmd[@]}" -e "DROP DATABASE IF EXISTS \`${dst_db}\`;"
-  if ! "${myloader_bin}" --defaults-file="${defaults_file}" "${conn_args[@]}" -d "${dump}" -B "${dst_db}" -o --threads 4 \
+  if ! "${myloader_bin}" --defaults-file="${myloader_cnf}" "${conn_args[@]}" -d "${dump}" -B "${dst_db}" -o --threads 4 \
     >"${dump}.load.log" 2>&1; then
     echo "FAIL: ${name}: myloader failed:" >&2
     tail -3 "${dump}.load.log" >&2
