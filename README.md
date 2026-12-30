@@ -348,6 +348,26 @@ data_files_order = BITWISE
 
 Without it, as in the backups of older versions, `myloader` uses `BITWISE`.
 
+### Invisible columns: --skip-invisible-columns
+
+mydumper dumps the values of the invisible columns (MySQL 8.0.23, MariaDB 10.3),
+so the INSERT of a table with invisible columns names its columns.
+`--skip-invisible-columns` does not dump them, and the tables without generated
+columns have an INSERT without column list again. It can be set per table,
+over the global value:
+```bash
+[mydumper]
+skip-invisible-columns = 1
+
+[`db`.`table`]
+skip-invisible-columns = 0
+```
+Only the values are skipped: the invisible columns are still in the CREATE
+TABLE, and get NULL, their default or a new AUTO_INCREMENT value in the restored
+table. `CHECKSUM TABLE` reads the invisible columns too, so the `--data-checksums`
+of these tables will not match when those values differ. `columns_on_select` and
+`columns_on_insert` are used as given.
+
 IMPORTANT: when using options that don't require an argument like: --no-data or --events, you need to set any value to those variables which will always indicate: TRUE/ON/ENABLE. It is a MISCONCEPTION if you think that adding `--no-data=0` will export data:
 ```
 [mydumper]

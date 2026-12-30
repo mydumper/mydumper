@@ -394,6 +394,11 @@ add_test(NAME myloader_insert_ignore
 # MySQL-compatible server; skipped without one.
 add_test(NAME ignore_errors_all
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_ignore_errors_all.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# A compression or --exec-per-thread command that fails makes mydumper and
+# myloader fail too, as a file is not complete (#2486). Needs a
+# MySQL-compatible server; skipped without one.
+add_test(NAME command_exit_status
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_command_exit_status.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # One test per option of issue #1192, each failing if its option stops working.
 # They share test/option_test_lib.sh. They need a MySQL-compatible server and
 # are skipped without one, or without the feature they test.
@@ -407,6 +412,16 @@ endforeach()
 # server with CHECK constraints; skipped without one.
 add_test(NAME myloader_check_constraint_split
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_check_constraint_split.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# The values of invisible columns, which SELECT * does not return, are dumped
+# and restored, except with --skip-invisible-columns. Needs a MySQL-compatible
+# server with invisible columns; skipped without one.
+add_test(NAME invisible_columns
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_invisible_columns.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# Triggers, routines and events keep the SQL_MODE they were created with, and
+# events their TIME_ZONE. Needs a MySQL-compatible server with stored
+# procedures; skipped without one.
+add_test(NAME object_sql_mode
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_object_sql_mode.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # --all-tablespaces writes the FILE_BLOCK_SIZE of compressed tablespaces only,
 # and the ENCRYPTION of encrypted ones, so the tables restore into them (#2461).
 # Needs a MySQL server with general tablespaces; skipped without one.

@@ -94,10 +94,6 @@ myi_engine=MyISAM
 sql "CREATE TABLE \`${src_db}\`.probe_myi (a INT PRIMARY KEY) ENGINE=MyISAM; INSERT INTO \`${src_db}\`.probe_myi VALUES (1)" || myi_engine=InnoDB
 has_trigger=1
 sql "CREATE TRIGGER \`${src_db}\`.probe_ai AFTER INSERT ON \`${src_db}\`.probe FOR EACH ROW SET @x = 1" || has_trigger=0
-# A table without key gets an invisible primary key, which is not dumped, so
-# its data checksum can not match: the rows are compared below instead
-checksum_mode=fail
-[[ "$(sql "SELECT @@sql_generate_invisible_primary_key")" == "1" ]] && checksum_mode=warn
 tables="big myi child trg_log"
 [[ "${has_nopk}" == "1" ]] && tables+=" nopk"
 nopk_sql="CREATE TABLE nopk (a INT, b VARCHAR(20));
@@ -155,7 +151,7 @@ fi
 checkpoint_file="${workdir}/dump/myloader-checkpoint"
 myloader_args=("${conn_args[@]}" --directory "${workdir}/dump" --database "${dst_db}"
   --threads 4 --queries-per-transaction 5 --checkpoint-file
-  --data-checksums --checksum="${checksum_mode}" --verbose 3)
+  --data-checksums --checksum=fail --verbose 3)
 
 restore() {
   local name="$1"

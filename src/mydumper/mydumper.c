@@ -175,6 +175,7 @@ void print_defaults_arguments()
   print_bool("routines", dump_routines);
   print_skip_filter("skip-constraints", &skip_constraints);
   print_skip_filter("skip-indexes", &skip_indexes);
+  print_bool("skip-invisible-columns", skip_invisible_columns);
   print_bool("skip-metadata-sorting", skip_metadata_sorting);
   print_bool("views-as-tables", views_as_tables);
   print_bool("no-views", no_dump_views);

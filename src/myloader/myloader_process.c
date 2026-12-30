@@ -245,12 +245,16 @@ void myl_close(const char *filename, FILE *file, gboolean rm)
   if (f != NULL)
     g_hash_table_remove(fifo_hash, file);
   g_mutex_unlock(fifo_table_mutex);
+  gboolean read_whole = feof(file);
   fclose(file);
 
   if (f != NULL)
   {
-    int status = 0;
-    waitpid(f->pid, &status, 0);
+    gchar *error = wait_command(f->pid);
+    // The command may fail when only the start of the file was needed
+    if (error && read_whole)
+      m_critical("The command that reads %s failed, its content is not complete: %s", filename, error);
+    g_free(error);
 
     // Issue #2075: FIFO is already unlinked in myl_open() after both ends connect.
     // No need to remove here - the FIFO name no longer exists on filesystem.

@@ -133,6 +133,7 @@ static inline gboolean SKIP_FILTER_SKIPS_ALL(const struct skip_filter *f, guint 
 #define NO_DATA "no-data"
 #define SPLIT_PARTITIONS "split-partitions"
 #define PARTITION_PER_FILE "partition-per-file"
+#define SKIP_INVISIBLE_COLUMNS "skip-invisible-columns"
 #define PER_TABLE_FALSE GINT_TO_POINTER(1)
 #define PER_TABLE_TRUE GINT_TO_POINTER(2)
 
@@ -248,6 +249,8 @@ void check_num_threads();
 /* CPUs usable by the process: g_get_num_processors() capped by the cgroup CPU limit */
 guint get_available_cpus();
 guint cgroup_cpu_limit(const gchar *cpu_max, const gchar *quota, const gchar *period);
+
+gchar *wait_command(int child_pid);
 
 void m_error(const char *fmt, ...);
 void m_critical(const char *fmt, ...);
