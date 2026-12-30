@@ -45,13 +45,14 @@ if "${mysql_cmd[@]}" -e "SET SESSION sql_generate_invisible_primary_key = ON; CR
   tables+=" gipk"
 fi
 
+# stderr is not in the rows: the mysql of MariaDB writes warnings to it
 rows_of() {
   case "$2" in
     t) "${mysql_cmd[@]}" -e "SELECT id, h, d, v FROM $1.t ORDER BY id" ;;
     g) "${mysql_cmd[@]}" -e "SELECT id, a, s FROM $1.g ORDER BY id" ;;
     plain) "${mysql_cmd[@]}" -e "SELECT id, a FROM $1.plain ORDER BY id" ;;
     gipk) "${mysql_cmd[@]}" -e "SELECT my_row_id, a FROM $1.gipk ORDER BY my_row_id" ;;
-  esac 2>&1 | tr '\t\n' ', '
+  esac | tr '\t\n' ', '
 }
 
 # LOAD DATA LOCAL needs local_infile on the server
