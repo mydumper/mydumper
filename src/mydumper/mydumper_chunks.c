@@ -143,8 +143,13 @@ static gboolean has_to_be_split_by_rows(struct db_table *dbt, guint64 rows, guin
   if (gap_btwn_min_max <= dbt->min_chunk_step_size)
     return TRUE;
   guint64 values = gap_btwn_min_max < G_MAXUINT64 ? gap_btwn_min_max + 1 : gap_btwn_min_max;
-  if (dbt->first_column_cardinality > 0 && dbt->first_column_cardinality < values)
-    values = dbt->first_column_cardinality;
+  guint64 cardinality = dbt->first_column_cardinality;
+  // Before 11.0, InnoDB on MariaDB doubles it, to make the indexes look better
+  // to the optimizer
+  if (get_product() == SERVER_TYPE_MARIADB && get_major() < 11)
+    cardinality /= 2;
+  if (cardinality > 0 && cardinality < values)
+    values = cardinality;
   trace("`%s`.`%s`: ~%" G_GUINT64_FORMAT " rows on ~%" G_GUINT64_FORMAT " values of the first column of the key", dbt->database->source_database, dbt->table, rows, values);
   // Both are estimations: up to 2 rows per value, the first column is enough
   return rows / values > 2;
