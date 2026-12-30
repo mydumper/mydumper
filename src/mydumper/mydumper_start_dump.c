@@ -1040,6 +1040,9 @@ void print_dbt_on_metadata_gstring(struct db_table *dbt, GString *data)
     g_string_append_printf(data, "indexes_checksum = %s\n", dbt->checksum.index);
   if (dbt->checksum.trigger)
     g_string_append_printf(data, "triggers_checksum = %s\n", dbt->checksum.trigger);
+  // Only if the table was split
+  if (dbt->data_files_order)
+    g_string_append_printf(data, "%s = %s\n", DATA_FILES_ORDER, dbt->data_files_order);
   // --partition-per-file: partition_<file number> = <partition name>
   if (dbt->partition_files)
     g_string_append(data, dbt->partition_files->str);

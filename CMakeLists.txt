@@ -197,6 +197,14 @@ add_test(NAME strict_config
 add_test(NAME command_line_precedence
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_command_line_precedence.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 
+# myloader takes the data files in the order of the keys, bitwise or sequential
+# (#2490)
+add_executable(test_restore_job_order test/unit/test_restore_job_order.c src/myloader/myloader_process.c)
+target_compile_options(test_restore_job_order PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)
+set_property(TARGET test_restore_job_order APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
+target_link_libraries(test_restore_job_order ${GLIB2_LIBRARIES} ${MYSQL_LIBRARIES} ${ZLIB_LIBRARIES} ${PCRE2_LIBRARY})
+add_test(NAME restore_job_order COMMAND test_restore_job_order)
+
 add_executable(test_checksum_routine test/unit/test_checksum_routine.c)
 target_link_libraries(test_checksum_routine ${GLIB2_LIBRARIES} ${ZLIB_LIBRARIES})
 add_test(NAME checksum_routine COMMAND test_checksum_routine)
@@ -366,6 +374,11 @@ add_test(NAME split_string_pk_rows
 # server; skipped without one.
 add_test(NAME integer_pk_type_limits
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_integer_pk_type_limits.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# --rows must split the composite integer primary keys whose first column has
+# few values, and dump every row once (issue #2490). Needs a MySQL-compatible
+# server; skipped without one.
+add_test(NAME composite_pk_few_values
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_composite_pk_few_values.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # myloader --checkpoint-file --resume continues a restore killed while data
 # files were being loaded, without losing or duplicating rows. Needs a
 # MySQL-compatible server; skipped without one.

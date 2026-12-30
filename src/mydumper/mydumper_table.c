@@ -704,6 +704,7 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
     dbt->skip_invisible_columns = dbt->has_invisible_columns && (per_table_skip_invisible_columns ? per_table_skip_invisible_columns == PER_TABLE_TRUE : skip_invisible_columns);
     dbt->max_threads_per_table = max_threads_per_table;
     dbt->current_threads_running = 0;
+    dbt->data_files_order = NULL;
 
     // Load chunk step size values
     gchar *rows_p_chunk = m_coalesce_hash(g_hash_table_lookup(conf_per_table, ROWS), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);

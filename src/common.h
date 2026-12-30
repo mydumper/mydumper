@@ -100,6 +100,11 @@ static inline gboolean SKIP_FILTER_SKIPS_ALL(const struct skip_filter *f, guint 
 #define LIMIT "limit"
 #define WHERE "where"
 #define ROWS "rows"
+// Key of the tables in the metadata file, and its values: how mydumper has
+// numbered the data files, so myloader takes them in the order of the keys
+#define DATA_FILES_ORDER "data_files_order"
+#define DATA_FILES_ORDER_BITWISE "BITWISE"
+#define DATA_FILES_ORDER_SEQUENTIAL "SEQUENTIAL"
 #define ENGINE "engine"
 #define NUM_THREADS "num_threads"
 #define COLUMNS_ON_SELECT "columns_on_select"
