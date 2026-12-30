@@ -339,7 +339,7 @@ static GOptionEntry extra_entries[] = {
         "Build dump files even if no data available from table", NULL},
     {"no-check-generated-fields", 0, 0, G_OPTION_ARG_NONE, &ignore_generated_fields,
         "Queries related to generated fields are not going to be executed."
-        "It will lead to restoration issues if you have generated columns, and the values of invisible columns are not dumped",
+        "It will lead to restoration issues if you have generated columns",
         NULL},
     {"bulk-metadata-prefetch", 0, 0, G_OPTION_ARG_NONE, &bulk_metadata_prefetch,
         "Prefetch JSON and generated column metadata in bulk at startup. "
@@ -511,6 +511,10 @@ static GOptionEntry objects_entries[] = {
         "Remove the indexes from the CREATE TABLE statement. Without a value (or with 1 or true) every secondary index; "
         "--skip-indexes=<list> only the ones of the list: UNIQUE, SECONDARY, FULLTEXT, SPATIAL and names in backticks, as --skip-indexes=FULLTEXT,`idx_title`. "
         "The PRIMARY KEY, and an index on the AUTO_INCREMENT column, are kept. By default, the statement is not modified",
+        NULL},
+    {"skip-invisible-columns", 0, 0, G_OPTION_ARG_NONE, &skip_invisible_columns,
+        "Do not dump the values of the invisible columns. Only the values: the columns are still in the CREATE TABLE statement, "
+        "and get NULL, their default or a new AUTO_INCREMENT value when the backup is restored. By default, the values are dumped",
         NULL},
     {"skip-metadata-sorting", 0, 0, G_OPTION_ARG_NONE, &skip_metadata_sorting,
         "Skip sorting tables/databases in metadata file. Saves 30-60s on 250K+ tables. "

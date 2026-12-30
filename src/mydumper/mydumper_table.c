@@ -37,6 +37,8 @@ extern guint64  min_integer_chunk_step_size;
 extern guint64  max_integer_chunk_step_size;
 extern gboolean use_single_column;
 
+gboolean skip_invisible_columns = FALSE;
+
 static GMutex     *all_dbts_mutex = NULL;
 static GMutex     *character_set_hash_mutex = NULL;
 static GHashTable *character_set_hash = NULL;
@@ -48,6 +50,11 @@ static GHashTable *column_types_cache = NULL;      // "db.table" -> lower-case c
 static gboolean    metadata_prefetch_done = FALSE;
 static gboolean    column_types_prefetched = FALSE;  // FALSE if the bulk query failed: the types are read per table
 
+// "db.table" -> GINT_TO_POINTER(1) if has invisible columns. If its bulk query
+// failed (not prefetched), they are looked for per table
+static GHashTable *invisible_columns_cache = NULL;
+static gboolean    invisible_columns_prefetched = FALSE;
+
 void initialize_table()
 {
   all_dbts_mutex = g_mutex_new();
@@ -56,6 +63,7 @@ void initialize_table()
   // Initialize metadata caches (populated by prefetch_table_metadata when --bulk-metadata-prefetch)
   json_fields_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, NULL);
   generated_fields_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, NULL);
+  invisible_columns_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, NULL);
   column_types_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, (GDestroyNotify)g_hash_table_unref);
 }
 
@@ -80,6 +88,8 @@ void finalize_table()
     g_hash_table_destroy(json_fields_cache);
   if (generated_fields_cache)
     g_hash_table_destroy(generated_fields_cache);
+  if (invisible_columns_cache)
+    g_hash_table_destroy(invisible_columns_cache);
   if (column_types_cache)
     g_hash_table_destroy(column_types_cache);
 }
@@ -89,11 +99,6 @@ void finalize_table()
 // mydumper_write.c: a column declared with any other type must never be
 // written unquoted.
 #define NUMERIC_DATA_TYPES "'tinyint','smallint','mediumint','int','integer','bigint','decimal','numeric','float','double','real','year'"
-
-// Condition on information_schema.COLUMNS: the columns that need the INSERT to
-// name its columns. A value can not be given to a generated column, and an
-// invisible one is neither in SELECT * nor in an INSERT without column list.
-#define EXTRA_NEEDS_COLUMN_LIST "((extra LIKE '%GENERATED%' AND extra NOT LIKE '%DEFAULT_GENERATED%') OR extra LIKE '%INVISIBLE%')"
 
 static GHashTable *new_column_types()
 {
@@ -108,14 +113,14 @@ static void column_types_add(GHashTable *types, const gchar *column, const gchar
   g_free(lower_type);
 }
 
-// Prefetch JSON and generated column metadata in bulk queries
+// Prefetch JSON, generated and invisible column metadata in bulk queries
 // Called once at startup when --bulk-metadata-prefetch is used
 void prefetch_table_metadata(MYSQL *conn)
 {
   if (metadata_prefetch_done)
     return;
 
-  g_message("Prefetching table metadata (collations, JSON fields, generated columns)...");
+  g_message("Prefetching table metadata (collations, JSON fields, generated and invisible columns)...");
   GTimer *timer = g_timer_new();
 
   // Prefetch ALL collation->charset mappings in one query
@@ -160,10 +165,10 @@ void prefetch_table_metadata(MYSQL *conn)
     g_message("Prefetched %u tables with JSON columns", json_count);
   }
 
-  // Prefetch all tables with generated or invisible columns - single query for ALL tables
+  // Prefetch all tables with generated columns - single query for ALL tables
   const char *generated_query =
       "SELECT DISTINCT TABLE_SCHEMA, TABLE_NAME FROM information_schema.COLUMNS "
-      "WHERE " EXTRA_NEEDS_COLUMN_LIST;
+      "WHERE extra LIKE '%GENERATED%' AND extra NOT LIKE '%DEFAULT_GENERATED%'";
   result = m_store_result(conn, generated_query, m_warning, "Failed to prefetch generated column metadata", NULL);
   if (result)
   {
@@ -176,7 +181,22 @@ void prefetch_table_metadata(MYSQL *conn)
       generated_count++;
     }
     mysql_free_result(result);
-    g_message("Prefetched %u tables with generated or invisible columns", generated_count);
+    g_message("Prefetched %u tables with generated columns", generated_count);
+  }
+
+  // Prefetch all tables with invisible columns - single query for ALL tables
+  const char *invisible_query =
+      "SELECT DISTINCT TABLE_SCHEMA, TABLE_NAME FROM information_schema.COLUMNS "
+      "WHERE extra LIKE '%INVISIBLE%'";
+  result = m_store_result(conn, invisible_query, m_warning, "Failed to prefetch invisible column metadata", NULL);
+  if (result)
+  {
+    MYSQL_ROW row;
+    while ((row = mysql_fetch_row(result)))
+      g_hash_table_insert(invisible_columns_cache, g_strdup_printf("%s.%s", row[0], row[1]), GINT_TO_POINTER(1));
+    mysql_free_result(result);
+    invisible_columns_prefetched = TRUE;
+    g_message("Prefetched %u tables with invisible columns", g_hash_table_size(invisible_columns_cache));
   }
 
   // Prefetch the columns declared with a non numeric type, for every table
@@ -403,7 +423,9 @@ static void get_primary_key_separated_by_comma(struct db_table *dbt)
     dbt->primary_key_separated_by_comma = g_string_free(field_list, FALSE);
 }
 
-static GString *get_selectable_fields(MYSQL *conn, char *database, char *table)
+// The columns that can be inserted: every one but the generated columns and,
+// with skip_invisible, the invisible ones
+static GString *get_selectable_fields(MYSQL *conn, char *database, char *table, gboolean skip_invisible)
 {
   MYSQL_ROW row;
 
@@ -413,8 +435,8 @@ static GString *get_selectable_fields(MYSQL *conn, char *database, char *table)
       g_strdup_printf(
           "select COLUMN_NAME from information_schema.COLUMNS "
           "where TABLE_SCHEMA='%s' and TABLE_NAME='%s' and extra "
-          "not like '%%VIRTUAL GENERATED%%' and extra not like '%%STORED GENERATED%%' ORDER BY ORDINAL_POSITION ASC",
-          database, table);
+          "not like '%%VIRTUAL GENERATED%%' and extra not like '%%STORED GENERATED%%' %s ORDER BY ORDINAL_POSITION ASC",
+          database, table, skip_invisible ? "and extra not like '%INVISIBLE%'" : "");
   MYSQL_RES *res = m_store_result_critical(conn, query, "Failed to get Selectable Fields", NULL);
   g_free(query);
 
@@ -439,10 +461,18 @@ static GString *get_selectable_fields(MYSQL *conn, char *database, char *table)
 
   mysql_free_result(res);
 
+  if (skip_invisible && field_list->len == 0)
+  {
+    // Every visible column is generated: without the invisible ones there is
+    // nothing to select, and the rows would be lost
+    g_warning("The invisible columns of %s.%s are dumped: all its other columns are generated", database, table);
+    g_string_free(field_list, TRUE);
+    return get_selectable_fields(conn, database, table, FALSE);
+  }
+
   return field_list;
 }
 
-// TRUE when the table has generated or invisible columns
 static gboolean detect_generated_fields(MYSQL *conn, gchar *database, gchar *table)
 {
   gboolean result = FALSE;
@@ -461,9 +491,9 @@ static gboolean detect_generated_fields(MYSQL *conn, gchar *database, gchar *tab
   // Fall back to per-table query
   gchar *query = g_strdup_printf(
       "SELECT COLUMN_NAME FROM information_schema.COLUMNS "
-      "WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s' AND %s "
+      "WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s' AND extra LIKE '%%GENERATED%%' AND extra NOT LIKE '%%DEFAULT_GENERATED%%' "
       "LIMIT 1",
-      database, table, EXTRA_NEEDS_COLUMN_LIST);
+      database, table);
 
   struct M_ROW *mr = m_store_result_row(conn, query, m_warning, m_message, "Failed to detect generated fields", NULL);
   g_free(query);
@@ -472,17 +502,19 @@ static gboolean detect_generated_fields(MYSQL *conn, gchar *database, gchar *tab
   return result;
 }
 
-// Sets dbt->has_json_fields and dbt->column_types. Without the prefetch, or
-// when its column type query failed, both come from one query per table.
+// Sets dbt->has_json_fields, dbt->has_invisible_columns and dbt->column_types.
+// Without the prefetch, or when its invisible column or column type query
+// failed, they come from one query per table.
 // table is the name of the table as the server returns it: dbt->table has its
 // identifier quote characters doubled.
 static void load_column_metadata(MYSQL *conn, struct db_table *dbt, const char *table)
 {
-  if (metadata_prefetch_done && column_types_prefetched)
+  if (metadata_prefetch_done && invisible_columns_prefetched && column_types_prefetched)
   {
     gchar      *cache_key = g_strdup_printf("%s.%s", dbt->database->source_database, table);
     GHashTable *types = g_hash_table_lookup(column_types_cache, cache_key);
     dbt->has_json_fields = g_hash_table_contains(json_fields_cache, cache_key);
+    dbt->has_invisible_columns = g_hash_table_contains(invisible_columns_cache, cache_key);
     // The map is shared with the cache: take a reference instead of
     // removing it, so the cache is only read while tables are created
     dbt->column_types = types ? g_hash_table_ref(types) : new_column_types();
@@ -495,7 +527,7 @@ static void load_column_metadata(MYSQL *conn, struct db_table *dbt, const char *
       g_strdup_printf(
           "SELECT COLUMN_NAME, LOWER(COLUMN_TYPE)='json', "
           "LOWER(DATA_TYPE) IN (" NUMERIC_DATA_TYPES
-          "), DATA_TYPE "
+          "), DATA_TYPE, extra LIKE '%%INVISIBLE%%' "
           "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s'",
           dbt->database->source_database_escaped, escaped_table);
   g_free(escaped_table);
@@ -503,12 +535,15 @@ static void load_column_metadata(MYSQL *conn, struct db_table *dbt, const char *
   g_free(query);
 
   dbt->has_json_fields = FALSE;
+  dbt->has_invisible_columns = FALSE;
   dbt->column_types = new_column_types();
   MYSQL_ROW row;
   while (res && (row = mysql_fetch_row(res)))
   {
     if (row[1] && g_strcmp0(row[1], "1") == 0)
       dbt->has_json_fields = TRUE;
+    if (row[4] && g_strcmp0(row[4], "1") == 0)
+      dbt->has_invisible_columns = TRUE;
     if (row[0] && g_strcmp0(row[2], "1") != 0)
       column_types_add(dbt->column_types, row[0], row[3]);
   }
@@ -606,7 +641,7 @@ static void set_system_versioning_history(MYSQL *conn, struct db_table *dbt, gbo
   }
   dbt->complete_insert = TRUE;
   if (!dbt->select_fields)
-    dbt->select_fields = get_selectable_fields(conn, dbt->database->source_database_escaped, dbt->escaped_table);
+    dbt->select_fields = get_selectable_fields(conn, dbt->database->source_database_escaped, dbt->escaped_table, dbt->skip_invisible_columns);
   g_string_append_printf(dbt->select_fields, ",%s,%s", row_start, row_end);
   g_free(row_start);
   g_free(row_end);
@@ -665,6 +700,8 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
     dbt->partition_files = NULL;
     // --partition-per-file implies --split-partitions, unless the table section sets split-partitions
     dbt->split_partitions = per_table_split_partitions ? per_table_split_partitions == PER_TABLE_TRUE : (split_partitions || dbt->partition_per_file);
+    gpointer per_table_skip_invisible_columns = m_coalesce_hash(g_hash_table_lookup(conf_per_table, SKIP_INVISIBLE_COLUMNS), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);
+    dbt->skip_invisible_columns = dbt->has_invisible_columns && (per_table_skip_invisible_columns ? per_table_skip_invisible_columns == PER_TABLE_TRUE : skip_invisible_columns);
     dbt->max_threads_per_table = max_threads_per_table;
     dbt->current_threads_running = 0;
 
@@ -736,11 +773,14 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
     }
     else if (!dbt->columns_on_insert)
     {
-      dbt->complete_insert = complete_insert || detect_generated_fields(conn, dbt->database->source_database_escaped, dbt->escaped_table);
+      // An invisible column is neither in SELECT * nor in an INSERT without
+      // column list, so its values are only dumped if the columns are named.
+      // This does not depend on --no-check-generated-fields
+      dbt->complete_insert = complete_insert || (dbt->has_invisible_columns && !dbt->skip_invisible_columns) || detect_generated_fields(conn, dbt->database->source_database_escaped, dbt->escaped_table);
       if (dbt->complete_insert || column_replace_hash)
       {
         //        trace("Complete insert detecting on %s", lkey);
-        dbt->select_fields = get_selectable_fields(conn, dbt->database->source_database_escaped, dbt->escaped_table);
+        dbt->select_fields = get_selectable_fields(conn, dbt->database->source_database_escaped, dbt->escaped_table, dbt->skip_invisible_columns);
       }
     }
 

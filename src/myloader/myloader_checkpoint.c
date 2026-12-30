@@ -318,8 +318,9 @@ void checkpoint_reset_table(const gchar *database, const gchar *table)
  * table with a primary key, or a unique key on NOT NULL columns, that rolled
  * back the rows of the transaction the crash interrupted. A key on an invisible
  * column does not count: when it is the one sql_generate_invisible_primary_key
- * adds on this server, or the dump is from a mydumper that did not dump
- * invisible columns, the server gives each row loaded again a new value. */
+ * adds on this server, or the dump does not have the invisible columns
+ * (--skip-invisible-columns, or an older mydumper), the server gives each row
+ * loaded again a new value. */
 enum checkpoint_table_state checkpoint_table_state(const gchar *database, const gchar *table)
 {
   gchar *escaped_database = g_new(gchar, strlen(database) * 2 + 1);

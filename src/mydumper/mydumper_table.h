@@ -59,6 +59,8 @@ struct db_table
   gboolean            is_sequence;
   gboolean            is_view;
   gboolean            has_json_fields;
+  gboolean            has_invisible_columns;
+  gboolean            skip_invisible_columns;
   // Declared type (lower-case information_schema.COLUMNS.DATA_TYPE) of the
   // columns that are not numeric, keyed by lower-case column name. Used to
   // verify the column types reported by the client library before writing

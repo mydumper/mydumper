@@ -230,3 +230,4 @@ checksum=skip
 # partition_regex = (p1|p3)
 # skip-indexes = FULLTEXT,`idx_title`
 # skip-constraints = CHECK
+# skip-invisible-columns = 1
