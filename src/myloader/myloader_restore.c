@@ -23,6 +23,7 @@
 #include <mysql.h>
 #include <mysqld_error.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -1395,8 +1396,8 @@ read_file:
              neither: file_type_push() signals it on the filename workers. */
           if (stream && !load_data_mutex_locate(load_data_filename))
             m_critical("%s: the stream ended without %s, which its LOAD DATA statement reads", filename, load_data_filename);
-          gchar **command = NULL;
-          //          int load_data_child_pid = 0;  // Issue #2075: Track subprocess for FIFO unlink
+          gchar  **command = NULL;
+          int      load_data_child_pid = 0;
           gboolean is_fifo = get_command_and_basename(load_data_filename, &command, &load_data_fifo_filename);
           if (is_fifo)
           {
@@ -1438,8 +1439,7 @@ read_file:
                   td, cd, load_data_fifo_filename, 0, 0, errno);
               g_critical("cannot create named pipe %s (%d)", load_data_fifo_filename, errno);
             }
-            // load_data_child_pid =
-            execute_file_per_thread(load_data_filename, load_data_fifo_filename, command);
+            load_data_child_pid = execute_file_per_thread(load_data_filename, load_data_fifo_filename, command);
             release_load_data_as_it_is_close(load_data_fifo_filename);
             //              g_free(fifo_name);
           }
@@ -1465,6 +1465,14 @@ read_file:
           process_result_statement(cd->queue->result, &ir, m_critical, "(2)Error occurs processing file %s", filename);
           if (is_fifo)
           {
+            // Nothing read the file if the statement was not executed or its error was ignored
+            gboolean restored = !dry_run && mysql_errno(cd->thrconn) == 0;
+            if (!restored)
+              kill(load_data_child_pid, SIGKILL);
+            gchar *error = wait_command(load_data_child_pid);
+            if (error && restored)
+              m_critical("The command that reads %s failed, its content is not complete: %s", load_data_filename, error);
+            g_free(error);
             if (stream && !no_delete)
               g_unlink(load_data_filename);
             m_remove0(NULL, load_data_fifo_filename);
