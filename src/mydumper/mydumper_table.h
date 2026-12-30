@@ -75,7 +75,10 @@ struct db_table
   guint64     estimated_remaining_steps;
   GMutex     *rows_lock;
   //  struct function_pointer ** anonymized_function;
+  // The masquerade functions by column, or NULL without them. Set once in
+  // new_db_table() and only read by the workers
   GHashTable                 *anonymized_function;
+  gint                        anonymized_function_verified;
   gchar                      *where;
   gchar                      *limit;
   gchar                      *columns_on_insert;

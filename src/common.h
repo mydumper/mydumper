@@ -193,6 +193,8 @@ struct function_pointer
   guint       null_max_length;
   GList      *unique_list;
   gboolean    unique;
+  // Protects memory and unique_list: the threads that dump the table share them
+  GMutex lock;
 };
 
 /* Returns a new GOptionContext holding all of the program's options. */

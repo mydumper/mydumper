@@ -305,6 +305,10 @@ add_test(NAME partition_regex_requires_split
 # error with --strict-config. Needs a MySQL-compatible server; skipped without one.
 add_test(NAME config_unknown_columns
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_config_unknown_columns.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# The masquerade functions are applied in every --format, not only in the ones
+# that write INSERT statements. Needs a MySQL-compatible server; skipped without one.
+add_test(NAME masquerade_formats
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_masquerade_formats.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # --partition-per-file: each data file holds the rows of one partition, and the
 # metadata maps its number to the partition (issue #2245). Needs a
 # MySQL-compatible server; skipped without one.

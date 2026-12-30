@@ -139,6 +139,10 @@ masquerade functions, against the table: a rule for a column that is not in the 
 warning, and stops the dump with `--strict-config`. The names are case-sensitive. A mistyped database or table name in
 the section itself is not detected.
 
+The masquerade functions are applied in every `--format`. `apply` and `constant` are SQL expressions: with `LOAD_DATA`
+and `CSV` they are in the `SET` clause of the `LOAD DATA` statement, in the `.sql` file, and the `.dat` file has the value
+of the column (`apply`) or NULL (`constant`), so another program that reads the `.dat` file does not see their result.
+
 The per-product groups, such as `[myloader_mysql_8]`, are checked the same way when they are read, after
 connecting, and only the ones that match the server. Use `--print-defaults` to check the other groups without connecting.
 
