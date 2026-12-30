@@ -16,9 +16,16 @@ db=masquerade_formats_db
 restored=masquerade_formats_restored_db
 on_exit "\"\${mysql_cmd[@]}\" -e 'DROP DATABASE IF EXISTS ${db}; DROP DATABASE IF EXISTS ${restored}'"
 
+# LOAD DATA LOCAL needs local_infile on the server, which MySQL 8.0+ disables
+myloader_cnf="${workdir}/myloader.cnf"
+: >"${myloader_cnf}"
+if [[ "$("${mysql_cmd[@]}" -e "SELECT @@GLOBAL.local_infile" 2>/dev/null)" == "0" ]]; then
+  printf '[myloader_global_variables]\nlocal_infile=ON\n' >"${myloader_cnf}"
+fi
+
 # 2000 rows, dumped in several chunks by several threads. same has one value in
 # all of them, and note and code are NULL in some rows
-"${mysql_cmd[@]}" <<SQL || { echo "cannot create the source table" >&2; exit 1; }
+"${mysql_cmd[@]}" >/dev/null <<SQL || { echo "cannot create the source table" >&2; exit 1; }
 DROP DATABASE IF EXISTS ${db};
 CREATE DATABASE ${db};
 CREATE TABLE ${db}.users (
@@ -34,6 +41,7 @@ INSERT INTO ${db}.users
     (SELECT 0 d UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) b,
     (SELECT 0 d UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) c,
     (SELECT 0 d UNION SELECT 1) e) ids;
+ANALYZE TABLE ${db}.users;
 SQL
 
 section="[\`${db}\`.\`users\`]"
@@ -53,14 +61,16 @@ CNF
 printf '%s\n`emial`=random_string\n' "${section}" >"${workdir}/unknown.cnf"
 
 # Every clear text value of a masked column, also in hexadecimal: 'secret' is
-# 736563726574. 'title' is not here: apply writes the value of the column
-clear_text='alice|example\.com|5550[0-9]{5}|secret[0-9]|736563726574|samevalue|cleartext|code-[0-9]'
+# 736563726574. 'title' is not here: apply writes the value of the column. Nor is
+# phone: a random number can be the one of another row, so only the restored rows
+# are compared. The patterns are ones that the random functions can not write
+clear_text='alice[0-9]|example\.com|secret[0-9]|736563726574|samevalue|cleartext|[^a-z]code-[0-9]'
 
 # expect <label> <what> <condition>: the condition is true in all the rows
 expect() {
   local bad
-  bad=$("${mysql_cmd[@]}" -e "SELECT COUNT(*) FROM ${restored}.users r JOIN ${db}.users o USING (id) WHERE NOT COALESCE($3, FALSE)" 2>&1)
-  [[ "${bad}" == 0 ]] && ok "$1" "$2" || fail "$1" "$2: not in ${bad} rows"
+  bad=$("${mysql_cmd[@]}" -e "SELECT COUNT(*) FROM ${restored}.users r JOIN ${db}.users o USING (id) WHERE NOT COALESCE($3, FALSE)")
+  [[ "${bad}" == 0 ]] && ok "$1" "$2" || fail "$1" "$2: wrong in ${bad:-?} rows"
 }
 
 # check_dump <label> <config> [mydumper options...]: 0 when the dump is masked
@@ -88,7 +98,7 @@ check_dump() {
 check_restore() {
   local label=$1 log="${workdir}/$1.restore.log"
   "${mysql_cmd[@]}" -e "DROP DATABASE IF EXISTS ${restored}"
-  if ! run_myloader "${log}" -d "${workdir}/${label}" -s "${db}" -B "${restored}" --threads 4 ||
+  if ! run_myloader "${log}" --defaults-extra-file "${myloader_cnf}" -d "${workdir}/${label}" -s "${db}" -B "${restored}" --threads 4 ||
      grep -qE 'CRITICAL|ERROR' "${log}"; then
     fail "${label}" "myloader failed:"; show_log "${log}"
     return
