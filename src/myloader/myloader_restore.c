@@ -1514,6 +1514,11 @@ read_file:
             }
             */
           }
+          else if (is_schema && !skip_set_statements && is_plain_set_statement(data->str) && should_ignore_set_statement(data))
+          {
+            // The SQL_MODE and TIME_ZONE of a trigger, routine or event
+            goto STMT_IGNORED;
+          }
           else
           {
             header = NULL;

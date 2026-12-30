@@ -439,8 +439,10 @@ static void write_triggers_definition_into_file(MYSQL *conn, MYSQL_RES *result, 
       splited_st = g_strsplit(create_trigger->str, "\n", 0);
       g_string_printf(create_trigger, "%s", g_strjoinv(" \n", splited_st));
       g_strfreev(splited_st);
+      set_object_variable(statement, "SQL_MODE", mr->row[1]);
       g_string_append(statement, create_trigger->str);
       g_string_append(statement, ";\n");
+      restore_object_variable(statement, "SQL_MODE");
       restore_charset(statement);
       if (!write_data(outfile, statement))
       {
@@ -809,8 +811,11 @@ static void write_routines_definition_into_file(MYSQL *conn, struct database *da
           remove_definer(statement);
         }
         splited_st = g_strsplit(statement->str, "\n", 0);
-        g_string_printf(statement, "%s", g_strjoinv(" \n", splited_st));
+        g_string_set_size(statement, 0);
+        set_object_variable(statement, "SQL_MODE", mr->row[1]);
+        g_string_append(statement, g_strjoinv(" \n", splited_st));
         g_string_append(statement, ";\n");
+        restore_object_variable(statement, "SQL_MODE");
         restore_charset(statement);
         if (!write_data(outfile, statement))
         {
@@ -868,8 +873,13 @@ static void write_events_definition_into_file(MYSQL *conn, struct database *data
         remove_definer(statement);
       }
       splited_st = g_strsplit(statement->str, "\n", 0);
-      g_string_printf(statement, "%s", g_strjoinv(" \n", splited_st));
+      g_string_set_size(statement, 0);
+      set_object_variable(statement, "SQL_MODE", mr->row[1]);
+      set_object_variable(statement, "TIME_ZONE", mr->row[2]);
+      g_string_append(statement, g_strjoinv(" \n", splited_st));
       g_string_append(statement, ";\n");
+      restore_object_variable(statement, "TIME_ZONE");
+      restore_object_variable(statement, "SQL_MODE");
       restore_charset(statement);
       if (!write_data(outfile, statement))
       {

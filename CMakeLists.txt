@@ -399,6 +399,11 @@ endforeach()
 # server with CHECK constraints; skipped without one.
 add_test(NAME myloader_check_constraint_split
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_check_constraint_split.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# Triggers, routines and events keep the SQL_MODE they were created with, and
+# events their TIME_ZONE. Needs a MySQL-compatible server with stored
+# procedures; skipped without one.
+add_test(NAME object_sql_mode
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_object_sql_mode.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # --all-tablespaces writes the FILE_BLOCK_SIZE of compressed tablespaces only,
 # and the ENCRYPTION of encrypted ones, so the tables restore into them (#2461).
 # Needs a MySQL server with general tablespaces; skipped without one.
