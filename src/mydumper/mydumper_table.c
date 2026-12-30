@@ -257,6 +257,7 @@ static void get_primary_key(MYSQL *conn, struct db_table *dbt, struct configurat
   MYSQL_RES *indexes = NULL;
   MYSQL_ROW  row;
   dbt->primary_key = NULL;
+  dbt->first_column_cardinality = 0;
   GPtrArray *pk_columns = g_ptr_array_new_with_free_func(g_free);
   // first have to pick index, in future should be able to preset in
   //    * configuration too
@@ -281,6 +282,8 @@ static void get_primary_key(MYSQL *conn, struct db_table *dbt, struct configurat
           g_ptr_array_add(pk_columns, NULL);
         }
         g_ptr_array_index(pk_columns, seq_in_index - 1) = g_strdup(row[4]);
+        if (seq_in_index == 1)
+          dbt->first_column_cardinality = row[6] ? strtoull(row[6], NULL, 10) : 0;
       }
     }
     for (guint i = 0; i < pk_columns->len; i++)
@@ -311,6 +314,8 @@ static void get_primary_key(MYSQL *conn, struct db_table *dbt, struct configurat
           g_ptr_array_add(pk_columns, NULL);
         }
         g_ptr_array_index(pk_columns, seq_in_index - 1) = g_strdup(row[4]);
+        if (seq_in_index == 1)
+          dbt->first_column_cardinality = row[6] ? strtoull(row[6], NULL, 10) : 0;
       }
     }
 
@@ -644,6 +649,7 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
     dbt->max_threads_per_table = max_threads_per_table;
     dbt->current_threads_running = 0;
     dbt->data_files_order = NULL;
+    dbt->first_column_cardinality = 0;
 
     // Load chunk step size values
     gchar *rows_p_chunk = m_coalesce_hash(g_hash_table_lookup(conf_per_table, ROWS), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);

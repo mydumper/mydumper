@@ -39,8 +39,8 @@ mysql_cmd=(mysql --protocol=tcp --host "${mysql_host}" --port "${mysql_port}" --
 src_db="composite_pk_src"
 dst_db="composite_pk_dst"
 total=20000
-# Few values on the first column: they must be split
-split=(few hundreds negative skewed constant three sparse)
+# Several rows per value of the first column: they must be split by rows
+split=(few hundreds negative skewed constant three sparse above gaps mostly_one)
 # Not split by rows, or only by the values of the first column
 others=(second_string third_string single single_negative wide unique_null)
 tables=("${split[@]}" "${others[@]}")
@@ -112,6 +112,12 @@ SQL
   # The second column has the ends of its type and a dense block
   table sparse "a, b" "a TINYINT UNSIGNED NOT NULL, b BIGINT NOT NULL" \
     "n % 3, CASE WHEN n < 3 THEN -9223372036854775808 WHEN n < 6 THEN 9223372036854775807 ELSE n * IF(n < 1000, 1000000007, 1) END"
+  # More values than --rows 1000, with 16 rows each
+  table above "a, b" "a INT NOT NULL, b INT NOT NULL" "n % 1200, n"
+  # The range is much larger than the number of values
+  table gaps "a, b" "a INT NOT NULL, b INT NOT NULL" "n % 8 * 1000000, n"
+  # Many values with one row, and one with most of the rows
+  table mostly_one "a, b" "a INT NOT NULL, b INT NOT NULL" "IF(n % 4 = 0, n, 5001), n"
   table second_string "a, b" "a INT NOT NULL, b VARCHAR(20) NOT NULL" "n % 4, CONCAT('k', n)"
   table third_string "a, b, c" "a INT NOT NULL, b INT NOT NULL, c VARCHAR(20) NOT NULL" "n % 2, n % 6, CONCAT('k', n)"
   table single "a" "a INT NOT NULL" "n"
@@ -183,8 +189,9 @@ check_files() {
       failures=$((failures + 1))
     fi
     # The first number has a bit for each time that the range was split by half.
-    # It grows with the files, not with the range of the key
-    if ls "${workdir}/${name}/" | grep -qE "^${src_db}\.${t}\.[0-9]{6,}\."; then
+    # It grows with the splits, which are more when a single value has most of
+    # the rows, but not with the range of the key
+    if ls "${workdir}/${name}/" | grep -qE "^${src_db}\.${t}\.[0-9]{8,}\."; then
       echo "FAIL: ${name}: ${t} has file numbers too high for ${files} files" >&2
       failures=$((failures + 1))
     fi
@@ -252,7 +259,7 @@ check_files fixed-1000 1000
 for t in "${split[@]}" second_string; do check_order fixed-1000 "${t}" BITWISE; done
 # Numbered by the values of the key
 for t in single single_negative wide; do check_order fixed-1000 "${t}" SEQUENTIAL; done
-check_restore_order fixed-1000 few hundreds negative skewed three single single_negative wide
+check_restore_order fixed-1000 few hundreds negative skewed three above gaps mostly_one single single_negative wide
 run fixed-5000 --threads 4 --rows 5000
 check_files fixed-5000 5000
 run fixed-one-thread --threads 1 --rows 1000

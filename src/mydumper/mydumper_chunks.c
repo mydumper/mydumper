@@ -131,6 +131,25 @@ static guint64 get_initial_rows_per_chunk(struct db_table *dbt, guint64 rows)
   return MAX(rows_per_chunk, MAX(dbt->min_chunk_step_size, 1));
 }
 
+/* Decides, before a table with a multicolumn key is split, if a range of N
+ * values of the first column is good enough to read about N rows, which is what
+ * --rows asks for. It is not when each value has several rows: the chunks are
+ * made by rows then, with less values of the first column, and with the next
+ * column too when a single value has more rows than a chunk (#2490).
+ * The values are the ones in the index statistics, as the range of the column
+ * can have gaps, but never more than the ones that fit in the range. */
+static gboolean has_to_be_split_by_rows(struct db_table *dbt, guint64 rows, guint64 gap_btwn_min_max)
+{
+  if (gap_btwn_min_max <= dbt->min_chunk_step_size)
+    return TRUE;
+  guint64 values = gap_btwn_min_max < G_MAXUINT64 ? gap_btwn_min_max + 1 : gap_btwn_min_max;
+  if (dbt->first_column_cardinality > 0 && dbt->first_column_cardinality < values)
+    values = dbt->first_column_cardinality;
+  trace("`%s`.`%s`: ~%" G_GUINT64_FORMAT " rows on ~%" G_GUINT64_FORMAT " values of the first column of the key", dbt->database->source_database, dbt->table, rows, values);
+  // Both are estimations: up to 2 rows per value, the first column is enough
+  return rows / values > 2;
+}
+
 // rows_per_chunk is not 0 when the previous column of the key is split by
 // rows, and this one has to be too
 struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table *dbt, guint position, guint64 rows, guint64 rows_per_chunk, GString *prefix)
@@ -181,10 +200,7 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
       gboolean unsign = fields[0].flags & UNSIGNED_FLAG;
       guint64  gap_btwn_min_max = unsign ? unmax - unmin : signed_distance(nmin, nmax);
 
-      // The table has more rows than a chunk, but its first column has less
-      // values: many rows share each value, so the chunks are made by rows, and
-      // on the next columns of the key when a value has too many (#2490)
-      if (position == 0 && dbt->multicolumn && gap_btwn_min_max <= dbt->min_chunk_step_size)
+      if (position == 0 && dbt->multicolumn && has_to_be_split_by_rows(dbt, rows, gap_btwn_min_max))
         rows_per_chunk = get_initial_rows_per_chunk(dbt, rows);
 
       if (rows_per_chunk > 0)

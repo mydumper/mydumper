@@ -349,7 +349,8 @@ data_files_order = BITWISE
   split, the half with the higher keys gets the number plus 2^depth.
 * `SEQUENTIAL`: the number grows with the keys, as with a fixed `--rows=N` or
   `--partition-per-file`. With a fixed `--rows`, the tables with a composite key
-  whose first column has few values are split by halves, and are `BITWISE`.
+  that has more than 2 rows per value of its first column are split by halves,
+  and are `BITWISE`.
 
 Without it, as in the backups of older versions, `myloader` uses `BITWISE`.
 
