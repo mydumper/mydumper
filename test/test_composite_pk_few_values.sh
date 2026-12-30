@@ -42,7 +42,7 @@ total=20000
 # Few values on the first column: they must be split
 split=(few hundreds negative skewed constant three sparse)
 # Not split by rows, or only by the values of the first column
-others=(second_string third_string single wide unique_null)
+others=(second_string third_string single single_negative wide unique_null)
 tables=("${split[@]}" "${others[@]}")
 
 for f in "${mydumper_bin}" "${myloader_bin}"; do
@@ -115,6 +115,7 @@ SQL
   table second_string "a, b" "a INT NOT NULL, b VARCHAR(20) NOT NULL" "n % 4, CONCAT('k', n)"
   table third_string "a, b, c" "a INT NOT NULL, b INT NOT NULL, c VARCHAR(20) NOT NULL" "n % 2, n % 6, CONCAT('k', n)"
   table single "a" "a INT NOT NULL" "n"
+  table single_negative "a" "a INT NOT NULL" "n - 10000"
   table wide "a, b" "a INT NOT NULL, b INT NOT NULL" "n DIV 2, n"
   table unique_null "a, b" "a INT, b INT" "NULLIF(n % 4, 0), NULLIF(n, 5)" UNIQUE
   echo "DROP TABLE n;"
@@ -210,11 +211,48 @@ check_order() {
   fi
 }
 
+# check_restore_order <name> <tables...>: myloader has to take the files of the
+# tables in the order of their keys, whatever their data_files_order is. With
+# one thread, the log has the order
+check_restore_order() {
+  local name="$1" t f files back
+  shift
+  local dump="${workdir}/${name}"
+  [[ -f "${dump}/metadata" ]] || return
+  if ! "${myloader_bin}" --defaults-file="${myloader_cnf}" "${conn_args[@]}" -d "${dump}" -B "${dst_db}" -o --threads 1 --verbose 3 \
+    >"${dump}.order.log" 2>&1; then
+    echo "FAIL: ${name}: myloader failed with one thread:" >&2
+    tail -3 "${dump}.order.log" >&2
+    failures=$((failures + 1))
+    return
+  fi
+  for t in "$@"; do
+    # The key of the first row of each file, and how many times it goes back
+    read -r files back < <(
+      grep -oE "from ${src_db}\.${t}\.[-0-9]+\.sql" "${dump}.order.log" | cut -d' ' -f2 | while read -r f; do
+        grep -m 1 -oE '\((-?[0-9]+,)+"row-' "${dump}/${f}" | tr -d '("a-z' | sed 's/-$//'
+      done | awk -F, '
+        { n = split($0, key, ",") - 1
+          for (i = 1; NR > 1 && i <= n; i++)
+            if (key[i] + 0 != last[i] + 0) { if (key[i] + 0 < last[i] + 0) back++; break }
+          for (i = 1; i <= n; i++) last[i] = key[i] }
+        END { print NR, back + 0 }')
+    # myloader can start before it has seen all the files: allow it to go back
+    # twice. In the wrong order it goes back many more times
+    if [[ "${files}" -lt 8 || "${back}" -gt 2 ]]; then
+      echo "FAIL: ${name}: ${t} was restored from ${files} files, and the keys went back ${back} times" >&2
+      failures=$((failures + 1))
+    fi
+    [[ "${COMPOSITE_PK_TEST_KEEP_WORKDIR:-0}" == "1" ]] && echo "${name}: ${t}: ${files} files, the keys went back ${back} times"
+  done
+}
+
 run fixed-1000 --threads 8 --rows 1000
 check_files fixed-1000 1000
 for t in "${split[@]}" second_string; do check_order fixed-1000 "${t}" BITWISE; done
 # Numbered by the values of the key
-for t in single wide; do check_order fixed-1000 "${t}" SEQUENTIAL; done
+for t in single single_negative wide; do check_order fixed-1000 "${t}" SEQUENTIAL; done
+check_restore_order fixed-1000 few hundreds negative skewed three single single_negative wide
 run fixed-5000 --threads 4 --rows 5000
 check_files fixed-5000 5000
 run fixed-one-thread --threads 1 --rows 1000
