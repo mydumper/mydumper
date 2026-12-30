@@ -404,6 +404,11 @@ add_test(NAME myloader_check_constraint_split
 # procedures; skipped without one.
 add_test(NAME object_sql_mode
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_object_sql_mode.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# Dates like 2020-00-00 are not replaced with 0000-00-00 by the SQL_MODE of the
+# backup. Needs a MySQL-compatible server and the privilege to
+# set the global SQL_MODE; skipped without a server.
+add_test(NAME zero_dates
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_zero_dates.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # --all-tablespaces writes the FILE_BLOCK_SIZE of compressed tablespaces only,
 # and the ENCRYPTION of encrypted ones, so the tables restore into them (#2461).
 # Needs a MySQL server with general tablespaces; skipped without one.
