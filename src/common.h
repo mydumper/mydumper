@@ -128,6 +128,7 @@ static inline gboolean SKIP_FILTER_SKIPS_ALL(const struct skip_filter *f, guint 
 #define NO_DATA "no-data"
 #define SPLIT_PARTITIONS "split-partitions"
 #define PARTITION_PER_FILE "partition-per-file"
+#define SKIP_INVISIBLE_COLUMNS "skip-invisible-columns"
 #define PER_TABLE_FALSE GINT_TO_POINTER(1)
 #define PER_TABLE_TRUE GINT_TO_POINTER(2)
 

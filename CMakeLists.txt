@@ -399,6 +399,11 @@ endforeach()
 # server with CHECK constraints; skipped without one.
 add_test(NAME myloader_check_constraint_split
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_check_constraint_split.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# The values of invisible columns, which SELECT * does not return, are dumped
+# and restored, except with --skip-invisible-columns. Needs a MySQL-compatible
+# server with invisible columns; skipped without one.
+add_test(NAME invisible_columns
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_invisible_columns.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # Triggers, routines and events keep the SQL_MODE they were created with, and
 # events their TIME_ZONE. Needs a MySQL-compatible server with stored
 # procedures; skipped without one.

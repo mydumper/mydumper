@@ -512,6 +512,10 @@ static GOptionEntry objects_entries[] = {
         "--skip-indexes=<list> only the ones of the list: UNIQUE, SECONDARY, FULLTEXT, SPATIAL and names in backticks, as --skip-indexes=FULLTEXT,`idx_title`. "
         "The PRIMARY KEY, and an index on the AUTO_INCREMENT column, are kept. By default, the statement is not modified",
         NULL},
+    {"skip-invisible-columns", 0, 0, G_OPTION_ARG_NONE, &skip_invisible_columns,
+        "Do not dump the values of the invisible columns. Only the values: the columns are still in the CREATE TABLE statement, "
+        "and get NULL, their default or a new AUTO_INCREMENT value when the backup is restored. By default, the values are dumped",
+        NULL},
     {"skip-metadata-sorting", 0, 0, G_OPTION_ARG_NONE, &skip_metadata_sorting,
         "Skip sorting tables/databases in metadata file. Saves 30-60s on 250K+ tables. "
         "Only affects metadata file readability, not restore functionality",
