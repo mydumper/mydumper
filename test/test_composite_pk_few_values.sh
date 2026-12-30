@@ -272,6 +272,20 @@ run fixed-split-string-pk --threads 4 --rows 1000 --split-string-pk
 run single-column --threads 4 --rows 1000 --use-single-column
 run dynamic --threads 8 --rows 500:1000:100000
 for t in few single wide; do check_order dynamic "${t}" BITWISE; done
+# check_first_select <name> <rows> <last key>: START of --rows=MIN:START:MAX is
+# the size of the first SELECT, up to MAX. The first key is 0
+check_first_select() {
+  local name="$1" rows="$2" last="$3" where
+  "${mydumper_bin}" --defaults-file="${defaults_file}" "${conn_args[@]}" -T "${src_db}.single" -o "${workdir}/${name}" \
+    --threads 1 --rows "${rows}" --debug >"${workdir}/${name}.log" 2>&1
+  where="$(grep -a -m 1 "WHERE in TJ" "${workdir}/${name}.log")"
+  if [[ "${where}" != *"(0 <= \`a\` AND \`a\` <= ${last})"* ]]; then
+    echo "FAIL: ${name}: with --rows ${rows} the first SELECT should end on ${last}: ${where:-not found}" >&2
+    failures=$((failures + 1))
+  fi
+}
+check_first_select start 100:5000:10000 4999
+check_first_select start-over-max 100:5000:2000 1999
 run default --threads 8
 run not-split --threads 4 --rows 100000
 check_order not-split single ""

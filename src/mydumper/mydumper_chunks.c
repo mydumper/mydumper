@@ -239,7 +239,7 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
           type.sign.min = nmin;
           type.sign.max = nmax;
         }
-        guint64 _starting_chunk_step_size = 0;
+        guint64 _starting_chunk_step_size = dbt->starting_chunk_step_size;
         float   data_distribution = (float)rows / gap_btwn_min_max;
 
         double base = dbt->max_threads_per_table, argumento = gap_btwn_min_max;
@@ -261,6 +261,8 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
           max_chunk_step_size = rows / num_threads;
           //            max_chunk_step_size=gap_btwn_min_max/((log(percentage_of_fragmentation )+1)*num_threads);
         }
+        else if (dbt->max_chunk_step_size != 0 && _starting_chunk_step_size > dbt->max_chunk_step_size)
+          _starting_chunk_step_size = dbt->max_chunk_step_size;
         if (_starting_chunk_step_size < dbt->min_chunk_step_size)
           _starting_chunk_step_size = dbt->min_chunk_step_size;
 
