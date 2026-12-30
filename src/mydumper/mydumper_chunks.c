@@ -251,6 +251,10 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
         trace("starting_chunk_step_size: `%s`.`%s` %d", dbt->database->source_database, dbt->table, _starting_chunk_step_size);
         g_assert(_starting_chunk_step_size > 0);
 
+        // With a fixed step, the number of a file comes from its values
+        if (position == 0 && dbt->is_fixed_length)
+          dbt->data_files_order = DATA_FILES_ORDER_SEQUENTIAL;
+
         // With a fixed step, the chunks start at multiples of the step: the
         // first one ends where the chunk of the minimum ends
         csi = new_integer_step_item(TRUE, prefix, field, unsign, type, 0, dbt->is_fixed_length, _starting_chunk_step_size, dbt->min_chunk_step_size, dbt->max_chunk_step_size, 0, FALSE, FALSE, NULL, position, dbt->multicolumn, rows);
@@ -434,6 +438,8 @@ void set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt)
     if (chunks)
     {
       dbt->chunks = g_list_concat(chunks, dbt->chunks);
+      // Numbered by the position of the partition
+      dbt->data_files_order = DATA_FILES_ORDER_SEQUENTIAL;
       dbt->status = READY;
       g_mutex_unlock(dbt->chunks_mutex);
       return;
@@ -452,6 +458,8 @@ void set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt)
   {
     if (split_string_pk && string_pk_plan_prefix_chunks(conn, dbt, rows))
     {
+      // One number per prefix, in the order of the prefixes
+      dbt->data_files_order = DATA_FILES_ORDER_SEQUENTIAL;
       g_mutex_unlock(dbt->chunks_mutex);
       return;
     }
@@ -470,6 +478,9 @@ void set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt)
   {
     csi = new_none_chunk_step();
   }
+  // Any other chunk is numbered by the splits: part + 2^depth
+  if (csi->chunk_type != NONE && dbt->data_files_order == NULL)
+    dbt->data_files_order = DATA_FILES_ORDER_BITWISE;
   //  dbt->initial_chunk_step=csi;
   dbt->chunks = g_list_prepend(dbt->chunks, csi);
   g_async_queue_push(dbt->chunks_queue, csi);

@@ -195,8 +195,26 @@ check_files() {
   done
 }
 
+# check_order <name> <table> <data_files_order>: how the metadata says that the
+# files of the table are numbered. myloader sorts them with it
+check_order() {
+  local name="$1" t="$2" expected="$3" order
+  [[ -f "${workdir}/${name}/metadata" ]] || return
+  order="$(awk -v section="[\`${src_db}\`.\`${t}\`]" '
+    $0 == section { in_section = 1; next }
+    /^\[/ { in_section = 0 }
+    in_section && $1 == "data_files_order" { print $3 }' "${workdir}/${name}/metadata")"
+  if [[ "${order}" != "${expected}" ]]; then
+    echo "FAIL: ${name}: ${t} has data_files_order ${order:-not set} in the metadata, expected ${expected:-not set}" >&2
+    failures=$((failures + 1))
+  fi
+}
+
 run fixed-1000 --threads 8 --rows 1000
 check_files fixed-1000 1000
+for t in "${split[@]}" second_string; do check_order fixed-1000 "${t}" BITWISE; done
+# Numbered by the values of the key
+for t in single wide; do check_order fixed-1000 "${t}" SEQUENTIAL; done
 run fixed-5000 --threads 4 --rows 5000
 check_files fixed-5000 5000
 run fixed-one-thread --threads 1 --rows 1000
@@ -208,7 +226,10 @@ run fixed-csv --threads 4 --rows 1000 --format CSV
 run fixed-split-string-pk --threads 4 --rows 1000 --split-string-pk
 run single-column --threads 4 --rows 1000 --use-single-column
 run dynamic --threads 8 --rows 500:1000:100000
+for t in few single wide; do check_order dynamic "${t}" BITWISE; done
 run default --threads 8
+run not-split --threads 4 --rows 100000
+check_order not-split single ""
 
 if [[ "${failures}" -ne 0 ]]; then
   echo "composite PK test: ${failures} failure(s)" >&2

@@ -331,6 +331,23 @@ partition_00000 = p0
 partition_00001 = p1
 ```
 
+The table section of the metadata file also tells how the data files of a table
+that was split are numbered, and `myloader` uses it to restore them in the order
+of the keys:
+```bash
+[`db`.`table`]
+real_table_name=table
+rows = 700
+data_files_order = BITWISE
+```
+* `BITWISE`: the chunk size changes during the backup. Each time that a chunk is
+  split, the half with the higher keys gets the number plus 2^depth.
+* `SEQUENTIAL`: the number grows with the keys, as with a fixed `--rows=N` or
+  `--partition-per-file`. With a fixed `--rows`, the tables with a composite key
+  whose first column has few values are split by halves, and are `BITWISE`.
+
+Without it, as in the backups of older versions, `myloader` uses `BITWISE`.
+
 IMPORTANT: when using options that don't require an argument like: --no-data or --events, you need to set any value to those variables which will always indicate: TRUE/ON/ENABLE. It is a MISCONCEPTION if you think that adding `--no-data=0` will export data:
 ```
 [mydumper]
