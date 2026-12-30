@@ -87,6 +87,7 @@ struct table_job
 
   guint64 part;
   guint   sub_part;
+  GList  *own_chunks;  // The chunks that this job split off, see split_off_remaining_chunks()
 
   GString *where;
 

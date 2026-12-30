@@ -366,6 +366,11 @@ add_test(NAME split_string_pk_rows
 # server; skipped without one.
 add_test(NAME integer_pk_type_limits
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_integer_pk_type_limits.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# --rows must split the composite integer primary keys whose first column has
+# few values, and dump every row once (issue #2490). Needs a MySQL-compatible
+# server; skipped without one.
+add_test(NAME composite_pk_few_values
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_composite_pk_few_values.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # myloader --checkpoint-file --resume continues a restore killed while data
 # files were being loaded, without losing or duplicating rows. Needs a
 # MySQL-compatible server; skipped without one.

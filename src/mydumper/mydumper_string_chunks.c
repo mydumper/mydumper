@@ -917,7 +917,7 @@ execute_string_chunk:
       cs->string_step.step = 1;
       if (rows > tj->dbt->min_chunk_step_size)
       {
-        csi->next = initialize_chunk_step_item(td->thrconn, tj->dbt, csi->position + 1, rows, csi->where);
+        csi->next = initialize_chunk_step_item(td->thrconn, tj->dbt, csi->position + 1, rows, 0, csi->where);
         if (csi->next)
         {
           trace("Thread %d: I-Chunk 2: New next with where %s | rows: %lld", td->thread_id, csi->where->str, rows);

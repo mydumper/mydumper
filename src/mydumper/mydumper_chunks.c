@@ -119,7 +119,21 @@ double log_base(double base, double x)
   return log(x) / log(base);  // Cambio de base: ln(x) / ln(base)
 }
 
-struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table *dbt, guint position, guint64 rows, GString *prefix)
+// The rows of the first chunks of a table that is split by rows: START of
+// --rows, or without it, the share that the integer steps start with
+static guint64 get_initial_rows_per_chunk(struct db_table *dbt, guint64 rows)
+{
+  guint64 rows_per_chunk = dbt->starting_chunk_step_size;
+  if (rows_per_chunk == 0)
+    rows_per_chunk = rows / (pow(2, dbt->max_threads_per_table) - 1);
+  if (dbt->max_chunk_step_size != 0 && rows_per_chunk > dbt->max_chunk_step_size)
+    rows_per_chunk = dbt->max_chunk_step_size;
+  return MAX(rows_per_chunk, MAX(dbt->min_chunk_step_size, 1));
+}
+
+// rows_per_chunk is not 0 when the previous column of the key is split by
+// rows, and this one has to be too
+struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table *dbt, guint position, guint64 rows, guint64 rows_per_chunk, GString *prefix)
 {
   if (position >= g_list_length(dbt->primary_key))
     return NULL;
@@ -167,8 +181,32 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
       gboolean unsign = fields[0].flags & UNSIGNED_FLAG;
       guint64  gap_btwn_min_max = unsign ? unmax - unmin : signed_distance(nmin, nmax);
 
+      // The table has more rows than a chunk, but its first column has less
+      // values: many rows share each value, so the chunks are made by rows, and
+      // on the next columns of the key when a value has too many (#2490)
+      if (position == 0 && dbt->multicolumn && gap_btwn_min_max <= dbt->min_chunk_step_size)
+        rows_per_chunk = get_initial_rows_per_chunk(dbt, rows);
+
+      if (rows_per_chunk > 0)
+      {
+        gboolean   has_next_column = position + 1 < g_list_length(dbt->primary_key);
+        union type type;
+        if (unsign)
+        {
+          type.unsign.min = unmin;
+          type.unsign.max = unmax;
+        }
+        else
+        {
+          type.sign.min = nmin;
+          type.sign.max = nmax;
+        }
+        trace("Integer PK found on `%s`.`%s`: splitting `%s` in chunks of %" G_GUINT64_FORMAT " rows", dbt->database->source_database, dbt->table, field, rows_per_chunk);
+        if (gap_btwn_min_max > 0 || has_next_column)
+          csi = new_row_based_integer_step_item(prefix, field, unsign, type, rows, rows_per_chunk, dbt->min_chunk_step_size, dbt->max_chunk_step_size, position, has_next_column);
+      }
       // If !(gap_btwn_min_max > min_chunk_step_size), then there is no need to split the table.
-      if (gap_btwn_min_max > dbt->min_chunk_step_size)
+      else if (gap_btwn_min_max > dbt->min_chunk_step_size)
       {
         trace("Integer PK found on `%s`.`%s`", dbt->database->source_database, dbt->table);
         union type type;
@@ -220,7 +258,13 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
       break;
     case MYSQL_TYPE_STRING:
     case MYSQL_TYPE_VAR_STRING:
-      if (split_string_pk)
+      if (rows_per_chunk > 0)
+      {
+        // Only integer columns are split by rows
+        if (position == 1)
+          dbt->multicolumn = FALSE;
+      }
+      else if (split_string_pk)
       {
         trace("String PK found on `%s`.`%s`", dbt->database->source_database, dbt->table);
         str_min = g_strdup(mr->row[2]);
@@ -244,7 +288,8 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
     default:
       // If primary key has multiple columns and just the first column is integer, we disable the multicolumn logic
       trace("It is NONE: default");
-      if (position > 0)
+      // Splitting by rows, the columns before this one can still be split
+      if (rows_per_chunk > 0 ? position == 1 : position > 0)
         dbt->multicolumn = FALSE;
       break;
   }
@@ -414,7 +459,7 @@ void set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt)
      * must be dumped as one non-splittable chunk. */
     if (dbt->split_integer_tables && dbt->primary_key)
     {
-      csi = initialize_chunk_step_item(conn, dbt, 0, rows, NULL);
+      csi = initialize_chunk_step_item(conn, dbt, 0, rows, 0, NULL);
     }
     else
     {
