@@ -688,7 +688,7 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
     load_column_metadata(conn, dbt, table);
     dbt->rows_lock = g_mutex_new();
     dbt->rows_total = 0;
-    dbt->escaped_table = escape_string(conn, dbt->table);
+    dbt->escaped_table = escape_string(conn, table);
     dbt->where = m_coalesce_hash(g_hash_table_lookup(conf_per_table, WHERE), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);
     dbt->limit = m_coalesce_hash(g_hash_table_lookup(conf_per_table, LIMIT), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);
     parse_object_scope(&(dbt->object_to_export), m_coalesce_hash(g_hash_table_lookup(conf_per_table, OBJECT_TO_EXPORT), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key));

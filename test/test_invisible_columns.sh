@@ -175,6 +175,17 @@ if dump_restore table_off --defaults-file="${workdir}/table_off.cnf"; then
   expect_rows table_off g "${skipped_g}"
 fi
 
+# The columns of a table with a backtick in its name are found too
+"${mysql_cmd[@]}" -e "CREATE TABLE ${db}.\`b\`\`t\` (id INT PRIMARY KEY, h INT INVISIBLE, s INT AS (id * 2) STORED); INSERT INTO ${db}.\`b\`\`t\` (id, h) VALUES (1, 42)" || exit 1
+if dump_restore backtick; then
+  restored=$("${mysql_cmd[@]}" -e "SELECT id, h, s FROM ${dst}.\`b\`\`t\`" | tr '\t' ',')
+  if [[ "${restored}" == "1,42,2" ]]; then
+    ok backtick "b\`t: ${restored}"
+  else
+    fail backtick "b\`t: '${restored}' was restored instead of '1,42,2'"
+  fi
+fi
+
 # Without its invisible column, only_generated has nothing to insert
 if "${mysql_cmd[@]}" -e "CREATE TABLE ${db}.only_generated (a INT INVISIBLE, s INT AS (a * 2) STORED); INSERT INTO ${db}.only_generated (a) VALUES (4)" &&
     dump_restore only_generated --skip-invisible-columns; then
