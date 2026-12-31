@@ -38,6 +38,7 @@ void     refresh_table_list(struct configuration *conf);
 void     refresh_table_list_without_table_hash_lock(struct configuration *conf, gboolean force);
 void     checksum_databases(struct thread_data *td);
 void     checksum_table_filename(const gchar *filename, MYSQL *conn);
+void     initialize_kept_files();
 int      execute_file_per_thread(const gchar *sql_fn, gchar *sql_fn3, gchar **exec);
 gboolean has_compession_extension(const gchar *filename);
 gboolean has_exec_per_thread_extension(const gchar *filename);

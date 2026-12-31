@@ -486,6 +486,7 @@ int main(int argc, char *argv[])
   gint64               process_started_at = g_get_monotonic_time();
   gint                 exit_code = EXIT_SUCCESS;
 
+  initialize_kept_files();
   setlocale(LC_ALL, "");
   g_thread_init(NULL);
   set_thread_name("MNT");

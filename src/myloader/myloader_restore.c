@@ -334,6 +334,7 @@ struct connection_data *new_connection_data(MYSQL *thrconn)
   cd->transaction = FALSE;
   cd->replay = g_ptr_array_new_with_free_func(free_replay_statement);
   cd->replay_size = 0;
+  cd->load_data_command = NULL;
   trace("Executing set session");
   execute_gstring(cd->thrconn, set_session);
   execute_aws_session_setup(cd->thrconn);
@@ -566,6 +567,15 @@ static void commit_if_transaction_too_big(struct connection_data *cd, GString *d
     m_commit_and_start_transaction(cd, query_counter);
 }
 
+// The first try may have read the FIFO: without a new command writing in it,
+// the next one would wait forever to open it
+static void restart_load_data_command(struct load_data_command *ldc)
+{
+  kill(ldc->pid, SIGKILL);
+  g_free(wait_command(ldc->pid));
+  ldc->pid = execute_file_per_thread(ldc->filename, ldc->fifo, ldc->command);
+}
+
 static int restore_data_in_gstring_by_statement(struct connection_data *cd, GString *data, gboolean is_schema, guint *query_counter, const gchar *filename, guint offset_line, guint current_offset_line)
 {
   gboolean ignored = FALSE;
@@ -673,6 +683,8 @@ static int restore_data_in_gstring_by_statement(struct connection_data *cd, GStr
         }
 
         g_atomic_int_inc(&(detailed_errors.retries));
+        if (cd->load_data_command)
+          restart_load_data_command(cd->load_data_command);
         if (mysql_real_query(cd->thrconn, data->str, data->len))
         {
           if (machine_log_json_enabled())
@@ -1396,8 +1408,10 @@ read_file:
              neither: file_type_push() signals it on the filename workers. */
           if (stream && !load_data_mutex_locate(load_data_filename))
             m_critical("%s: the stream ended without %s, which its LOAD DATA statement reads", filename, load_data_filename);
-          gchar  **command = NULL;
-          int      load_data_child_pid = 0;
+          gchar **command = NULL;
+
+          struct load_data_command ldc;
+
           gboolean is_fifo = get_command_and_basename(load_data_filename, &command, &load_data_fifo_filename);
           if (is_fifo)
           {
@@ -1439,7 +1453,11 @@ read_file:
                   td, cd, load_data_fifo_filename, 0, 0, errno);
               g_critical("cannot create named pipe %s (%d)", load_data_fifo_filename, errno);
             }
-            load_data_child_pid = execute_file_per_thread(load_data_filename, load_data_fifo_filename, command);
+            ldc.filename = load_data_filename;
+            ldc.fifo = load_data_fifo_filename;
+            ldc.command = command;
+            ldc.pid = execute_file_per_thread(load_data_filename, load_data_fifo_filename, command);
+            cd->load_data_command = &ldc;
             release_load_data_as_it_is_close(load_data_fifo_filename);
             //              g_free(fifo_name);
           }
@@ -1463,13 +1481,14 @@ read_file:
           */
           ir = NULL;
           process_result_statement(cd->queue->result, &ir, m_critical, "(2)Error occurs processing file %s", filename);
+          cd->load_data_command = NULL;
           if (is_fifo)
           {
             // Nothing read the file if the statement was not executed or its error was ignored
             gboolean restored = !dry_run && mysql_errno(cd->thrconn) == 0;
             if (!restored)
-              kill(load_data_child_pid, SIGKILL);
-            gchar *error = wait_command(load_data_child_pid);
+              kill(ldc.pid, SIGKILL);
+            gchar *error = wait_command(ldc.pid);
             if (error && restored)
               m_critical("The command that reads %s failed, its content is not complete: %s", load_data_filename, error);
             g_free(error);
