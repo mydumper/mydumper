@@ -67,6 +67,15 @@ struct io_restore_result
   GAsyncQueue *result;
 };
 
+// The command that writes the file of a LOAD DATA in a FIFO
+struct load_data_command
+{
+  const gchar *filename;
+  gchar       *fifo;
+  gchar      **command;
+  int          pid;
+};
+
 struct connection_data
 {
   MYSQL                    *thrconn;
@@ -83,6 +92,8 @@ struct connection_data
   guint64    replay_size;
   // Monotonic time the connection was last returned to the pool. Issue #2356.
   gint64 idle_since;
+  // Of the LOAD DATA being executed, NULL if it does not read a FIFO
+  struct load_data_command *load_data_command;
 };
 
 struct replication_statements

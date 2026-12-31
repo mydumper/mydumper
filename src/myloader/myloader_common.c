@@ -16,12 +16,14 @@
 */
 
 #include <errno.h>
+#include <fcntl.h>
 #include <glib.h>
 #include <glib/gstdio.h>
 #include <mysql.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -705,19 +707,90 @@ gboolean has_exec_per_thread_extension(const gchar *filename)
   return exec_per_thread_extension != NULL && g_str_has_suffix(filename, exec_per_thread_extension);
 }
 
+#define MAX_KEPT_FILES 64
+
+// The files already open when myloader started: --exec-per-thread can read them,
+// as in "openssl enc -d -pass fd:3"
+static int   kept_files[MAX_KEPT_FILES];
+static guint kept_files_len = 0;
+
+static int max_open_files()
+{
+  // The limit can be of millions in a container
+  long max = sysconf(_SC_OPEN_MAX);
+  return max < 0 || max > 65536 ? 65536 : (int)max;
+}
+
+void initialize_kept_files()
+{
+  int max = max_open_files();
+  for (int fd = STDERR_FILENO + 1; fd < max && kept_files_len < MAX_KEPT_FILES; fd++)
+    if (fcntl(fd, F_GETFD) != -1)
+      kept_files[kept_files_len++] = fd;
+}
+
+static void close_files(int first, int last)
+{
+  if (first > last)
+    return;
+#ifdef SYS_close_range
+  if (syscall(SYS_close_range, first, last, 0) == 0)
+    return;
+#endif
+  int max = max_open_files();
+  for (int fd = first; fd <= last && fd < max; fd++)
+    close(fd);
+}
+
+// Closes what myloader opened, as the connections to the server: in the child
+// they would stay open, with their locks, for as long as it lives
+static void close_inherited_files()
+{
+  int first = STDERR_FILENO + 1;
+  for (guint i = 0; i < kept_files_len; i++)
+  {
+    close_files(first, kept_files[i] - 1);
+    first = kept_files[i] + 1;
+  }
+  close_files(first, G_MAXINT);
+}
+
+// Opens a FIFO to write, once it has a reader. A blocking open() would wait
+// forever if myloader ends before it reads the file
+static int open_fifo_to_write(const gchar *fifo, pid_t parent)
+{
+  useconds_t wait = 100;
+  int        fd = -1;
+  while ((fd = open(fifo, O_WRONLY | O_NONBLOCK)) < 0)
+  {
+    if ((errno != ENXIO && errno != EINTR) || getppid() != parent)
+      return -1;
+    usleep(wait);
+    if (wait < 10000)
+      wait *= 2;
+  }
+  fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
+  return fd;
+}
+
 int execute_file_per_thread(const gchar *sql_fn, gchar *sql_fn3, gchar **exec)
 {
-  int childpid = fork();
+  pid_t parent = getpid();
+  int   childpid = fork();
   if (!childpid)
   {
-    FILE *sql_file2 = g_fopen(sql_fn, "r");
-    FILE *sql_file3 = g_fopen(sql_fn3, "w");
-    if (!sql_file2 || !sql_file3)
+    // Other threads may hold any lock: only async-signal-safe functions here
+    close_inherited_files();
+    int in = open(sql_fn, O_RDONLY);
+    int out = open_fifo_to_write(sql_fn3, parent);
+    if (in < 0 || out < 0)
       _exit(127);
-    dup2(fileno(sql_file2), STDIN_FILENO);
-    dup2(fileno(sql_file3), STDOUT_FILENO);
-    //    close(fileno(sql_file2));
-    //    close(fileno(sql_file3));
+    dup2(in, STDIN_FILENO);
+    dup2(out, STDOUT_FILENO);
+    if (in > STDERR_FILENO)
+      close(in);
+    if (out > STDERR_FILENO)
+      close(out);
     execv(exec[0], exec);
     _exit(127);
   }

@@ -158,11 +158,13 @@ void free_string_step_item(struct chunk_step_item *csi)
   // g_free(csi);
 }
 
-struct chunk_step_item *split_string_chunk_step(struct chunk_step_item *csi)
+/* new_csi has all the rest of the range, and it is split again for the next
+ * chunk: the depth grows with each chunk, not with the halves, and part + 2^depth
+ * ran out of bits after 53 chunks. They are numbered one by one. */
+static struct chunk_step_item *split_string_chunk_step(struct db_table *dbt, struct chunk_step_item *csi)
 {
   struct chunk_step_item *new_csi = NULL;
-  guint64                 part = csi->part;
-  part += pow(2, csi->deep);
+  guint64                 part = (guint64)g_atomic_int_add(&dbt->next_string_part, 1);
   new_csi = new_string_step_item(FALSE, csi->prefix, g_strdup(csi->field), csi->deep + 1, csi->chunk_step->string_step.is_step_fixed_length, csi->chunk_step->string_step.left_length,
       g_strdup(csi->chunk_step->string_step.str_min), g_strdup(csi->chunk_step->string_step.str_max),
       csi->chunk_step->string_step.step, part, FALSE, FALSE, NULL, csi->position, csi->multicolumn, 0);
@@ -700,7 +702,7 @@ retry_split_chunk:
       trace("Thread %d: I-Chunk 1: Cloning into ['%s','%s'] ['%s','%s']",
           td->thread_id, csi->chunk_step->string_step.str_min, csi->chunk_step->string_step.str_prev_cur,
           csi->chunk_step->string_step.str_cur, csi->chunk_step->string_step.str_max);
-      new_csi = split_string_chunk_step(csi);
+      new_csi = split_string_chunk_step(tj->dbt, csi);
       trace("Thread %d: I-Chunk 1: Exe CSI ['%s','%s']", td->thread_id, csi->chunk_step->string_step.str_min, csi->chunk_step->string_step.str_max);
       trace("Thread %d: I-Chunk 1: New CSI ['%s','%s'] with estimated rows: %d", td->thread_id, new_csi->chunk_step->string_step.str_min, new_csi->chunk_step->string_step.str_max, new_csi->chunk_step->string_step.rows_in_explain);
       g_async_queue_push(tj->dbt->chunks_queue, new_csi);
@@ -771,7 +773,7 @@ retry_split_chunk:
   trace("Thread %d: I-Chunk 2: Cloning into ['%s','%s'] ['%s','%s']",
       td->thread_id, csi->chunk_step->string_step.str_min, csi->chunk_step->string_step.str_prev_cur,
       csi->chunk_step->string_step.str_cur, csi->chunk_step->string_step.str_max);
-  new_csi = split_string_chunk_step(csi);
+  new_csi = split_string_chunk_step(tj->dbt, csi);
   get_where_from_csi(new_csi);
   new_csi->chunk_step->string_step.rows_in_explain = get_rows_from_explain(td->thrconn, tj->dbt, new_csi->where, new_csi->field);
   trace("Thread %d: I-Chunk 2: Exe CSI ['%s','%s']", td->thread_id, csi->chunk_step->string_step.str_min, csi->chunk_step->string_step.str_max);
@@ -917,7 +919,7 @@ execute_string_chunk:
       cs->string_step.step = 1;
       if (rows > tj->dbt->min_chunk_step_size)
       {
-        csi->next = initialize_chunk_step_item(td->thrconn, tj->dbt, csi->position + 1, rows, csi->where);
+        csi->next = initialize_chunk_step_item(td->thrconn, tj->dbt, csi->position + 1, rows, 0, csi->where);
         if (csi->next)
         {
           trace("Thread %d: I-Chunk 2: New next with where %s | rows: %lld", td->thread_id, csi->where->str, rows);

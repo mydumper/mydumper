@@ -15,7 +15,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/option_test_lib.sh"
 db=command_exit_status_db
 dst=command_exit_status_dst
 rows=5000
-on_exit "\"\${mysql_cmd[@]}\" -e 'DROP DATABASE IF EXISTS ${db}; DROP DATABASE IF EXISTS ${dst}'"
+on_exit "\"\${mysql_cmd[@]}\" -e 'SET lock_wait_timeout=10; DROP DATABASE IF EXISTS ${db}; DROP DATABASE IF EXISTS ${dst}'"
 
 # The data is larger than a pipe holds (64KB): mydumper waited forever for a
 # command that ended without reading it
@@ -63,7 +63,7 @@ done
 
 # restore <label> <dump>: the exit status is in $status and the rows in $restored
 restore() {
-  "${mysql_cmd[@]}" -e "DROP DATABASE IF EXISTS ${dst}"
+  "${mysql_cmd[@]}" -e "SET lock_wait_timeout=10; DROP DATABASE IF EXISTS ${dst}"
   try "${myloader_bin}" "${workdir}/$1.log" -d "$2" -B "${dst}"
   status=$?
   restored=$("${mysql_cmd[@]}" -e "SELECT COUNT(*) FROM ${dst}.t" 2>/dev/null)

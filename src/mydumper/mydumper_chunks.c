@@ -119,7 +119,45 @@ double log_base(double base, double x)
   return log(x) / log(base);  // Cambio de base: ln(x) / ln(base)
 }
 
-struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table *dbt, guint position, guint64 rows, GString *prefix)
+// The rows of the first chunks of a table that is split by rows: START of
+// --rows, or without it, the share that the integer steps start with
+static guint64 get_initial_rows_per_chunk(struct db_table *dbt, guint64 rows)
+{
+  guint64 rows_per_chunk = dbt->starting_chunk_step_size;
+  if (rows_per_chunk == 0)
+    rows_per_chunk = rows / (pow(2, dbt->max_threads_per_table) - 1);
+  if (dbt->max_chunk_step_size != 0 && rows_per_chunk > dbt->max_chunk_step_size)
+    rows_per_chunk = dbt->max_chunk_step_size;
+  return MAX(rows_per_chunk, MAX(dbt->min_chunk_step_size, 1));
+}
+
+/* Decides, before a table with a multicolumn key is split, if a range of N
+ * values of the first column is good enough to read about N rows, which is what
+ * --rows asks for. It is not when each value has several rows: the chunks are
+ * made by rows then, with less values of the first column, and with the next
+ * column too when a single value has more rows than a chunk (#2490).
+ * The values are the ones in the index statistics, as the range of the column
+ * can have gaps, but never more than the ones that fit in the range. */
+static gboolean has_to_be_split_by_rows(struct db_table *dbt, guint64 rows, guint64 gap_btwn_min_max)
+{
+  if (gap_btwn_min_max <= dbt->min_chunk_step_size)
+    return TRUE;
+  guint64 values = gap_btwn_min_max < G_MAXUINT64 ? gap_btwn_min_max + 1 : gap_btwn_min_max;
+  guint64 cardinality = dbt->first_column_cardinality;
+  // Before 11.0, InnoDB on MariaDB doubles it, to make the indexes look better
+  // to the optimizer
+  if (get_product() == SERVER_TYPE_MARIADB && get_major() < 11)
+    cardinality /= 2;
+  if (cardinality > 0 && cardinality < values)
+    values = cardinality;
+  trace("`%s`.`%s`: ~%" G_GUINT64_FORMAT " rows on ~%" G_GUINT64_FORMAT " values of the first column of the key", dbt->database->source_database, dbt->table, rows, values);
+  // Both are estimations: up to 2 rows per value, the first column is enough
+  return rows / values > 2;
+}
+
+// rows_per_chunk is not 0 when the previous column of the key is split by
+// rows, and this one has to be too
+struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table *dbt, guint position, guint64 rows, guint64 rows_per_chunk, GString *prefix)
 {
   if (position >= g_list_length(dbt->primary_key))
     return NULL;
@@ -167,8 +205,29 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
       gboolean unsign = fields[0].flags & UNSIGNED_FLAG;
       guint64  gap_btwn_min_max = unsign ? unmax - unmin : signed_distance(nmin, nmax);
 
+      if (position == 0 && dbt->multicolumn && has_to_be_split_by_rows(dbt, rows, gap_btwn_min_max))
+        rows_per_chunk = get_initial_rows_per_chunk(dbt, rows);
+
+      if (rows_per_chunk > 0)
+      {
+        gboolean   has_next_column = position + 1 < g_list_length(dbt->primary_key);
+        union type type;
+        if (unsign)
+        {
+          type.unsign.min = unmin;
+          type.unsign.max = unmax;
+        }
+        else
+        {
+          type.sign.min = nmin;
+          type.sign.max = nmax;
+        }
+        trace("Integer PK found on `%s`.`%s`: splitting `%s` in chunks of %" G_GUINT64_FORMAT " rows", dbt->database->source_database, dbt->table, field, rows_per_chunk);
+        if (gap_btwn_min_max > 0 || has_next_column)
+          csi = new_row_based_integer_step_item(prefix, field, unsign, type, rows, rows_per_chunk, dbt->min_chunk_step_size, dbt->max_chunk_step_size, position, has_next_column);
+      }
       // If !(gap_btwn_min_max > min_chunk_step_size), then there is no need to split the table.
-      if (gap_btwn_min_max > dbt->min_chunk_step_size)
+      else if (gap_btwn_min_max > dbt->min_chunk_step_size)
       {
         trace("Integer PK found on `%s`.`%s`", dbt->database->source_database, dbt->table);
         union type type;
@@ -185,7 +244,7 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
           type.sign.min = nmin;
           type.sign.max = nmax;
         }
-        guint64 _starting_chunk_step_size = 0;
+        guint64 _starting_chunk_step_size = dbt->starting_chunk_step_size;
         float   data_distribution = (float)rows / gap_btwn_min_max;
 
         double base = dbt->max_threads_per_table, argumento = gap_btwn_min_max;
@@ -207,11 +266,17 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
           max_chunk_step_size = rows / num_threads;
           //            max_chunk_step_size=gap_btwn_min_max/((log(percentage_of_fragmentation )+1)*num_threads);
         }
+        else if (dbt->max_chunk_step_size != 0 && _starting_chunk_step_size > dbt->max_chunk_step_size)
+          _starting_chunk_step_size = dbt->max_chunk_step_size;
         if (_starting_chunk_step_size < dbt->min_chunk_step_size)
           _starting_chunk_step_size = dbt->min_chunk_step_size;
 
         trace("starting_chunk_step_size: `%s`.`%s` %d", dbt->database->source_database, dbt->table, _starting_chunk_step_size);
         g_assert(_starting_chunk_step_size > 0);
+
+        // With a fixed step, the number of a file comes from its values
+        if (position == 0 && dbt->is_fixed_length)
+          dbt->data_files_order = DATA_FILES_ORDER_SEQUENTIAL;
 
         // With a fixed step, the chunks start at multiples of the step: the
         // first one ends where the chunk of the minimum ends
@@ -220,7 +285,13 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
       break;
     case MYSQL_TYPE_STRING:
     case MYSQL_TYPE_VAR_STRING:
-      if (split_string_pk)
+      if (rows_per_chunk > 0)
+      {
+        // Only integer columns are split by rows
+        if (position == 1)
+          dbt->multicolumn = FALSE;
+      }
+      else if (split_string_pk)
       {
         trace("String PK found on `%s`.`%s`", dbt->database->source_database, dbt->table);
         str_min = g_strdup(mr->row[2]);
@@ -244,7 +315,8 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
     default:
       // If primary key has multiple columns and just the first column is integer, we disable the multicolumn logic
       trace("It is NONE: default");
-      if (position > 0)
+      // Splitting by rows, the columns before this one can still be split
+      if (rows_per_chunk > 0 ? position == 1 : position > 0)
         dbt->multicolumn = FALSE;
       break;
   }
@@ -346,6 +418,17 @@ guint64 get_rows_from_count(MYSQL *conn, struct db_table *dbt, GString *where)
   return rows;
 }
 
+/* The number of the file of the new half, the one with the higher keys, when csi
+ * is split by halves. Each depth has its own bit, so it is never repeated if
+ * both halves go to the next depth after this. It has to be an integer
+ * operation: pow() returns a double, which only has 53 bits, and two chunks
+ * with the same number write on the same file. */
+guint64 get_part_of_new_half(struct chunk_step_item *csi)
+{
+  g_assert(csi->deep <= MAX_SPLIT_DEPTH);
+  return csi->part + (G_GUINT64_CONSTANT(1) << csi->deep);
+}
+
 /* The chunk builder must not wait for a lock that a worker holds while it
    queries the server: such a query can wait for a DDL statement, which waits
    for the workers that read the table, and these workers wait for the chunk
@@ -389,6 +472,8 @@ void set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt)
     if (chunks)
     {
       dbt->chunks = g_list_concat(chunks, dbt->chunks);
+      // Numbered by the position of the partition
+      dbt->data_files_order = DATA_FILES_ORDER_SEQUENTIAL;
       dbt->status = READY;
       g_mutex_unlock(dbt->chunks_mutex);
       return;
@@ -407,6 +492,8 @@ void set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt)
   {
     if (split_string_pk && string_pk_plan_prefix_chunks(conn, dbt, rows))
     {
+      // One number per prefix, in the order of the prefixes
+      dbt->data_files_order = DATA_FILES_ORDER_SEQUENTIAL;
       g_mutex_unlock(dbt->chunks_mutex);
       return;
     }
@@ -414,7 +501,7 @@ void set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt)
      * must be dumped as one non-splittable chunk. */
     if (dbt->split_integer_tables && dbt->primary_key)
     {
-      csi = initialize_chunk_step_item(conn, dbt, 0, rows, NULL);
+      csi = initialize_chunk_step_item(conn, dbt, 0, rows, 0, NULL);
     }
     else
     {
@@ -425,6 +512,12 @@ void set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt)
   {
     csi = new_none_chunk_step();
   }
+  // The strings are numbered one by one, as each chunk leaves the rest to the next
+  if (csi->chunk_type == STRING)
+    dbt->data_files_order = DATA_FILES_ORDER_SEQUENTIAL;
+  // Any other chunk is numbered by the splits: part + 2^depth
+  if (csi->chunk_type != NONE && dbt->data_files_order == NULL)
+    dbt->data_files_order = DATA_FILES_ORDER_BITWISE;
   //  dbt->initial_chunk_step=csi;
   dbt->chunks = g_list_prepend(dbt->chunks, csi);
   g_async_queue_push(dbt->chunks_queue, csi);

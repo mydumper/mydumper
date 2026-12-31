@@ -134,6 +134,15 @@ defaults file) they stop with an error when:
 - a value is not applied as written: a value for an option that takes none (`no-data = 0` enables
   `--no-data`), or the keys after a value starting with `-`, which ends the options (`routines = --`).
 
+mydumper also checks the masking rules of the ``[`db`.`table`]`` sections, `columns_on_select_replace` and the
+masquerade functions, against the table: a rule for a column that is not in the dump, such as a mistyped name, logs a
+warning, and stops the dump with `--strict-config`. The names are case-sensitive. A mistyped database or table name in
+the section itself is not detected.
+
+The masquerade functions are applied in every `--format`. `apply` and `constant` are SQL expressions: with `LOAD_DATA`
+and `CSV` they are in the `SET` clause of the `LOAD DATA` statement, in the `.sql` file, and the `.dat` file has the value
+of the column (`apply`) or NULL (`constant`), so another program that reads the `.dat` file does not see their result.
+
 The per-product groups, such as `[myloader_mysql_8]`, are checked the same way when they are read, after
 connecting, and only the ones that match the server. Use `--print-defaults` to check the other groups without connecting.
 
@@ -330,6 +339,44 @@ rows = 700
 partition_00000 = p0
 partition_00001 = p1
 ```
+
+The table section of the metadata file also tells how the data files of a table
+that was split are numbered, and `myloader` uses it to restore them in the order
+of the keys:
+```bash
+[`db`.`table`]
+real_table_name=table
+rows = 700
+data_files_order = BITWISE
+```
+* `BITWISE`: the chunk size changes during the backup. Each time that a chunk is
+  split, the half with the higher keys gets the number plus 2^depth.
+* `SEQUENTIAL`: the number grows with the keys, as with a fixed `--rows=N`,
+  `--partition-per-file` or `--split-string-pk`. With a fixed `--rows`, the tables with a composite key
+  that has more than 2 rows per value of its first column are split by halves,
+  and are `BITWISE`.
+
+Without it, as in the backups of older versions, `myloader` uses `BITWISE`.
+
+### Invisible columns: --skip-invisible-columns
+
+mydumper dumps the values of the invisible columns (MySQL 8.0.23, MariaDB 10.3),
+so the INSERT of a table with invisible columns names its columns.
+`--skip-invisible-columns` does not dump them, and the tables without generated
+columns have an INSERT without column list again. It can be set per table,
+over the global value:
+```bash
+[mydumper]
+skip-invisible-columns = 1
+
+[`db`.`table`]
+skip-invisible-columns = 0
+```
+Only the values are skipped: the invisible columns are still in the CREATE
+TABLE, and get NULL, their default or a new AUTO_INCREMENT value in the restored
+table. `CHECKSUM TABLE` reads the invisible columns too, so the `--data-checksums`
+of these tables will not match when those values differ. `columns_on_select` and
+`columns_on_insert` are used as given.
 
 IMPORTANT: when using options that don't require an argument like: --no-data or --events, you need to set any value to those variables which will always indicate: TRUE/ON/ENABLE. It is a MISCONCEPTION if you think that adding `--no-data=0` will export data:
 ```

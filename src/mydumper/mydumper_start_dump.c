@@ -575,6 +575,19 @@ static void detect_sql_mode(MYSQL *conn)
   g_string_replace(str, ",,", ",", 0);
   g_string_replace(str, "STRICT_TRANS_TABLES", "", 0);
   g_string_replace(str, ",,", ",", 0);
+
+  /*
+    A table can have dates like 2020-00-00, stored with another SQL_MODE. With
+    NO_ZERO_IN_DATE and without strict mode the restore replaces them with
+    0000-00-00. TRADITIONAL sets both modes again; the other modes it includes
+    are listed with it.
+  */
+  g_string_replace(str, "NO_ZERO_IN_DATE", "", 0);
+  g_string_replace(str, ",,", ",", 0);
+  g_string_replace(str, "NO_ZERO_DATE", "", 0);
+  g_string_replace(str, ",,", ",", 0);
+  g_string_replace(str, "TRADITIONAL", "", 0);
+  g_string_replace(str, ",,", ",", 0);
   sql_mode = g_string_free(str, FALSE);
   g_assert(sql_mode);
   m_store_result_row_free(mr);
@@ -1063,6 +1076,9 @@ void print_dbt_on_metadata_gstring(struct db_table *dbt, GString *data)
     g_string_append_printf(data, "indexes_checksum = %s\n", dbt->checksum.index);
   if (dbt->checksum.trigger)
     g_string_append_printf(data, "triggers_checksum = %s\n", dbt->checksum.trigger);
+  // Only if the table was split
+  if (dbt->data_files_order)
+    g_string_append_printf(data, "%s = %s\n", DATA_FILES_ORDER, dbt->data_files_order);
   // --partition-per-file: partition_<file number> = <partition name>
   if (dbt->partition_files)
     g_string_append(data, dbt->partition_files->str);

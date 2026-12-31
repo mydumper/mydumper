@@ -117,6 +117,21 @@ gboolean should_ignore_error_code(guint code)
 GHashTable *ignore_errors_set = NULL;
 void        count_ignored_error() {}
 gboolean machine_log_json_enabled(void) { return FALSE; }
+// No statement of this test reads a FIFO
+gchar *wait_command(int child_pid)
+{
+  (void)child_pid;
+  g_assert_not_reached();
+}
+
+int execute_file_per_thread(const gchar *sql_fn, gchar *sql_fn3, gchar **exec)
+{
+  (void)sql_fn;
+  (void)sql_fn3;
+  (void)exec;
+  g_assert_not_reached();
+}
+
 void     machine_log_event(const gchar *domain, GLogLevelFlags level, ...)
 {
   (void)domain;

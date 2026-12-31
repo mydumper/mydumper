@@ -37,26 +37,31 @@ extern guint64  min_integer_chunk_step_size;
 extern guint64  max_integer_chunk_step_size;
 extern gboolean use_single_column;
 
+gboolean skip_invisible_columns = FALSE;
+
 static GMutex     *all_dbts_mutex = NULL;
 static GMutex     *character_set_hash_mutex = NULL;
 static GHashTable *character_set_hash = NULL;
 
-// Bulk metadata prefetch caches (populated when --bulk-metadata-prefetch is used)
-static GHashTable *json_fields_cache = NULL;       // "db.table" -> GINT_TO_POINTER(1) if has json
-static GHashTable *generated_fields_cache = NULL;  // "db.table" -> GINT_TO_POINTER(1) if has generated
-static GHashTable *column_types_cache = NULL;      // "db.table" -> lower-case column name -> DATA_TYPE, non-numeric columns only
-static gboolean    metadata_prefetch_done = FALSE;
-static gboolean    column_types_prefetched = FALSE;  // FALSE if the bulk query failed: the types are read per table
+// What mydumper needs to know of the columns of a table
+struct column_metadata
+{
+  gboolean    has_json;
+  gboolean    has_generated;
+  gboolean    has_invisible;
+  GHashTable *types;  // lower-case column name -> DATA_TYPE, non-numeric columns only
+};
+
+// "db.table" -> struct column_metadata, with --bulk-metadata-prefetch. A table
+// that is not in it has only visible numeric columns. NULL without the
+// prefetch, or if its query failed: the columns are read per table
+static GHashTable *column_metadata_cache = NULL;
 
 void initialize_table()
 {
   all_dbts_mutex = g_mutex_new();
   character_set_hash_mutex = g_mutex_new();
   character_set_hash = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, &g_free);
-  // Initialize metadata caches (populated by prefetch_table_metadata when --bulk-metadata-prefetch)
-  json_fields_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, NULL);
-  generated_fields_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, NULL);
-  column_types_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, (GDestroyNotify)g_hash_table_unref);
 }
 
 /* Calls func on every table of all_dbts, holding the lock that new_db_table()
@@ -75,13 +80,8 @@ void finalize_table()
   g_hash_table_destroy(character_set_hash);
   g_mutex_free(all_dbts_mutex);
   g_mutex_free(character_set_hash_mutex);
-  // Clean up metadata caches
-  if (json_fields_cache)
-    g_hash_table_destroy(json_fields_cache);
-  if (generated_fields_cache)
-    g_hash_table_destroy(generated_fields_cache);
-  if (column_types_cache)
-    g_hash_table_destroy(column_types_cache);
+  if (column_metadata_cache)
+    g_hash_table_destroy(column_metadata_cache);
 }
 
 // DATA_TYPE values (information_schema.COLUMNS) that mydumper may write
@@ -90,10 +90,26 @@ void finalize_table()
 // written unquoted.
 #define NUMERIC_DATA_TYPES "'tinyint','smallint','mediumint','int','integer','bigint','decimal','numeric','float','double','real','year'"
 
-static GHashTable *new_column_types()
+// The columns of information_schema.COLUMNS that column_metadata_add() reads,
+// and the ones that have something to add
+#define IS_NOT_NUMERIC "LOWER(DATA_TYPE) NOT IN (" NUMERIC_DATA_TYPES ")"
+#define IS_GENERATED "(extra LIKE '%GENERATED%' AND extra NOT LIKE '%DEFAULT_GENERATED%')"
+#define IS_INVISIBLE "extra LIKE '%INVISIBLE%'"
+#define COLUMN_METADATA_FIELDS "TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE, " IS_NOT_NUMERIC ", LOWER(COLUMN_TYPE)='json', " IS_GENERATED ", " IS_INVISIBLE
+#define HAS_COLUMN_METADATA "(" IS_NOT_NUMERIC " OR " IS_GENERATED " OR " IS_INVISIBLE ")"
+
+static struct column_metadata *new_column_metadata()
 {
+  struct column_metadata *metadata = g_new0(struct column_metadata, 1);
   // The types are interned strings: there are only a few distinct ones
-  return g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, NULL);
+  metadata->types = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, NULL);
+  return metadata;
+}
+
+static void free_column_metadata(struct column_metadata *metadata)
+{
+  g_hash_table_unref(metadata->types);
+  g_free(metadata);
 }
 
 static void column_types_add(GHashTable *types, const gchar *column, const gchar *type)
@@ -103,14 +119,27 @@ static void column_types_add(GHashTable *types, const gchar *column, const gchar
   g_free(lower_type);
 }
 
-// Prefetch JSON and generated column metadata in bulk queries
+// Adds a column, a row of COLUMN_METADATA_FIELDS, to the metadata of its table
+static void column_metadata_add(struct column_metadata *metadata, MYSQL_ROW row)
+{
+  if (!g_strcmp0(row[4], "1"))
+    column_types_add(metadata->types, row[2], row[3]);
+  if (!g_strcmp0(row[5], "1"))
+    metadata->has_json = TRUE;
+  if (!g_strcmp0(row[6], "1"))
+    metadata->has_generated = TRUE;
+  if (!g_strcmp0(row[7], "1"))
+    metadata->has_invisible = TRUE;
+}
+
+// Prefetch the collations and the metadata of the columns of every table
 // Called once at startup when --bulk-metadata-prefetch is used
 void prefetch_table_metadata(MYSQL *conn)
 {
-  if (metadata_prefetch_done)
+  if (column_metadata_cache)
     return;
 
-  g_message("Prefetching table metadata (collations, JSON fields, generated columns)...");
+  g_message("Prefetching table metadata (collations and columns)...");
   GTimer *timer = g_timer_new();
 
   // Prefetch ALL collation->charset mappings in one query
@@ -136,70 +165,27 @@ void prefetch_table_metadata(MYSQL *conn)
     g_message("Prefetched %u collation->charset mappings", collation_count);
   }
 
-  // Prefetch all tables with JSON columns - single query for ALL tables
-  const char *json_query =
-      "SELECT DISTINCT TABLE_SCHEMA, TABLE_NAME FROM information_schema.COLUMNS "
-      "WHERE COLUMN_TYPE = 'json'";
-  result = m_store_result(conn, json_query, m_warning, "Failed to prefetch JSON column metadata", NULL);
+  // One query for all the properties of the columns: each one on its own would
+  // read the whole of information_schema.COLUMNS again
+  result = m_store_result(conn, "SELECT " COLUMN_METADATA_FIELDS " FROM information_schema.COLUMNS WHERE " HAS_COLUMN_METADATA, m_warning, "Failed to prefetch column metadata, it is read per table", NULL);
   if (result)
   {
     MYSQL_ROW row;
-    guint     json_count = 0;
+    column_metadata_cache = g_hash_table_new_full(g_str_hash, g_str_equal, &g_free, (GDestroyNotify)free_column_metadata);
     while ((row = mysql_fetch_row(result)))
     {
-      gchar *cache_key = g_strdup_printf("%s.%s", row[0], row[1]);
-      g_hash_table_insert(json_fields_cache, cache_key, GINT_TO_POINTER(1));
-      json_count++;
-    }
-    mysql_free_result(result);
-    g_message("Prefetched %u tables with JSON columns", json_count);
-  }
-
-  // Prefetch all tables with generated columns - single query for ALL tables
-  const char *generated_query =
-      "SELECT DISTINCT TABLE_SCHEMA, TABLE_NAME FROM information_schema.COLUMNS "
-      "WHERE extra LIKE '%GENERATED%' AND extra NOT LIKE '%DEFAULT_GENERATED%'";
-  result = m_store_result(conn, generated_query, m_warning, "Failed to prefetch generated column metadata", NULL);
-  if (result)
-  {
-    MYSQL_ROW row;
-    guint     generated_count = 0;
-    while ((row = mysql_fetch_row(result)))
-    {
-      gchar *cache_key = g_strdup_printf("%s.%s", row[0], row[1]);
-      g_hash_table_insert(generated_fields_cache, cache_key, GINT_TO_POINTER(1));
-      generated_count++;
-    }
-    mysql_free_result(result);
-    g_message("Prefetched %u tables with generated columns", generated_count);
-  }
-
-  // Prefetch the columns declared with a non numeric type, for every table
-  const char *non_numeric_query =
-      "SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS "
-      "WHERE LOWER(DATA_TYPE) NOT IN (" NUMERIC_DATA_TYPES ")";
-  result = m_store_result(conn, non_numeric_query, m_warning, "Failed to prefetch column type metadata", NULL);
-  if (result)
-  {
-    MYSQL_ROW row;
-    while ((row = mysql_fetch_row(result)))
-    {
-      gchar      *cache_key = g_strdup_printf("%s.%s", row[0], row[1]);
-      GHashTable *types = g_hash_table_lookup(column_types_cache, cache_key);
-      if (!types)
-      {
-        types = new_column_types();
-        g_hash_table_insert(column_types_cache, cache_key, types);
-      }
-      else
+      gchar                  *cache_key = g_strdup_printf("%s.%s", row[0], row[1]);
+      struct column_metadata *metadata = g_hash_table_lookup(column_metadata_cache, cache_key);
+      if (metadata)
         g_free(cache_key);
-      column_types_add(types, row[2], row[3]);
+      else
+        g_hash_table_insert(column_metadata_cache, cache_key, metadata = new_column_metadata());
+      column_metadata_add(metadata, row);
     }
     mysql_free_result(result);
-    column_types_prefetched = TRUE;
+    g_message("Prefetched the column metadata of %u tables", g_hash_table_size(column_metadata_cache));
   }
 
-  metadata_prefetch_done = TRUE;
   g_message("Metadata prefetch completed in %.2f seconds", g_timer_elapsed(timer, NULL));
   g_timer_destroy(timer);
 }
@@ -271,6 +257,7 @@ static void get_primary_key(MYSQL *conn, struct db_table *dbt, struct configurat
   MYSQL_RES *indexes = NULL;
   MYSQL_ROW  row;
   dbt->primary_key = NULL;
+  dbt->first_column_cardinality = 0;
   GPtrArray *pk_columns = g_ptr_array_new_with_free_func(g_free);
   // first have to pick index, in future should be able to preset in
   //    * configuration too
@@ -295,6 +282,8 @@ static void get_primary_key(MYSQL *conn, struct db_table *dbt, struct configurat
           g_ptr_array_add(pk_columns, NULL);
         }
         g_ptr_array_index(pk_columns, seq_in_index - 1) = g_strdup(row[4]);
+        if (seq_in_index == 1)
+          dbt->first_column_cardinality = row[6] ? strtoull(row[6], NULL, 10) : 0;
       }
     }
     for (guint i = 0; i < pk_columns->len; i++)
@@ -325,6 +314,8 @@ static void get_primary_key(MYSQL *conn, struct db_table *dbt, struct configurat
           g_ptr_array_add(pk_columns, NULL);
         }
         g_ptr_array_index(pk_columns, seq_in_index - 1) = g_strdup(row[4]);
+        if (seq_in_index == 1)
+          dbt->first_column_cardinality = row[6] ? strtoull(row[6], NULL, 10) : 0;
       }
     }
 
@@ -398,7 +389,9 @@ static void get_primary_key_separated_by_comma(struct db_table *dbt)
     dbt->primary_key_separated_by_comma = g_string_free(field_list, FALSE);
 }
 
-static GString *get_selectable_fields(MYSQL *conn, char *database, char *table)
+// The columns that can be inserted: every one but the generated columns and,
+// with skip_invisible, the invisible ones
+static GString *get_selectable_fields(MYSQL *conn, char *database, char *table, gboolean skip_invisible)
 {
   MYSQL_ROW row;
 
@@ -408,8 +401,8 @@ static GString *get_selectable_fields(MYSQL *conn, char *database, char *table)
       g_strdup_printf(
           "select COLUMN_NAME from information_schema.COLUMNS "
           "where TABLE_SCHEMA='%s' and TABLE_NAME='%s' and extra "
-          "not like '%%VIRTUAL GENERATED%%' and extra not like '%%STORED GENERATED%%' ORDER BY ORDINAL_POSITION ASC",
-          database, table);
+          "not like '%%VIRTUAL GENERATED%%' and extra not like '%%STORED GENERATED%%' %s ORDER BY ORDINAL_POSITION ASC",
+          database, table, skip_invisible ? "and extra not like '%INVISIBLE%'" : "");
   MYSQL_RES *res = m_store_result_critical(conn, query, "Failed to get Selectable Fields", NULL);
   g_free(query);
 
@@ -434,83 +427,72 @@ static GString *get_selectable_fields(MYSQL *conn, char *database, char *table)
 
   mysql_free_result(res);
 
+  if (skip_invisible && field_list->len == 0)
+  {
+    // Every visible column is generated: without the invisible ones there is
+    // nothing to select, and the rows would be lost
+    g_warning("The invisible columns of %s.%s are dumped: all its other columns are generated", database, table);
+    g_string_free(field_list, TRUE);
+    return get_selectable_fields(conn, database, table, FALSE);
+  }
+
   return field_list;
 }
 
-static gboolean detect_generated_fields(MYSQL *conn, gchar *database, gchar *table)
+static void set_column_metadata(struct db_table *dbt, const struct column_metadata *metadata)
 {
-  gboolean result = FALSE;
-  if (ignore_generated_fields)
-    return FALSE;
-
-  // Use prefetched cache if available (--bulk-metadata-prefetch)
-  if (metadata_prefetch_done)
-  {
-    gchar *cache_key = g_strdup_printf("%s.%s", database, table);
-    result = g_hash_table_contains(generated_fields_cache, cache_key);
-    g_free(cache_key);
-    return result;
-  }
-
-  // Fall back to per-table query
-  gchar *query = g_strdup_printf(
-      "SELECT COLUMN_NAME FROM information_schema.COLUMNS "
-      "WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s' AND extra LIKE '%%GENERATED%%' AND extra NOT LIKE '%%DEFAULT_GENERATED%%' "
-      "LIMIT 1",
-      database, table);
-
-  struct M_ROW *mr = m_store_result_row(conn, query, m_warning, m_message, "Failed to detect generated fields", NULL);
-  g_free(query);
-  result = mr->row != NULL;
-  m_store_result_row_free(mr);
-  return result;
+  dbt->has_json_fields = metadata->has_json;
+  dbt->has_generated_columns = metadata->has_generated;
+  dbt->has_invisible_columns = metadata->has_invisible;
+  // The map can be shared with the cache: take a reference instead of
+  // removing it, so the cache is only read while tables are created
+  dbt->column_types = g_hash_table_ref(metadata->types);
 }
 
-// Sets dbt->has_json_fields and dbt->column_types. Without the prefetch, or
-// when its column type query failed, both come from one query per table.
+// Sets dbt->has_json_fields, dbt->has_generated_columns,
+// dbt->has_invisible_columns and dbt->column_types, from the prefetch or with
+// one query per table.
 // table is the name of the table as the server returns it: dbt->table has its
 // identifier quote characters doubled.
 static void load_column_metadata(MYSQL *conn, struct db_table *dbt, const char *table)
 {
-  if (metadata_prefetch_done && column_types_prefetched)
+  struct column_metadata *metadata = NULL;
+  if (column_metadata_cache)
   {
-    gchar      *cache_key = g_strdup_printf("%s.%s", dbt->database->source_database, table);
-    GHashTable *types = g_hash_table_lookup(column_types_cache, cache_key);
-    dbt->has_json_fields = g_hash_table_contains(json_fields_cache, cache_key);
-    // The map is shared with the cache: take a reference instead of
-    // removing it, so the cache is only read while tables are created
-    dbt->column_types = types ? g_hash_table_ref(types) : new_column_types();
+    gchar *cache_key = g_strdup_printf("%s.%s", dbt->database->source_database, table);
+    metadata = g_hash_table_lookup(column_metadata_cache, cache_key);
     g_free(cache_key);
-    return;
+    if (metadata)
+    {
+      set_column_metadata(dbt, metadata);
+      return;
+    }
   }
 
-  gchar *escaped_table = escape_string(conn, (char *)table);
-  gchar *query =
-      g_strdup_printf(
-          "SELECT COLUMN_NAME, LOWER(COLUMN_TYPE)='json', "
-          "LOWER(DATA_TYPE) IN (" NUMERIC_DATA_TYPES
-          "), DATA_TYPE "
-          "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s'",
-          dbt->database->source_database_escaped, escaped_table);
-  g_free(escaped_table);
-  MYSQL_RES *res = m_store_result_critical(conn, query, "Failed to get the columns of %s.%s: %s", dbt->database->source_database, table, query);
-  g_free(query);
-
-  dbt->has_json_fields = FALSE;
-  dbt->column_types = new_column_types();
-  MYSQL_ROW row;
-  while (res && (row = mysql_fetch_row(res)))
+  metadata = new_column_metadata();
+  if (!column_metadata_cache)
   {
-    if (row[1] && g_strcmp0(row[1], "1") == 0)
-      dbt->has_json_fields = TRUE;
-    if (row[0] && g_strcmp0(row[2], "1") != 0)
-      column_types_add(dbt->column_types, row[0], row[3]);
+    gchar *escaped_table = escape_string(conn, (char *)table);
+    gchar *query =
+        g_strdup_printf(
+            "SELECT %s FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='%s' AND TABLE_NAME='%s' AND %s",
+            COLUMN_METADATA_FIELDS, dbt->database->source_database_escaped, escaped_table, HAS_COLUMN_METADATA);
+    g_free(escaped_table);
+    MYSQL_RES *res = m_store_result_critical(conn, query, "Failed to get the columns of %s.%s: %s", dbt->database->source_database, table, query);
+    g_free(query);
+    MYSQL_ROW row;
+    while (res && (row = mysql_fetch_row(res)))
+      column_metadata_add(metadata, row);
+    if (res)
+      mysql_free_result(res);
   }
-  if (res)
-    mysql_free_result(res);
+  set_column_metadata(dbt, metadata);
+  free_column_metadata(metadata);
 }
 
-static void replace_select_fields(GString *select_fields, GHashTable *column_replace_hash)
+// section is the [`db`.`table`] section of the rules, or NULL when they come from
+// a section for any database or any table, where a column can be missing.
+static void replace_select_fields(GString *select_fields, GHashTable *column_replace_hash, const gchar *section)
 {
   if (column_replace_hash)
   {
@@ -528,6 +510,9 @@ static void replace_select_fields(GString *select_fields, GHashTable *column_rep
       else
         g_string_append(select_fields, select_fields_list[i]);
     }
+    if (section)
+      report_unknown_config_columns(section, COLUMNS_ON_SELECT_REPLACE, column_replace_hash, (const gchar *const *)select_fields_list);
+    g_strfreev(select_fields_list);
   }
 }
 
@@ -600,12 +585,24 @@ static void set_system_versioning_history(MYSQL *conn, struct db_table *dbt, gbo
   }
   dbt->complete_insert = TRUE;
   if (!dbt->select_fields)
-    dbt->select_fields = get_selectable_fields(conn, dbt->database->source_database_escaped, dbt->escaped_table);
+    dbt->select_fields = get_selectable_fields(conn, dbt->database->source_database_escaped, dbt->escaped_table, dbt->skip_invisible_columns);
   g_string_append_printf(dbt->select_fields, ",%s,%s", row_start, row_end);
   g_free(row_start);
   g_free(row_end);
   dbt->dump_history = TRUE;
   g_message("%s.%s is system-versioned: dumping its history", dbt->database->source_database, dbt->table);
+}
+
+// The masquerade functions of the [`db`.`table`] section, or NULL without them
+static GHashTable *get_anonymized_function_for(struct db_table *dbt)
+{
+  GHashTable *all_anonymized_function = g_hash_table_lookup(conf_per_table, ANONYMIZED_FUNCTION);
+  if (!all_anonymized_function)
+    return NULL;
+  gchar      *key = build_config_file_dbt_key(dbt->database->source_database, dbt->table);
+  GHashTable *functions = g_hash_table_lookup(all_anonymized_function, key);
+  g_free(key);
+  return functions && g_hash_table_size(functions) > 0 ? functions : NULL;
 }
 
 gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *conf, struct database *database, char *table, char *table_collation, gboolean is_sequence, gboolean is_view)
@@ -647,7 +644,7 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
     load_column_metadata(conn, dbt, table);
     dbt->rows_lock = g_mutex_new();
     dbt->rows_total = 0;
-    dbt->escaped_table = escape_string(conn, dbt->table);
+    dbt->escaped_table = escape_string(conn, table);
     dbt->where = m_coalesce_hash(g_hash_table_lookup(conf_per_table, WHERE), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);
     dbt->limit = m_coalesce_hash(g_hash_table_lookup(conf_per_table, LIMIT), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);
     parse_object_scope(&(dbt->object_to_export), m_coalesce_hash(g_hash_table_lookup(conf_per_table, OBJECT_TO_EXPORT), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key));
@@ -659,8 +656,13 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
     dbt->partition_files = NULL;
     // --partition-per-file implies --split-partitions, unless the table section sets split-partitions
     dbt->split_partitions = per_table_split_partitions ? per_table_split_partitions == PER_TABLE_TRUE : (split_partitions || dbt->partition_per_file);
+    gpointer per_table_skip_invisible_columns = m_coalesce_hash(g_hash_table_lookup(conf_per_table, SKIP_INVISIBLE_COLUMNS), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);
+    dbt->skip_invisible_columns = dbt->has_invisible_columns && (per_table_skip_invisible_columns ? per_table_skip_invisible_columns == PER_TABLE_TRUE : skip_invisible_columns);
     dbt->max_threads_per_table = max_threads_per_table;
     dbt->current_threads_running = 0;
+    dbt->data_files_order = NULL;
+    dbt->first_column_cardinality = 0;
+    dbt->next_string_part = 1;
 
     // Load chunk step size values
     gchar *rows_p_chunk = m_coalesce_hash(g_hash_table_lookup(conf_per_table, ROWS), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key);
@@ -730,19 +732,24 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
     }
     else if (!dbt->columns_on_insert)
     {
-      dbt->complete_insert = complete_insert || detect_generated_fields(conn, dbt->database->source_database_escaped, dbt->escaped_table);
+      // An invisible column is neither in SELECT * nor in an INSERT without
+      // column list, so its values are only dumped if the columns are named.
+      // This does not depend on --no-check-generated-fields
+      dbt->complete_insert = complete_insert || (dbt->has_invisible_columns && !dbt->skip_invisible_columns) || (dbt->has_generated_columns && !ignore_generated_fields);
       if (dbt->complete_insert || column_replace_hash)
       {
         //        trace("Complete insert detecting on %s", lkey);
-        dbt->select_fields = get_selectable_fields(conn, dbt->database->source_database_escaped, dbt->escaped_table);
+        dbt->select_fields = get_selectable_fields(conn, dbt->database->source_database_escaped, dbt->escaped_table, dbt->skip_invisible_columns);
       }
     }
 
     set_system_versioning_history(conn, dbt, columns_on_select != NULL);
-    replace_select_fields(dbt->select_fields, column_replace_hash);
+    GHashTable *all_column_replace = g_hash_table_lookup(conf_per_table, COLUMNS_ON_SELECT_REPLACE);
+    gboolean    own_section = all_column_replace && g_hash_table_lookup(all_column_replace, config_file_dbt_key) != NULL;
+    replace_select_fields(dbt->select_fields, column_replace_hash, own_section ? config_file_dbt_key : NULL);
 
-    //    dbt->anonymized_function=get_anonymized_function_for(conn, dbt);
-    dbt->anonymized_function = g_hash_table_new(g_str_hash, g_str_equal);
+    dbt->anonymized_function = get_anonymized_function_for(dbt);
+    dbt->anonymized_function_verified = 0;
     dbt->checksum.index = NULL;
     dbt->checksum.data = NULL;
     dbt->checksum.schema = NULL;

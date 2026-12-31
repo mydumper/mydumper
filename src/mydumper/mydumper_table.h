@@ -59,6 +59,9 @@ struct db_table
   gboolean            is_sequence;
   gboolean            is_view;
   gboolean            has_json_fields;
+  gboolean            has_generated_columns;
+  gboolean            has_invisible_columns;
+  gboolean            skip_invisible_columns;
   // Declared type (lower-case information_schema.COLUMNS.DATA_TYPE) of the
   // columns that are not numeric, keyed by lower-case column name. Used to
   // verify the column types reported by the client library before writing
@@ -72,7 +75,10 @@ struct db_table
   guint64     estimated_remaining_steps;
   GMutex     *rows_lock;
   //  struct function_pointer ** anonymized_function;
+  // The masquerade functions by column, or NULL without them. Set once in
+  // new_db_table() and only read by the workers
   GHashTable                 *anonymized_function;
+  gint                        anonymized_function_verified;
   gchar                      *where;
   gchar                      *limit;
   gchar                      *columns_on_insert;
@@ -96,6 +102,9 @@ struct db_table
   guint64                     starting_chunk_step_size;
   guint64                     max_chunk_step_size;
   gboolean                    is_fixed_length;
+  const gchar                *data_files_order;
+  guint64                     first_column_cardinality;
+  gint                        next_string_part;
   enum db_table_states        status;
   guint                       max_threads_per_table;
   guint                       current_threads_running;

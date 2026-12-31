@@ -55,7 +55,7 @@ void initialize_restore_job()
   shutdown_triggered_mutex = g_mutex_new();
 }
 
-struct data_restore_job *new_data_restore_job_internal(guint index, guint part, guint sub_part)
+struct data_restore_job *new_data_restore_job_internal(guint index, guint64 part, guint sub_part)
 {
   struct data_restore_job *drj = g_new(struct data_restore_job, 1);
   drj->index = index;
@@ -82,7 +82,7 @@ static struct restore_job *new_restore_job(char *filename, struct db_table *dbt,
   return rj;
 }
 
-struct restore_job *new_data_restore_job(char *filename, enum restore_job_type type, struct db_table *dbt, guint part, guint sub_part)
+struct restore_job *new_data_restore_job(char *filename, enum restore_job_type type, struct db_table *dbt, guint64 part, guint sub_part)
 {
   struct restore_job *rj = new_restore_job(filename, dbt, type);
   rj->data.drj = new_data_restore_job_internal(dbt->count + 1, part, sub_part);

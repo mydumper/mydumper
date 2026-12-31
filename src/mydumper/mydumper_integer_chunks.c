@@ -223,6 +223,30 @@ struct chunk_step_item *new_integer_step_item(gboolean include_null, GString *pr
   return csi;
 }
 
+// The values that have rows_per_chunk rows, if the rows are evenly distributed
+// on distance + 1 values
+static guint64 get_step_for_rows(guint64 distance, guint64 rows, guint64 rows_per_chunk)
+{
+  guint64 chunks = MAX(rows / rows_per_chunk + (rows % rows_per_chunk > 0 ? 1 : 0), 1);
+  guint64 step = distance / chunks;
+  return step < G_MAXUINT64 ? step + 1 : step;
+}
+
+/* An integer column with less values than the rows of a chunk is split by rows
+ * instead of by values (#2490): the step, in values, is the one that should
+ * have rows_per_chunk rows, if they are evenly distributed, and
+ * fit_step_to_rows_per_chunk() corrects it before each chunk is dumped. With
+ * multicolumn, the values with more rows than a chunk are split by the next
+ * column of the key, which is split by rows too. */
+struct chunk_step_item *new_row_based_integer_step_item(GString *prefix, gchar *field, gboolean is_unsigned, union type type, guint64 rows, guint64 rows_per_chunk, guint64 min_css, guint64 max_css, guint position, gboolean multicolumn)
+{
+  guint64                 distance = is_unsigned ? type.unsign.max - type.unsign.min : signed_distance(type.sign.min, type.sign.max);
+  guint64                 step = get_step_for_rows(distance, rows, rows_per_chunk);
+  struct chunk_step_item *csi = new_integer_step_item(TRUE, prefix, field, is_unsigned, type, 0, FALSE, step, min_css, max_css, 0, FALSE, FALSE, NULL, position, multicolumn, rows);
+  csi->chunk_step->integer_step.rows_per_chunk = rows_per_chunk;
+  return csi;
+}
+
 void free_integer_step(union chunk_step *cs)
 {
   if (cs)
@@ -289,7 +313,27 @@ struct chunk_step_item *split_chunk_step(struct chunk_step_item *csi)
       type.sign.min = ics->type.sign.min;
   }
 
-  if (ics->is_step_fixed_length)
+  if (ics->rows_per_chunk > 0)
+  {
+    // The new chunk starts a whole number of steps after the minimum, or
+    // after the cursor, and takes half of the remaining steps
+    gboolean from_cursor = csi->status == DUMPING_CHUNK;
+    guint64  first = from_cursor ? 1 : 0;
+    guint64  last_step = (distance_to_max(ics, from_cursor) - first) / ics->step;
+    guint64  keep = from_cursor ? last_step / 2 + last_step % 2 : last_step / 2 + 1;
+    part = get_part_of_new_half(csi);
+    if (ics->is_unsigned)
+    {
+      new_minmax_unsigned = type.unsign.min + first + keep * ics->step;
+      type.unsign.min = new_minmax_unsigned;
+    }
+    else
+    {
+      new_minmax_signed = (gint64)((guint64)type.sign.min + first + keep * ics->step);
+      type.sign.min = new_minmax_signed;
+    }
+  }
+  else if (ics->is_step_fixed_length)
   {
     // The new chunk starts at the chunk halfway from the one of the minimum,
     // or of the cursor, to the one of the maximum
@@ -310,7 +354,7 @@ struct chunk_step_item *split_chunk_step(struct chunk_step_item *csi)
   }
   else
   {
-    part += pow(2, csi->deep);
+    part = get_part_of_new_half(csi);
     if (ics->is_unsigned)
     {
       new_minmax_unsigned = type.unsign.min + (ics->type.unsign.max / 2 - type.unsign.min / 2);
@@ -330,6 +374,7 @@ struct chunk_step_item *split_chunk_step(struct chunk_step_item *csi)
   // print_type(&type, ics->is_unsigned);
   new_csi = new_integer_step_item(FALSE, NULL, csi->field, csi->chunk_step->integer_step.is_unsigned, type, csi->deep + 1, csi->chunk_step->integer_step.is_step_fixed_length, csi->chunk_step->integer_step.step, csi->chunk_step->integer_step.min_chunk_step_size, csi->chunk_step->integer_step.max_chunk_step_size, part, TRUE, TRUE /*csi->chunk_step->integer_step.check_max*/, NULL, csi->position, csi->multicolumn, 0);
   new_csi->status = ASSIGNED;
+  new_csi->chunk_step->integer_step.rows_per_chunk = ics->rows_per_chunk;
   if (ics->is_step_fixed_length)
     new_csi->part = fixed_step_part(&new_csi->chunk_step->integer_step);
 
@@ -373,7 +418,9 @@ static gboolean is_splitable(struct chunk_step_item *csi)
     return FALSE;
   // As this chunk is dumping data, another thread can continue with the remaining rows
   if (csi->status == DUMPING_CHUNK)
-    return distance_to_max(ics, TRUE) >= ics->step;
+    // By rows, what is after the cursor is another chunk even if it has less
+    // values than the step
+    return ics->rows_per_chunk > 0 || distance_to_max(ics, TRUE) >= ics->step;
   // As this chunk is going to process another step, another thread can continue with the remaining rows
   if (csi->status == ASSIGNED)
     return distance_to_max(ics, FALSE) >= ics->step;
@@ -419,7 +466,55 @@ void update_where_on_integer_step(struct chunk_step_item *csi);
 
 struct chunk_step_item *clone_chunk_step_item(struct chunk_step_item *csi)
 {
-  return new_integer_step_item(csi->include_null, csi->prefix, csi->field, csi->chunk_step->integer_step.is_unsigned, csi->chunk_step->integer_step.type, csi->deep, csi->chunk_step->integer_step.is_step_fixed_length, csi->chunk_step->integer_step.step, csi->chunk_step->integer_step.min_chunk_step_size, csi->chunk_step->integer_step.max_chunk_step_size, csi->part, csi->chunk_step->integer_step.check_min, csi->chunk_step->integer_step.check_max, NULL, csi->position, csi->multicolumn, 0);
+  struct chunk_step_item *new_csi = new_integer_step_item(csi->include_null, csi->prefix, csi->field, csi->chunk_step->integer_step.is_unsigned, csi->chunk_step->integer_step.type, csi->deep, csi->chunk_step->integer_step.is_step_fixed_length, csi->chunk_step->integer_step.step, csi->chunk_step->integer_step.min_chunk_step_size, csi->chunk_step->integer_step.max_chunk_step_size, csi->part, csi->chunk_step->integer_step.check_min, csi->chunk_step->integer_step.check_max, NULL, csi->position, csi->multicolumn, 0);
+  new_csi->chunk_step->integer_step.rows_per_chunk = csi->chunk_step->integer_step.rows_per_chunk;
+  return new_csi;
+}
+
+// Its worker has not reached the step yet, and only then it will be known if
+// its rows have to be split, by this column or by the next one. With --use-defer it can not be
+// waited for: the workers start with the chunks once all of them are assigned
+static gboolean may_be_split_by_its_worker(struct chunk_step_item *csi)
+{
+  struct integer_step *ics = &(csi->chunk_step->integer_step);
+  return !use_defer && ics->rows_per_chunk > 0 && csi->next == NULL && csi->status == ASSIGNED && !is_empty_range(ics) && !is_splitable(csi);
+}
+
+static struct chunk_step_item *get_first_column_item(struct chunk_step_item *csi)
+{
+  while (csi->parent)
+    csi = csi->parent;
+  return csi;
+}
+
+/* new_csi was split from csi. If they are on the second column of the key, or
+ * a later one, new_csi needs its own copy of the items of the columns before,
+ * which are on a single value. Returns the item of the first column: it is the
+ * one with the number of the file, so the split is counted on it, as
+ * split_chunk_step() does: the new half has the bit of the current depth set.
+ * The mutexes of csi and of the item of its first column are LOCKED */
+static struct chunk_step_item *clone_parents_and_set_part(struct chunk_step_item *csi, struct chunk_step_item *new_csi)
+{
+  struct chunk_step_item *first = get_first_column_item(csi);
+  // split_chunk_step() has already done it on the first column
+  if (first == csi)
+    return new_csi;
+  for (struct chunk_step_item *parent = csi->parent; parent; parent = parent->parent)
+  {
+    struct chunk_step_item *new_parent = clone_chunk_step_item(parent);
+    new_parent->chunk_step->integer_step.check_min = FALSE;
+    new_parent->chunk_step->integer_step.check_max = FALSE;
+    g_string_assign(new_parent->where, parent->where->str);
+    new_parent->status = ASSIGNED;
+    new_parent->next = new_csi;
+    new_csi->prefix = new_parent->where;
+    new_csi->parent = new_parent;
+    new_csi = new_parent;
+  }
+  new_csi->part = get_part_of_new_half(first);
+  first->deep++;
+  new_csi->deep = first->deep;
+  return new_csi;
 }
 
 // dbt->chunks_mutex is LOCKED
@@ -457,6 +552,19 @@ struct chunk_step_item *get_next_integer_chunk(struct db_table *dbt)
       {
         goto end;
       }
+      // There are no more numbers for its files. With a fixed step they come
+      // from the values
+      if (csi->deep >= MAX_SPLIT_DEPTH && !csi->chunk_step->integer_step.is_step_fixed_length)
+      {
+        csi->status = UNSPLITTABLE;
+        goto end;
+      }
+      if (may_be_split_by_its_worker(csi))
+      {
+        g_mutex_unlock(csi->mutex);
+        busy = g_list_prepend(busy, csi);
+        goto next_csi;
+      }
       if (is_last_step(csi) || !is_splitable(csi))
       {
         trace("Last chunk on step in `%s`.`%s` assigned with where: %s", dbt->database->source_database, dbt->table, csi->where->str);
@@ -477,6 +585,13 @@ struct chunk_step_item *get_next_integer_chunk(struct db_table *dbt)
             g_mutex_unlock(csi->next->mutex);
             goto end;
           }
+          if (may_be_split_by_its_worker(csi->next))
+          {
+            g_mutex_unlock(csi->next->mutex);
+            g_mutex_unlock(csi->mutex);
+            busy = g_list_prepend(busy, csi);
+            goto next_csi;
+          }
           if (!is_splitable(csi->next))
           {
             trace("Multicolumn table is not splittable");
@@ -490,16 +605,22 @@ struct chunk_step_item *get_next_integer_chunk(struct db_table *dbt)
           if (new_csi_next)
           {
             trace("Multicolumn table is splittable");
-            new_csi_next->multicolumn = FALSE;
-            csi->deep = csi->deep + 1;
-            new_csi = clone_chunk_step_item(csi);
+            if (csi->chunk_step->integer_step.rows_per_chunk > 0)
+              new_csi = clone_parents_and_set_part(csi->next, new_csi_next);
+            else
+            {
+              new_csi_next->multicolumn = FALSE;
+              new_csi = clone_chunk_step_item(csi);
+              new_csi->part = get_part_of_new_half(csi);
+              csi->deep++;
+              new_csi->deep = csi->deep;
+              update_where_on_integer_step(new_csi);
+
+              new_csi->next = new_csi_next;
+
+              new_csi->next->prefix = new_csi->where;
+            }
             new_csi->status = ASSIGNED;
-            new_csi->part += pow(2, csi->deep);
-            update_where_on_integer_step(new_csi);
-
-            new_csi->next = new_csi_next;
-
-            new_csi->next->prefix = new_csi->where;
             // Perf: Use g_list_prepend (O(1)) instead of g_list_append (O(n))
             dbt->chunks = g_list_prepend(dbt->chunks, new_csi);
             g_async_queue_push(dbt->chunks_queue, csi);
@@ -681,6 +802,144 @@ static gboolean is_last(struct chunk_step_item *csi)
   return r;
 }
 
+// Reduces the step until its chunk has about rows_per_chunk rows. If a single
+// value has more than that, sets csi->next to split it by the next column.
+// csi->mutex is LOCKED
+static void fit_step_to_rows_per_chunk(struct thread_data *td, struct db_table *dbt, struct chunk_step_item *csi)
+{
+  struct integer_step *ics = &(csi->chunk_step->integer_step);
+  // With a fixed --rows, each item ends as one chunk: try first with all of it
+  if (dbt->is_fixed_length)
+  {
+    ics->step = distance_to_max(ics, FALSE);
+    if (ics->step < G_MAXUINT64)
+      ics->step++;
+  }
+  for (guint splits = 0;; splits++)
+  {
+    set_cursor_by_step(ics, ics->step);
+    // The values of the chunk, minus one: + 1 can overflow
+    guint64 distance = ics->is_unsigned ? ics->type.unsign.cursor - ics->type.unsign.min : signed_distance(ics->type.sign.min, ics->type.sign.cursor);
+    if (distance == 0 && !csi->multicolumn)
+      return;
+    update_where_on_integer_step(csi);
+    guint64 rows = check_row_count ? get_rows_from_count(td->thrconn, dbt, csi->where) : get_rows_from_explain(td->thrconn, dbt, csi->where, csi->field);
+    trace("Thread %d: I-Chunk 2: ~%" G_GUINT64_FORMAT " rows of %" G_GUINT64_FORMAT " with step %" G_GUINT64_FORMAT " on %s", td->thread_id, rows, ics->rows_per_chunk, ics->step, csi->where->str);
+    if (distance == 0)
+    {
+      if (rows > ics->rows_per_chunk)
+      {
+        // get_next_integer_chunk() relies on it: with a next, the cursor is
+        // on a single value
+        ics->step = 1;
+        csi->next = initialize_chunk_step_item(td->thrconn, dbt, csi->position + 1, rows, ics->rows_per_chunk, csi->where);
+        if (csi->next)
+        {
+          csi->next->status = ASSIGNED;
+          csi->next->parent = csi;
+        }
+      }
+      return;
+    }
+    // The estimation is not exact: do not cut a chunk in two for a few rows
+    if (rows <= ics->rows_per_chunk + ics->rows_per_chunk / 2)
+      return;
+    if (max_split_of_step_in_integer_chunk != 0 && splits >= max_split_of_step_in_integer_chunk)
+      return;
+    if (splits == 0 && dbt->is_fixed_length)
+      ics->step = get_step_for_rows(distance, rows, ics->rows_per_chunk);
+    else
+    {
+      guint64 last_value = MIN(ics->step - 1, distance);
+      ics->step = last_value / 2 + last_value % 2;
+    }
+  }
+}
+
+/* With a fixed --rows each chunk has its own file, so the item is split until
+ * it only has the current chunk, and each split sets the number of its file.
+ * It is split by halves, as a split for each chunk would run out of bits. The
+ * items that are split off are UNASSIGNED: get_next_integer_chunk() gives them
+ * to other threads, and this job dumps the ones that nobody took.
+ * csi->mutex is LOCKED */
+static void split_off_remaining_chunks(struct table_job *tj, struct chunk_step_item *csi)
+{
+  struct integer_step    *ics = &(csi->chunk_step->integer_step);
+  struct chunk_step_item *first = get_first_column_item(csi);
+  while (distance_to_max(ics, TRUE) > 0)
+  {
+    // The chunk builder never waits for a step while it holds another one
+    if (first != csi)
+      g_mutex_lock(first->mutex);
+    struct chunk_step_item *new_csi = NULL;
+    // There are no more bits for the numbers: dump all the rest in this chunk
+    if (first->deep >= MAX_SPLIT_DEPTH)
+    {
+      ics->step = G_MAXUINT64;
+      set_cursor_by_step(ics, ics->step);
+      if (csi->next)
+      {
+        free_integer_step_item(csi->next);
+        csi->next = NULL;
+      }
+    }
+    else
+    {
+      new_csi = clone_parents_and_set_part(csi, split_chunk_step(csi));
+      new_csi->status = UNASSIGNED;
+    }
+    if (first != csi)
+      g_mutex_unlock(first->mutex);
+    if (new_csi)
+    {
+      tj->own_chunks = g_list_prepend(tj->own_chunks, new_csi);
+      g_mutex_lock(tj->dbt->chunks_mutex);
+      tj->dbt->chunks = g_list_prepend(tj->dbt->chunks, new_csi);
+      g_async_queue_push(tj->dbt->chunks_queue, new_csi);
+      g_mutex_unlock(tj->dbt->chunks_mutex);
+      // A split of a range without rows would waste a bit: continue only up to
+      // the last row before the new item
+      update_integer_max(tj->td->thrconn, tj->dbt, csi);
+      if (ics->is_unsigned)
+        ics->type.unsign.cursor = MIN(ics->type.unsign.cursor, ics->type.unsign.max);
+      else
+        ics->type.sign.cursor = MIN(ics->type.sign.cursor, ics->type.sign.max);
+    }
+  }
+}
+
+// Dumps the current chunk of a column that is split by rows, and prepares the
+// size of the next one
+static void write_row_based_chunk(struct table_job *tj, struct chunk_step_item *csi)
+{
+  struct integer_step *ics = &(csi->chunk_step->integer_step);
+  if (tj->dbt->is_fixed_length)
+  {
+    // The only chunk of the item
+    close_table_job_files(tj);
+    tj->part = get_first_column_item(csi)->part;
+    write_table_job_into_file(tj);
+    return;
+  }
+  gint64 from_time = g_get_monotonic_time();
+  write_table_job_into_file(tj);
+  gint64 seconds = (g_get_monotonic_time() - from_time) / G_TIME_SPAN_SECOND;
+
+  g_mutex_lock(csi->mutex);
+  if (tj->num_rows_of_last_run == 0)
+    ics->check_min = TRUE;
+  else
+  {
+    ics->rows_per_chunk = seconds > 0 ? tj->num_rows_of_last_run * max_time_per_select / seconds : ics->rows_per_chunk * 2;
+    if (ics->max_chunk_step_size != 0 && ics->rows_per_chunk > ics->max_chunk_step_size)
+      ics->rows_per_chunk = ics->max_chunk_step_size;
+    ics->rows_per_chunk = MAX(ics->rows_per_chunk, MAX(ics->min_chunk_step_size, 1));
+  }
+  if (tj->num_rows_of_last_run < ics->rows_per_chunk / 2 && ics->step <= G_MAXUINT64 / 2)
+    ics->step *= 2;
+  g_mutex_unlock(csi->mutex);
+}
+
 guint process_integer_chunk_step(struct table_job *tj, struct chunk_step_item *csi)
 {
   struct thread_data *td = tj->td;
@@ -749,7 +1008,7 @@ guint process_integer_chunk_step(struct table_job *tj, struct chunk_step_item *c
       }
       cs->integer_step.check_min = FALSE;
     }
-    if (!c_min && !c_max)
+    if (!c_min && (!c_max || cs->integer_step.rows_per_chunk > 0))
     {
       trace("Thread %d: I-Chunk 1: both min and max doesn't exists. No need to continue with this job", td->thread_id);
       set_integer_step_finished(&cs->integer_step);
@@ -758,7 +1017,7 @@ guint process_integer_chunk_step(struct table_job *tj, struct chunk_step_item *c
       goto end_process;
     }
 
-    if (cs->integer_step.rows_in_explain == 0)
+    if (cs->integer_step.rows_in_explain == 0 && cs->integer_step.rows_per_chunk == 0)
     {
       GString *_where = get_where_from_csi(csi);
       cs->integer_step.rows_in_explain = get_rows_from_explain(td->thrconn, tj->dbt, _where, csi->field);
@@ -782,7 +1041,16 @@ guint process_integer_chunk_step(struct table_job *tj, struct chunk_step_item *c
   trace("Thread %d: I-Chunk 1: step %d rows %d", td->thread_id, cs->integer_step.step, cs->integer_step.rows_in_explain);
   // Stage 2: Setting the step size if multicolumn pk is found
 
-  if (tj->dbt->multicolumn && csi->multicolumn && csi->next == NULL && !cs->integer_step.is_step_fixed_length)
+  if (cs->integer_step.rows_per_chunk > 0)
+  {
+    if (csi->next == NULL)
+    {
+      fit_step_to_rows_per_chunk(td, tj->dbt, csi);
+      if (tj->dbt->is_fixed_length)
+        split_off_remaining_chunks(tj, csi);
+    }
+  }
+  else if (tj->dbt->multicolumn && csi->multicolumn && csi->next == NULL && !cs->integer_step.is_step_fixed_length)
   {
     guint64 integer_step_step = cs->integer_step.step;
     guint   local_max_split_of_step_in_integer_chunk = 0;
@@ -830,7 +1098,7 @@ guint process_integer_chunk_step(struct table_job *tj, struct chunk_step_item *c
       }
       if (rows > tj->dbt->min_chunk_step_size)
       {
-        csi->next = initialize_chunk_step_item(td->thrconn, tj->dbt, csi->position + 1, rows, csi->where);
+        csi->next = initialize_chunk_step_item(td->thrconn, tj->dbt, csi->position + 1, rows, 0, csi->where);
         if (csi->next)
         {
           csi->next->multicolumn = FALSE;
@@ -896,6 +1164,13 @@ guint process_integer_chunk_step(struct table_job *tj, struct chunk_step_item *c
 
     csi->next->chunk_functions.process(tj, csi->next);
     csi->next->needs_refresh = TRUE;
+    // The next value continues with the size that the last chunks reached
+    if (cs->integer_step.rows_per_chunk > 0)
+    {
+      g_mutex_lock(csi->mutex);
+      cs->integer_step.rows_per_chunk = csi->next->chunk_step->integer_step.rows_per_chunk;
+      g_mutex_unlock(csi->mutex);
+    }
   }
   else
   {
@@ -903,7 +1178,9 @@ guint process_integer_chunk_step(struct table_job *tj, struct chunk_step_item *c
     g_string_append(tj->where, csi->where->str);
     trace("Thread %d: I-Chunk 4: WHERE in TJ: %s", td->thread_id, tj->where->str);
 
-    if (cs->integer_step.is_step_fixed_length)
+    if (cs->integer_step.rows_per_chunk > 0)
+      write_row_based_chunk(tj, csi);
+    else if (cs->integer_step.is_step_fixed_length)
     {
       tj->part = fixed_step_part(&cs->integer_step);
       trace("Thread %d: I-Chunk 4: part updated to %d | %d | %d", td->thread_id, tj->part, cs->integer_step.type.sign.min, cs->integer_step.step);
@@ -1010,7 +1287,7 @@ end_process:
   return 0;
 }
 
-void process_integer_chunk(struct table_job *tj, struct chunk_step_item *csi)
+static void process_integer_chunk_item(struct table_job *tj, struct chunk_step_item *csi)
 {
   struct thread_data *td = tj->td;
   struct db_table    *dbt = tj->dbt;
@@ -1081,6 +1358,26 @@ void process_integer_chunk(struct table_job *tj, struct chunk_step_item *csi)
     cs->integer_step.estimated_remaining_steps = 0;
   csi->status = COMPLETED;
   g_mutex_unlock(csi->mutex);
+}
+
+void process_integer_chunk(struct table_job *tj, struct chunk_step_item *csi)
+{
+  process_integer_chunk_item(tj, csi);
+  if (csi->position > 0)
+    return;
+  // The chunks that this job split off and no other thread has taken
+  while (tj->own_chunks)
+  {
+    struct chunk_step_item *own = tj->own_chunks->data;
+    tj->own_chunks = g_list_delete_link(tj->own_chunks, tj->own_chunks);
+    g_mutex_lock(own->mutex);
+    gboolean available = own->status == UNASSIGNED;
+    if (available)
+      own->status = ASSIGNED;
+    g_mutex_unlock(own->mutex);
+    if (available && !shutdown_triggered)
+      process_integer_chunk_item(tj, own);
+  }
 }
 
 void update_integer_where_on_gstring(GString *where, gboolean include_null, GString *prefix, gchar *field, gboolean is_unsigned, union type type, gboolean use_cursor)

@@ -496,7 +496,7 @@ static gboolean parse_create_table_from_file(struct db_table *dbt, gchar *filena
   return schema_push(SCHEMA_TABLE_JOB, filename, JOB_TO_CREATE_TABLE, dbt, dbt->database, create_table_statement, CREATE_TABLE, dbt->database);
 }
 
-static void get_database_table_part_name_from_filename(const gchar *filename, gchar **database, gchar **table, guint *part, guint *sub_part)
+static void get_database_table_part_name_from_filename(const gchar *filename, gchar **database, gchar **table, guint64 *part, guint *sub_part)
 {
   gchar **split_db_tbl = g_strsplit(filename, ".", 4);
   if (g_strv_length(split_db_tbl) >= 2)
@@ -767,6 +767,8 @@ gboolean process_table_filename(char *filename)
 
 gboolean first_metadata_processed = FALSE;
 
+static void set_data_files_order(struct db_table *dbt, const gchar *order);
+
 void process_metadata_global_filename(gchar *file, GOptionContext *local_context, gboolean is_global)
 {
   set_thread_name("MDT");
@@ -965,6 +967,10 @@ void process_metadata_global_filename(gchar *file, GOptionContext *local_context
           }
           if (value)
             g_free(value);
+          value = get_value(kf, groups[j], DATA_FILES_ORDER);
+          set_data_files_order(dbt, value);
+          g_free(value);
+          value = NULL;
           if (get_value(kf, groups[j], ROWS))
           {
             dbt->rows = g_ascii_strtoull(get_value(kf, groups[j], ROWS), NULL, 10);
@@ -1091,25 +1097,61 @@ gboolean process_schema_post_filename(gchar *filename, enum restore_job_statemen
   return TRUE;  // SCHEMA_VIEW
 }
 
-// Perf: Made non-static for lazy sorting in myloader_worker_loader_main.c
-gint cmp_restore_job(gconstpointer rj1, gconstpointer rj2)
+static gint cmp_restore_job_sub_part(gconstpointer rj1, gconstpointer rj2)
 {
-  guint a = ((struct restore_job *)rj1)->data.drj->part;
-  guint b = ((struct restore_job *)rj2)->data.drj->part;
-  if (a != b)
-  {
-    // Perf: Use __builtin_clz (single CPU instruction) instead of bit-shift loop
-    // Find the highest differing bit between a and b using XOR
-    guint diff = a ^ b;
-    // Count leading zeros to find the position of the highest set bit in diff
-    // Then compare that bit in a and b to determine ordering
-    int bit_pos = (sizeof(guint) * 8 - 1) - __builtin_clz(diff);
-    return ((a >> bit_pos) & 1) > ((b >> bit_pos) & 1) ? 1 : -1;
-  }
   guint sub_a = ((struct restore_job *)rj1)->data.drj->sub_part;
   guint sub_b = ((struct restore_job *)rj2)->data.drj->sub_part;
-  return (sub_a > sub_b) ? 1 : (sub_a < sub_b) ? -1
-                                               : 0;
+  return (sub_a > sub_b) - (sub_a < sub_b);
+}
+
+/* data_files_order = BITWISE: the files are numbered with a bit for each split.
+ * At depth d, the half with the higher keys gets part + 2^d, so the lowest bit
+ * that differs is the first split between two files, and ordering by it is the
+ * order of the keys */
+gint cmp_restore_job_bitwise(gconstpointer rj1, gconstpointer rj2)
+{
+  guint64 a = ((struct restore_job *)rj1)->data.drj->part;
+  guint64 b = ((struct restore_job *)rj2)->data.drj->part;
+  if (a != b)
+    // Count trailing zeros: the position of the lowest bit that differs
+    return (a >> __builtin_ctzll(a ^ b)) & 1 ? 1 : -1;
+  return cmp_restore_job_sub_part(rj1, rj2);
+}
+
+/* data_files_order = SEQUENTIAL: the number grows with the keys. It is negative
+ * for the negative keys */
+gint cmp_restore_job_sequential(gconstpointer rj1, gconstpointer rj2)
+{
+  gint64 a = (gint64)((struct restore_job *)rj1)->data.drj->part;
+  gint64 b = (gint64)((struct restore_job *)rj2)->data.drj->part;
+  if (a != b)
+    return a > b ? 1 : -1;
+  return cmp_restore_job_sub_part(rj1, rj2);
+}
+
+// Backups of older versions do not have it, and keep the default
+static void set_data_files_order(struct db_table *dbt, const gchar *order)
+{
+  GCompareFunc cmp = NULL;
+  if (order == NULL)
+    return;
+  if (!g_ascii_strcasecmp(order, DATA_FILES_ORDER_SEQUENTIAL))
+    cmp = cmp_restore_job_sequential;
+  else if (!g_ascii_strcasecmp(order, DATA_FILES_ORDER_BITWISE))
+    cmp = cmp_restore_job_bitwise;
+  else
+  {
+    g_warning("Unknown %s on the metadata of `%s`.`%s`: %s", DATA_FILES_ORDER, dbt->database->source_database, dbt->table_filename, order);
+    return;
+  }
+  table_lock(dbt);
+  if (dbt->cmp_restore_job != cmp)
+  {
+    dbt->cmp_restore_job = cmp;
+    // In --stream, files of the table can be before its metadata
+    dbt->restore_job_list_sorted = FALSE;
+  }
+  table_unlock(dbt);
 }
 
 gboolean process_data_filename(char *filename)
@@ -1117,7 +1159,8 @@ gboolean process_data_filename(char *filename)
   gchar *db_name, *table_name;
   // TODO: check if it is a data file
   // TODO: we need to count sections of the data file to determine if it is ok.
-  guint part = 0, sub_part = 0;
+  guint64 part = 0;
+  guint   sub_part = 0;
   get_database_table_part_name_from_filename(filename, &db_name, &table_name, &part, &sub_part);
   if (db_name == NULL || table_name == NULL)
   {
