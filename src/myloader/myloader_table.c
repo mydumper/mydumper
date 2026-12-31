@@ -137,6 +137,7 @@ gboolean append_new_db_table(struct db_table **p_dbt, struct database *_database
       dbt->rows = 0;
       dbt->rows_inserted = 0;
       dbt->restore_job_list = NULL;
+      dbt->cmp_restore_job = NULL;          // Until the metadata says it
       dbt->restore_job_list_sorted = TRUE;  // Empty list is trivially sorted
                                             //      parse_object_scope(&(dbt->object_to_import),g_hash_table_lookup(conf_per_table.all_object_to_import, lkey));
       parse_object_scope(&(dbt->object_to_import), m_coalesce_hash(g_hash_table_lookup(conf_per_table, OBJECT_TO_IMPORT), config_file_dbt_key, any_db_config_file_dbt_key, any_table_config_file_dbt_key));

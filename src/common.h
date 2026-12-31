@@ -100,6 +100,11 @@ static inline gboolean SKIP_FILTER_SKIPS_ALL(const struct skip_filter *f, guint 
 #define LIMIT "limit"
 #define WHERE "where"
 #define ROWS "rows"
+// Key of the tables in the metadata file, and its values: how mydumper has
+// numbered the data files, so myloader takes them in the order of the keys
+#define DATA_FILES_ORDER "data_files_order"
+#define DATA_FILES_ORDER_BITWISE "BITWISE"
+#define DATA_FILES_ORDER_SEQUENTIAL "SEQUENTIAL"
 #define ENGINE "engine"
 #define NUM_THREADS "num_threads"
 #define COLUMNS_ON_SELECT "columns_on_select"
@@ -128,6 +133,7 @@ static inline gboolean SKIP_FILTER_SKIPS_ALL(const struct skip_filter *f, guint 
 #define NO_DATA "no-data"
 #define SPLIT_PARTITIONS "split-partitions"
 #define PARTITION_PER_FILE "partition-per-file"
+#define SKIP_INVISIBLE_COLUMNS "skip-invisible-columns"
 #define PER_TABLE_FALSE GINT_TO_POINTER(1)
 #define PER_TABLE_TRUE GINT_TO_POINTER(2)
 
@@ -187,6 +193,8 @@ struct function_pointer
   guint       null_max_length;
   GList      *unique_list;
   gboolean    unique;
+  // Protects memory and unique_list: the threads that dump the table share them
+  GMutex lock;
 };
 
 /* Returns a new GOptionContext holding all of the program's options. */
@@ -205,6 +213,7 @@ void      escape_tab_with(gchar *to);
 void      load_hash_from_key_file(GKeyFile *kf, GHashTable *set_session_hash, const gchar *group_variables);
 void      load_per_table_info_from_key_file(
     GKeyFile *kf, GHashTable *conf_per_table, struct function_pointer *init_function_pointer());
+void        report_unknown_config_columns(const gchar *section, const gchar *rule, GHashTable *rules, const gchar *const *columns);
 void        refresh_set_session_from_hash(GString *ss, GHashTable *set_session_hash);
 void        refresh_set_global_from_hash(GString *ss, GString *sr, GHashTable *set_global_hash);
 gboolean    is_table_in_list(gchar *database, gchar *table, gchar **tl);
@@ -243,6 +252,8 @@ void check_num_threads();
 /* CPUs usable by the process: g_get_num_processors() capped by the cgroup CPU limit */
 guint get_available_cpus();
 guint cgroup_cpu_limit(const gchar *cpu_max, const gchar *quota, const gchar *period);
+
+gchar *wait_command(int child_pid);
 
 void m_error(const char *fmt, ...);
 void m_critical(const char *fmt, ...);

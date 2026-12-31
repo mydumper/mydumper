@@ -165,6 +165,20 @@ void restore_charset(GString *statement)
       "SET collation_connection = @PREV_COLLATION_CONNECTION;\n");
 }
 
+// Triggers, routines and events run with the SQL_MODE of the session that
+// created them, and the times of an event are in the TIME_ZONE of that session.
+// They are not part of the CREATE statement, so they are set around it.
+void set_object_variable(GString *statement, const gchar *variable, const gchar *value)
+{
+  g_string_append_printf(statement, "SET @PREV_%s=@@%s;\n", variable, variable);
+  g_string_append_printf(statement, "SET %s='%s';\n", variable, value ? value : "");
+}
+
+void restore_object_variable(GString *statement, const gchar *variable)
+{
+  g_string_append_printf(statement, "SET %s=@PREV_%s;\n", variable, variable);
+}
+
 void clear_dump_directory(gchar *directory)
 {
   GError *error = NULL;
@@ -603,9 +617,9 @@ static gboolean is_number(const gchar *value)
 // - SQL_MODE: the sql_mode mydumper prepares for the backup, the one
 //   detect_sql_mode() adjusts (adds NO_AUTO_VALUE_ON_ZERO, removes
 //   NO_BACKSLASH_ESCAPES, PIPES_AS_CONCAT, NO_KEY_OPTIONS, NO_TABLE_OPTIONS,
-//   NO_FIELD_OPTIONS and STRICT_TRANS_TABLES, keeps ORACLE, which the session
-//   drops) or the SQL_MODE of [mydumper_session_variables]. It is not read
-//   from the session
+//   NO_FIELD_OPTIONS, STRICT_TRANS_TABLES, NO_ZERO_IN_DATE, NO_ZERO_DATE and
+//   TRADITIONAL, keeps ORACLE, which the session drops) or the SQL_MODE of
+//   [mydumper_session_variables]. It is not read from the session
 // - TIME_ZONE: '+00:00', the one of the sessions that read the data, unless
 //   --skip-tz-utc, then the session time zone
 // - any other: SELECT @@SESSION.<var> on the main connection, which has the

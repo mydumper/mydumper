@@ -67,11 +67,15 @@ union chunk_step
   struct string_step    string_step;
 };
 
+// The bits of part: a range can not be split by halves more times than this
+#define MAX_SPLIT_DEPTH 63
+
 struct chunk_step_item
 {
   union chunk_step       *chunk_step;
   enum chunk_type         chunk_type;
   struct chunk_step_item *next;
+  struct chunk_step_item *parent;  // The item that has this one as next, when the key is split by rows
   struct chunk_functions  chunk_functions;
   gboolean                multicolumn;
   GString                *where;
@@ -92,13 +96,14 @@ void start_chunk_builder(struct configuration *conf);
 void                    load_chunks_entries(GOptionContext *context);
 GList                  *get_chunks_for_table(MYSQL *conn, struct db_table *dbt, struct configuration *conf);
 void                    set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt);
+guint64                 get_part_of_new_half(struct chunk_step_item *csi);
 void                    requeue_busy_chunk_step_items(struct db_table *dbt, GList *busy);
 union chunk_step       *get_next_chunk(struct db_table *dbt);
 void                   *chunk_builder_thread(struct configuration *conf);
 void                    finalize_chunk();
 extern GAsyncQueue     *give_me_another_transactional_chunk_step_queue;
 extern GAsyncQueue     *give_me_another_non_transactional_chunk_step_queue;
-struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table *dbt, guint position, guint64 rows, GString *local_where);
+struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table *dbt, guint position, guint64 rows, guint64 rows_per_chunk, GString *local_where);
 void                    build_where_clause_on_table_job(struct table_job *tj);
 guint64                 get_rows_from_explain(MYSQL *conn, struct db_table *dbt, GString *where, gchar *field);
 guint64                 get_rows_from_count(MYSQL *conn, struct db_table *dbt, GString *where);

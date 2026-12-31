@@ -13,6 +13,9 @@
 #   - the queries that find the prefixes did not escape them, so a prefix
 #     with a backslash or a quote made them fail, which was taken as no more
 #     prefixes
+# And another one: the number of the file of each chunk had one more bit than
+# the previous one, so after 53 chunks they had the same number, and wrote on
+# the same file (#2490). The metadata had the rows that were lost.
 # The metadata planner, which --string-pk-planner=auto uses from 1,000,000
 # rows, lost more: its chunks were the keys that start with a letter, a digit,
 # '_' or '-', so the keys that start with anything else, like '/' or a Cyrillic
@@ -52,7 +55,7 @@ mysql_cmd=(mysql --protocol=tcp --host "${mysql_host}" --port "${mysql_port}" --
 src_db="split_string_pk_src"
 dst_db="split_string_pk_dst"
 rows=20000
-tables=(hex_ai hex_bin mixed_ai mixed_cs punct_l1 special comp)
+tables=(hex_ai hex_bin mixed_ai mixed_cs punct_l1 special comp many)
 planner_tables=(mail bytes nulls ints enums)
 
 for f in "${mydumper_bin}" "${myloader_bin}"; do
@@ -114,6 +117,9 @@ CREATE TABLE special (k VARCHAR(40) NOT NULL PRIMARY KEY, v INT) CHARACTER SET u
 INSERT INTO special SELECT CONCAT(ELT(1 + n % 10, '%', '_', '\\\\', '''', 'é', 'E', 'f', '9', 'Z', 'z'), ELT(1 + (n DIV 10) % 4, '%', '_', 'a', '9'), n), n FROM n;
 CREATE TABLE comp (s VARCHAR(40) NOT NULL, i INT NOT NULL, v INT, PRIMARY KEY (s, i)) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 INSERT INTO comp SELECT CONCAT(LOWER(HEX(CRC32(n DIV 4))), n DIV 4), n % 4, n FROM n;
+-- 600 first characters: many more chunks than bits in the number of a file
+CREATE TABLE many (k VARCHAR(40) NOT NULL PRIMARY KEY, v INT) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+INSERT INTO many SELECT CONCAT(CHAR(19968 + n % 600 USING utf16), n), n FROM n;
 CREATE TABLE mail (k VARCHAR(80) NOT NULL PRIMARY KEY, v INT) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 INSERT INTO mail SELECT CONCAT(CHAR(97 + n % 26), ELT(1 + n % 4, '.', '', '+', ' '), LOWER(HEX(CRC32(n))), n, '@example.com'), n FROM n;
 INSERT INTO mail VALUES ('', 0), ('a', 0), ('Z', 0), ('/home', 0), ('Яна@example.com', 0);
@@ -126,7 +132,7 @@ INSERT INTO ints SELECT n * 7 - 70000, n FROM n;
 CREATE TABLE enums (e ENUM('b', 'a', '', 'c') NOT NULL, i INT NOT NULL, v INT, PRIMARY KEY (e, i)) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 INSERT INTO enums SELECT 1 + n % 4, n, n FROM n;
 DROP TABLE n;
-ANALYZE TABLE hex_ai, hex_bin, mixed_ai, mixed_cs, punct_l1, special, mail, bytes, nulls, ints, enums, comp;
+ANALYZE TABLE hex_ai, hex_bin, mixed_ai, mixed_cs, punct_l1, special, mail, bytes, nulls, ints, enums, comp, many;
 SQL
 
 declare -A src_count src_sum
@@ -173,8 +179,30 @@ run() {
   echo "${name}: done"
 }
 
+# check_many <name>: the chunks of the table many are numbered one by one
+check_many() {
+  local name="$1" files last
+  [[ -f "${workdir}/${name}/metadata" ]] || return
+  files="$(ls "${workdir}/${name}/${src_db}.many".[0-9]*.sql | wc -l)"
+  last="$(ls "${workdir}/${name}/${src_db}.many".[0-9]*.sql | sed 's/.*\.\([0-9]*\)\.sql$/\1/' | sort -n | tail -1)"
+  if [[ "${files}" -le 64 || "$((10#${last}))" -ne $((files - 1)) ]]; then
+    echo "FAIL: ${name}: many has ${files} files, and the last number is ${last}" >&2
+    failures=$((failures + 1))
+  fi
+  if [[ "$(awk -v section="[\`${src_db}\`.\`many\`]" '
+      $0 == section { in_section = 1; next }
+      /^\[/ { in_section = 0 }
+      in_section && $1 == "data_files_order" { print $3 }' "${workdir}/${name}/metadata")" != "SEQUENTIAL" ]]; then
+    echo "FAIL: ${name}: many is not SEQUENTIAL in the metadata" >&2
+    failures=$((failures + 1))
+  fi
+}
+
 run default
+check_many default
 run small-chunks --threads 16 --rows 500:1000:2000
+run one-item --threads 8 --rows 100 --max-items-per-string-chunk 1
+check_many one-item
 run no-items-limit --threads 8 --max-items-per-string-chunk 0
 
 tables+=("${planner_tables[@]}")

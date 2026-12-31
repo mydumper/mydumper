@@ -173,6 +173,14 @@ set_property(TARGET test_config_section_parse APPEND_STRING PROPERTY LINK_FLAGS 
 target_link_libraries(test_config_section_parse ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES} ${ZLIB_LIBRARIES} stdc++ ${OPENSSL_LINK_LIBRARIES})
 add_test(NAME config_section_parse COMMAND test_config_section_parse)
 
+# --include-from-file: CRLF line endings, trailing whitespace and blank lines,
+# and a file that cannot be read.
+add_executable(test_include_from_file test/unit/test_include_from_file.c src/tables_includelist.c src/common.c src/common_options.c src/logging.c)
+target_compile_options(test_include_from_file PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)
+set_property(TARGET test_include_from_file APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
+target_link_libraries(test_include_from_file ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES} ${ZLIB_LIBRARIES} stdc++ ${OPENSSL_LINK_LIBRARIES})
+add_test(NAME include_from_file COMMAND test_include_from_file)
+
 # Issue #2229: --threads defaults to 80% of the CPUs, --threads without value
 # means all the CPUs.
 add_executable(test_threads_option test/unit/test_threads_option.c src/common.c src/common_options.c src/logging.c)
@@ -196,6 +204,14 @@ add_test(NAME strict_config
 # #2471: the command line wins over the config files; needs no server
 add_test(NAME command_line_precedence
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_command_line_precedence.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+
+# myloader takes the data files in the order of the keys, bitwise or sequential
+# (#2490)
+add_executable(test_restore_job_order test/unit/test_restore_job_order.c src/myloader/myloader_process.c)
+target_compile_options(test_restore_job_order PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)
+set_property(TARGET test_restore_job_order APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
+target_link_libraries(test_restore_job_order ${GLIB2_LIBRARIES} ${MYSQL_LIBRARIES} ${ZLIB_LIBRARIES} ${PCRE2_LIBRARY})
+add_test(NAME restore_job_order COMMAND test_restore_job_order)
 
 add_executable(test_checksum_routine test/unit/test_checksum_routine.c)
 target_link_libraries(test_checksum_routine ${GLIB2_LIBRARIES} ${ZLIB_LIBRARIES})
@@ -293,6 +309,14 @@ add_test(NAME config_file_double_free
 # partition_regex does not (issue #2451). Needs no server.
 add_test(NAME partition_regex_requires_split
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_partition_regex_requires_split.sh $<TARGET_FILE:mydumper>)
+# A masking rule for a column that is not in the dump is reported, and is an
+# error with --strict-config. Needs a MySQL-compatible server; skipped without one.
+add_test(NAME config_unknown_columns
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_config_unknown_columns.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# The masquerade functions are applied in every --format, not only in the ones
+# that write INSERT statements. Needs a MySQL-compatible server; skipped without one.
+add_test(NAME masquerade_formats
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_masquerade_formats.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # --partition-per-file: each data file holds the rows of one partition, and the
 # metadata maps its number to the partition (issue #2245). Needs a
 # MySQL-compatible server; skipped without one.
@@ -366,6 +390,11 @@ add_test(NAME split_string_pk_rows
 # server; skipped without one.
 add_test(NAME integer_pk_type_limits
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_integer_pk_type_limits.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# --rows must split the composite integer primary keys whose first column has
+# few values, and dump every row once (issue #2490). Needs a MySQL-compatible
+# server; skipped without one.
+add_test(NAME composite_pk_few_values
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_composite_pk_few_values.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # myloader --checkpoint-file --resume continues a restore killed while data
 # files were being loaded, without losing or duplicating rows. Needs a
 # MySQL-compatible server; skipped without one.
@@ -381,6 +410,20 @@ add_test(NAME myloader_insert_ignore
 # MySQL-compatible server; skipped without one.
 add_test(NAME ignore_errors_all
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_ignore_errors_all.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# A compression or --exec-per-thread command that fails makes mydumper and
+# myloader fail too, as a file is not complete (#2486). Needs a
+# MySQL-compatible server; skipped without one.
+add_test(NAME command_exit_status
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_command_exit_status.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# The decompression commands of myloader: none outlives a myloader that fails,
+# with its connections and their locks, and a LOAD DATA that is retried reads its
+# file again instead of waiting forever. Needs a MySQL-compatible server; skipped
+# without one.
+foreach(command_test orphan_command load_data_retry)
+  add_test(NAME myloader_${command_test}
+    COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_${command_test}.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+  set_tests_properties(myloader_${command_test} PROPERTIES TIMEOUT 180)
+endforeach()
 # One test per option of issue #1192, each failing if its option stops working.
 # They share test/option_test_lib.sh. They need a MySQL-compatible server and
 # are skipped without one, or without the feature they test.
@@ -394,6 +437,21 @@ endforeach()
 # server with CHECK constraints; skipped without one.
 add_test(NAME myloader_check_constraint_split
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_myloader_check_constraint_split.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# The values of invisible columns, which SELECT * does not return, are dumped
+# and restored, except with --skip-invisible-columns. Needs a MySQL-compatible
+# server with invisible columns; skipped without one.
+add_test(NAME invisible_columns
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_invisible_columns.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# Triggers, routines and events keep the SQL_MODE they were created with, and
+# events their TIME_ZONE. Needs a MySQL-compatible server with stored
+# procedures; skipped without one.
+add_test(NAME object_sql_mode
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_object_sql_mode.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# Dates like 2020-00-00 are not replaced with 0000-00-00 by the SQL_MODE of the
+# backup. Needs a MySQL-compatible server and the privilege to
+# set the global SQL_MODE; skipped without a server.
+add_test(NAME zero_dates
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_zero_dates.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # --all-tablespaces writes the FILE_BLOCK_SIZE of compressed tablespaces only,
 # and the ENCRYPTION of encrypted ones, so the tables restore into them (#2461).
 # Needs a MySQL server with general tablespaces; skipped without one.

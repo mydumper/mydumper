@@ -70,7 +70,11 @@ static void ensure_restore_job_list_sorted(struct db_table *dbt)
 {
   if (!dbt->restore_job_list_sorted && dbt->restore_job_list != NULL)
   {
-    dbt->restore_job_list = g_list_sort(dbt->restore_job_list, cmp_restore_job);
+    GCompareFunc cmp = dbt->cmp_restore_job;
+    // Not in the metadata. The parts of a mysqldump are consecutive
+    if (cmp == NULL)
+      cmp = mysqldump ? cmp_restore_job_sequential : cmp_restore_job_bitwise;
+    dbt->restore_job_list = g_list_sort(dbt->restore_job_list, cmp);
     dbt->restore_job_list_sorted = TRUE;
   }
 }

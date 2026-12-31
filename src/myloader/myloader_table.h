@@ -44,6 +44,7 @@ struct db_table
   guint64                     rows_inserted;
   GList                      *restore_job_list;
   gboolean                    restore_job_list_sorted;  // Perf: lazy sorting flag
+  GCompareFunc                cmp_restore_job;          // Order of restore_job_list, from the metadata
   guint                       current_threads;
   guint                       max_threads;
   guint                       retry_count;

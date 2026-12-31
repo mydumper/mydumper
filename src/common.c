@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
@@ -269,6 +270,25 @@ static void check_strict_config_leftovers(GKeyFile *kf, const gchar *group, gcha
   }
   if (problems > 0)
     m_critical("--strict-config: %u value(s) in [%s] of the config file are not applied as written, see the warnings above", problems, group);
+}
+
+// The columns of a table section that have a masking rule but are not in the
+// dump: the rule is never applied, and a mistyped name leaves the data of the
+// real column as it is. A warning, or an error with --strict-config.
+void report_unknown_config_columns(const gchar *section, const gchar *rule, GHashTable *rules, const gchar *const *columns)
+{
+  GHashTableIter iter;
+  gpointer       column;
+  guint          problems = 0;
+  g_hash_table_iter_init(&iter, rules);
+  while (g_hash_table_iter_next(&iter, &column, NULL))
+    if (!g_strv_contains(columns, column))
+    {
+      problems++;
+      g_warning("%s of %s in section [%s] is not applied: the table has no such column in the dump (names are case-sensitive)", rule, (gchar *)column, section);
+    }
+  if (problems > 0 && strict_config)
+    m_critical("--strict-config: %u column(s) in [%s] of the config file do not match the table, see the warnings above", problems, section);
 }
 
 // Parses one config file section as if its keys were command line options.
@@ -553,7 +573,8 @@ void load_per_table_info_from_key_file(GKeyFile *kf, GHashTable *cpt, struct fun
               (g_strcmp0(keys[j], SKIP_TRIGGERS) == 0) ||
               (g_strcmp0(keys[j], NO_DATA) == 0) ||
               (g_strcmp0(keys[j], SPLIT_PARTITIONS) == 0) ||
-              (g_strcmp0(keys[j], PARTITION_PER_FILE) == 0))
+              (g_strcmp0(keys[j], PARTITION_PER_FILE) == 0) ||
+              (g_strcmp0(keys[j], SKIP_INVISIBLE_COLUMNS) == 0))
           {
             GError  *bool_error = NULL;
             gboolean b = g_key_file_get_boolean(kf, groups[i], keys[j], &bool_error);
@@ -1533,6 +1554,24 @@ void m_critical(const char *fmt, ...)
   }
   g_free(c);
   exit(EXIT_FAILURE);
+}
+
+// Waits for a command to end. Returns why it failed, NULL if it did not
+gchar *wait_command(int child_pid)
+{
+  int status = 0;
+  int pid = 0;
+  do
+  {
+    pid = waitpid(child_pid, &status, 0);
+  } while (pid < 0 && errno == EINTR);
+  if (pid < 0)
+    return g_strdup_printf("unknown exit status (%s)", strerror(errno));
+  if (WIFSIGNALED(status))
+    return g_strdup_printf("killed by signal %d (%s)", WTERMSIG(status), g_strsignal(WTERMSIG(status)));
+  if (WEXITSTATUS(status) != 0)
+    return g_strdup_printf("exit status %d", WEXITSTATUS(status));
+  return NULL;
 }
 
 void m_error(const char *fmt, ...)

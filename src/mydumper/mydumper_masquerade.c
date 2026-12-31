@@ -26,7 +26,7 @@
 
 #include "mydumper/mydumper.h"
 #include "mydumper/mydumper_common.h"
-struct function_pointer identity_function_pointer = {&identity_function, FALSE, NULL, NULL, NULL, NULL, FALSE, 0, 0, NULL, FALSE};
+struct function_pointer identity_function_pointer = {.function = &identity_function};
 
 GHashTable *file_hash = NULL;
 
@@ -103,7 +103,7 @@ gboolean identity_function(GString *str, gchar *row, gulong *length, struct func
   return TRUE;
 }
 
-gboolean random_basic_function(GString *str, gchar *row, gulong *length, struct function_pointer *fp, void (*random_funtion)(gchar *, guint))
+static gboolean generate_random_value(GString *str, gchar *row, gulong *length, struct function_pointer *fp, void (*random_funtion)(gchar *, guint))
 {
   gchar *new_r = NULL;
   guint  max_length = 0;
@@ -169,6 +169,17 @@ gboolean random_basic_function(GString *str, gchar *row, gulong *length, struct 
     }
   }
   return TRUE;
+}
+
+gboolean random_basic_function(GString *str, gchar *row, gulong *length, struct function_pointer *fp, void (*random_funtion)(gchar *, guint))
+{
+  // WITH_MEM and UNIQUE read the values that the other threads have generated
+  if (!fp->memory && !fp->unique)
+    return generate_random_value(str, row, length, fp, random_funtion);
+  g_mutex_lock(&fp->lock);
+  gboolean r = generate_random_value(str, row, length, fp, random_funtion);
+  g_mutex_unlock(&fp->lock);
+  return r;
 }
 
 void m_random_int(gchar *r, guint len)
@@ -322,6 +333,8 @@ gboolean random_format_function(GString *str, gchar *row, gulong *max_len, struc
 
 gboolean regex_function(GString *str, gchar *row, gulong *max_len, struct function_pointer *fp)
 {
+  if (!row)
+    return FALSE;  // NULL stays NULL
   pcre2_code *tre = NULL;
   GList      *l = fp->parse;
   // GString *new_r= g_string_new(*r);
@@ -776,6 +789,7 @@ struct function_pointer *init_function_pointer(gchar *value)
   fp->is_pre = FALSE;
   fp->unique = FALSE;
   fp->unique_list = NULL;
+  g_mutex_init(&fp->lock);
   g_debug("init_function_pointer: %s", value);
   if (g_str_has_prefix(value, "random_format"))
   {

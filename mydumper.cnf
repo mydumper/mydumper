@@ -75,7 +75,7 @@ load-data-character-set=binary
 # If you do not set SQL_MODE in this section, mydumper will detect it from the server.
 # In mydumper_start_dump.c::detect_sql_mode will modify the detected SQL_MODE in this way:
 # - it will add NO_AUTO_VALUE_ON_ZERO if not found
-# - it will remove NO_BACKSLASH_ESCAPES, PIPES_AS_CONCAT, NO_KEY_OPTIONS, NO_TABLE_OPTIONS, NO_FIELD_OPTIONS and STRICT_TRANS_TABLES if present
+# - it will remove NO_BACKSLASH_ESCAPES, PIPES_AS_CONCAT, NO_KEY_OPTIONS, NO_TABLE_OPTIONS, NO_FIELD_OPTIONS, STRICT_TRANS_TABLES, NO_ZERO_IN_DATE, NO_ZERO_DATE and TRADITIONAL if present
 #
 # sql_mode = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'
 # sql_mode='ANSI_QUOTES';
@@ -161,7 +161,9 @@ max-threads-for-schema-creation=1
 # The schema files hold the CREATE statements of ClickHouse: adapt the backup
 # with
 #   test/adapt_backup_to_target.sh clickhouse:<version> <target> <directory>
-# of the source tree before restoring it into MySQL, Percona, MariaDB or TiDB.
+# of the source tree before restoring it into MySQL, Percona, MariaDB, TiDB or
+# ClickHouse. To restore it into ClickHouse, dump it with format=CLICKHOUSE and
+# fields-enclosed-by=' too: ClickHouse does not read every escape of MySQL.
 # ClickHouse has no locks, snapshots or binary log, and rejects the SET of
 # these variables of MySQL, which are not set on its connections. SQL_MODE,
 # written in the backup, is the one of [mydumper_session_variables_clickhouse]
@@ -230,3 +232,4 @@ checksum=skip
 # partition_regex = (p1|p3)
 # skip-indexes = FULLTEXT,`idx_title`
 # skip-constraints = CHECK
+# skip-invisible-columns = 1
