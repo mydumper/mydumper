@@ -593,9 +593,43 @@ static void append_quoted_identifier(GString *statement, const char *name)
   g_free(protected_name);
 }
 
+static GList *get_anonymized_functions_of_column(const struct db_table *dbt, const MYSQL_FIELD *field)
+{
+  return dbt->anonymized_function ? g_hash_table_lookup(dbt->anonymized_function, field->name) : NULL;
+}
+
+/*
+ * apply and constant are SQL expressions. An INSERT has them in place of the
+ * value, but LOAD DATA reads the data file as text, so there they go in the SET
+ * clause of the statement. Returns the expression of the column, which replaces
+ * value (freed), or value when the column has none of these functions.
+ */
+static gchar *apply_sql_functions_to_load_data_value(GList *functions, gchar *value, guint column)
+{
+  for (; functions; functions = functions->next)
+  {
+    struct function_pointer *f = functions->data;
+    if (!f->is_pre)
+      continue;
+    gchar *expression;
+    if (f->function == &constant_function)
+      expression = g_strdup(f->parse->data);
+    else
+    {
+      gchar *argument = value ? g_strdup(value) : g_strdup_printf("@mydumper_col_%u", column);
+      expression = g_strconcat(f->parse->data, argument, f->parse->next ? f->parse->next->data : NULL, NULL);
+      g_free(argument);
+    }
+    g_free(value);
+    value = expression;
+  }
+  return value;
+}
+
 /*
  * Appends the column list of the LOAD DATA statement, with the SET clause when
- * a column needs a conversion: "(col,@mydumper_col_1)SET `x`=UNHEX(@mydumper_col_1)".
+ * a column needs a conversion or has a masquerade function that is a SQL
+ * expression: "(col,@mydumper_col_1)SET `x`=UNHEX(@mydumper_col_1)".
  *
  * The values are read into user variables named after the position of the
  * column, so they cannot collide with each other whatever the column names are.
@@ -634,9 +668,12 @@ static void append_load_data_columns(GString *statement, MYSQL_FIELD *fields, gu
     else if (is_hex_blob(fields[i]))
       function = "UNHEX(@mydumper_col_%u)";
 
+    gchar *value = function ? g_strdup_printf(function, i) : NULL;
+    value = apply_sql_functions_to_load_data_value(get_anonymized_functions_of_column(dbt, &fields[i]), value, i);
+
     // The column name goes in the column list, or in the SET clause
     GString *target = statement;
-    if (function)
+    if (value)
     {
       g_string_append_printf(statement, "@mydumper_col_%u", i);
       g_string_append(set, set->len ? "," : "SET ");
@@ -648,10 +685,11 @@ static void append_load_data_columns(GString *statement, MYSQL_FIELD *fields, gu
     else
       append_quoted_identifier(target, fields[i].name);
 
-    if (function)
+    if (value)
     {
       g_string_append_c(set, '=');
-      g_string_append_printf(set, function, i);
+      g_string_append(set, value);
+      g_free(value);
     }
   }
   g_string_append_c(statement, ')');
@@ -673,21 +711,26 @@ void append_columns(GString *statement, MYSQL_FIELD *fields, guint num_fields)
   }
 }
 
-static void set_anonymized_function_hash(struct db_table *dbt, MYSQL_FIELD *fields, guint num_fields)
+// Reports, once per table and before any of its rows is written, the masquerade
+// functions of columns that are not in the result. The other workers wait for
+// it, as it stops the dump with --strict-config
+static void verify_anonymized_function(struct db_table *dbt, MYSQL_FIELD *fields, guint num_fields)
 {
-  // It is correct to use backticks in this case, as we are using the config file, not the identifier_quote_character:
-  gchar      *k = g_strdup_printf("`%s`.`%s`", dbt->database->source_database, dbt->table);
-  GHashTable *local_conf_per_table = g_hash_table_lookup(conf_per_table, ANONYMIZED_FUNCTION);
-  dbt->anonymized_function = local_conf_per_table ? g_hash_table_lookup(local_conf_per_table, k) : NULL;
-  if (dbt->anonymized_function)
+  if (!dbt->anonymized_function || g_atomic_int_get(&dbt->anonymized_function_verified))
+    return;
+  g_mutex_lock(dbt->write_mutex);
+  if (!dbt->anonymized_function_verified)
   {
+    gchar        *section = build_config_file_dbt_key(dbt->database->source_database, dbt->table);
     const gchar **columns = g_new0(const gchar *, num_fields + 1);
     for (guint i = 0; i < num_fields; i++)
       columns[i] = fields[i].name;
-    report_unknown_config_columns(k, "Masquerade", dbt->anonymized_function, columns);
+    report_unknown_config_columns(section, "Masquerade", dbt->anonymized_function, columns);
     g_free(columns);
+    g_free(section);
+    g_atomic_int_set(&dbt->anonymized_function_verified, 1);
   }
-  g_free(k);
+  g_mutex_unlock(dbt->write_mutex);
 }
 
 void build_insert_statement(struct db_table *dbt, MYSQL_FIELD *fields, guint num_fields)
@@ -697,8 +740,6 @@ void build_insert_statement(struct db_table *dbt, MYSQL_FIELD *fields, guint num
   g_string_append_c(i_s, identifier_quote_character);
   g_string_append(i_s, dbt->table);
   g_string_append_c(i_s, identifier_quote_character);
-  // set_anonymized_function_list(dbt,fields,num_fields);
-  set_anonymized_function_hash(dbt, fields, num_fields);
   if (dbt->columns_on_insert)
   {
     g_string_append(i_s, " (");
@@ -1024,6 +1065,26 @@ static void write_clickhouse_column_into_string(MYSQL *conn, gchar *column, MYSQ
   }
 }
 
+// Applies apply or constant to the value of buffers.column, already written in
+// the output format
+static void apply_sql_function(MYSQL *conn, MYSQL_FIELD field, gulong *length, struct thread_data_buffers buffers, void write_column_into_string(MYSQL *, gchar *, MYSQL_FIELD, gulong, struct thread_data_buffers, gboolean), struct function_pointer *f, gboolean native_text)
+{
+  if (output_format == LOAD_DATA || output_format == CSV)
+  {
+    // The function is in the SET clause, see append_load_data_columns(). constant
+    // does not use the value of the column, so it is not written
+    if (f->function == &constant_function)
+    {
+      g_string_set_size(buffers.column, 0);
+      write_column_into_string(conn, NULL, field, 0, buffers, native_text);
+    }
+    return;
+  }
+  f->function(buffers.column_mask, buffers.column->str, length, f);
+  trace("Buffer.column_mask changed: %s", buffers.column_mask->str);
+  g_string_assign(buffers.column, buffers.column_mask->str);
+}
+
 static void write_column_into_string_with_terminated_by(MYSQL *conn, gchar *column_i, MYSQL_FIELD field, gulong length, struct thread_data_buffers buffers, void write_column_into_string(MYSQL *, gchar *, MYSQL_FIELD, gulong, struct thread_data_buffers, gboolean), GList *anonymized_function_list, gchar *terminated_by, gboolean native_text)
 {
   struct function_pointer *f = anonymized_function_list ? anonymized_function_list->data : NULL;
@@ -1052,9 +1113,7 @@ static void write_column_into_string_with_terminated_by(MYSQL *conn, gchar *colu
       // apply and constant as they alter the data
       write_column_into_string(conn, column, field, rlength, buffers, native_text);
       trace("Buffer.column initial: %s with column: %s", buffers.column->str, column);
-      f->function(buffers.column_mask, buffers.column->str, &rlength, f);
-      trace("Buffer.column_mask changed: %s", buffers.column_mask->str);
-      g_string_assign(buffers.column, buffers.column_mask->str);
+      apply_sql_function(conn, field, &rlength, buffers, write_column_into_string, f, native_text);
       trace("Buffer.column final: %s", buffers.column->str);
     }
     else
@@ -1076,9 +1135,7 @@ static void write_column_into_string_with_terminated_by(MYSQL *conn, gchar *colu
       {
         // apply and constant as they alter the data
         trace("Buffer.column initial: %s with column: %s", buffers.column->str, column);
-        f->function(buffers.column_mask, buffers.column->str, &rlength, f);
-        trace("Buffer.column_mask changed: %s", buffers.column_mask->str);
-        g_string_assign(buffers.column, buffers.column_mask->str);
+        apply_sql_function(conn, field, &rlength, buffers, write_column_into_string, f, native_text);
         trace("Buffer.column final: %s", buffers.column->str);
       }
       else
@@ -1113,9 +1170,9 @@ static void write_row_into_string(MYSQL *conn, struct db_table *dbt, MYSQL_ROW r
 
   for (i = 0; i < num_fields - 1; i++)
   {
-    write_column_into_string_with_terminated_by(conn, row[i], fields[i], lengths[i], buffers, write_column_into_string, dbt->anonymized_function ? g_hash_table_lookup(dbt->anonymized_function, fields[i].name) : NULL, fields_terminated_by, native_text && native_text[i]);
+    write_column_into_string_with_terminated_by(conn, row[i], fields[i], lengths[i], buffers, write_column_into_string, get_anonymized_functions_of_column(dbt, &fields[i]), fields_terminated_by, native_text && native_text[i]);
   }
-  write_column_into_string_with_terminated_by(conn, row[i], fields[i], lengths[i], buffers, write_column_into_string, dbt->anonymized_function ? g_hash_table_lookup(dbt->anonymized_function, fields[i].name) : NULL, lines_terminated_by, native_text && native_text[i]);
+  write_column_into_string_with_terminated_by(conn, row[i], fields[i], lengths[i], buffers, write_column_into_string, get_anonymized_functions_of_column(dbt, &fields[i]), lines_terminated_by, native_text && native_text[i]);
 }
 
 // Use atomic operation instead of mutex for lock-free row counting
@@ -1408,6 +1465,7 @@ void write_result_into_file(MYSQL *conn, MYSQL_RES *result, struct table_job *tj
   guint        num_fields = mysql_num_fields(result);
   MYSQL_FIELD *fields = mysql_fetch_fields(result);
   verify_column_types(tj->dbt, fields, num_fields);
+  verify_anonymized_function(tj->dbt, fields, num_fields);
   // UUID, INET4 and INET6 only exist on MariaDB
   gboolean *native_text = NULL;
   if (get_product() == SERVER_TYPE_MARIADB)

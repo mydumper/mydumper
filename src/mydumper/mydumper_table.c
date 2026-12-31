@@ -588,6 +588,18 @@ static void set_system_versioning_history(MYSQL *conn, struct db_table *dbt, gbo
   g_message("%s.%s is system-versioned: dumping its history", dbt->database->source_database, dbt->table);
 }
 
+// The masquerade functions of the [`db`.`table`] section, or NULL without them
+static GHashTable *get_anonymized_function_for(struct db_table *dbt)
+{
+  GHashTable *all_anonymized_function = g_hash_table_lookup(conf_per_table, ANONYMIZED_FUNCTION);
+  if (!all_anonymized_function)
+    return NULL;
+  gchar      *key = build_config_file_dbt_key(dbt->database->source_database, dbt->table);
+  GHashTable *functions = g_hash_table_lookup(all_anonymized_function, key);
+  g_free(key);
+  return functions && g_hash_table_size(functions) > 0 ? functions : NULL;
+}
+
 gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *conf, struct database *database, char *table, char *table_collation, gboolean is_sequence, gboolean is_view)
 {
   gchar *lkey = build_dbt_key(database->source_database, table);
@@ -729,8 +741,8 @@ gboolean new_db_table(struct db_table **d, MYSQL *conn, struct configuration *co
     gboolean    own_section = all_column_replace && g_hash_table_lookup(all_column_replace, config_file_dbt_key) != NULL;
     replace_select_fields(dbt->select_fields, column_replace_hash, own_section ? config_file_dbt_key : NULL);
 
-    //    dbt->anonymized_function=get_anonymized_function_for(conn, dbt);
-    dbt->anonymized_function = g_hash_table_new(g_str_hash, g_str_equal);
+    dbt->anonymized_function = get_anonymized_function_for(dbt);
+    dbt->anonymized_function_verified = 0;
     dbt->checksum.index = NULL;
     dbt->checksum.data = NULL;
     dbt->checksum.schema = NULL;
