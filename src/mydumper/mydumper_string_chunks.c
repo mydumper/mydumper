@@ -624,6 +624,118 @@ static gboolean is_last(struct chunk_step_item *csi)
   return r;
 }
 
+// Sets the value of csi if it is the only one of its range, for the collation of
+// the column. csi->where is the range
+static gboolean set_only_value(MYSQL *conn, struct db_table *dbt, struct chunk_step_item *csi)
+{
+  const gchar *q = identifier_quote_character_str;
+  gchar       *query = g_strdup_printf("SELECT MIN(%s%s%s) FROM %s%s%s.%s%s%s WHERE %s", q, csi->field, q, q, dbt->database->source_database, q, q, dbt->table, q, csi->where->str);
+
+  struct M_ROW *mr = m_store_result_row(conn, query, m_critical, m_warning, "Query to get the first value of a chunk failed", NULL);
+  g_free(query);
+  gchar *value = mr->row && mr->row[0] ? g_strdup(mr->row[0]) : NULL;
+  m_store_result_row_free(mr);
+  if (!value)
+    return FALSE;
+
+  gchar *escaped = escape_string_value(value, FALSE);
+  query = g_strdup_printf("SELECT MIN(%s%s%s) = '%s' AND MAX(%s%s%s) = '%s' FROM %s%s%s.%s%s%s WHERE %s", q, csi->field, q, escaped, q, csi->field, q, escaped, q, dbt->database->source_database, q, q, dbt->table, q, csi->where->str);
+  mr = m_store_result_row(conn, query, m_critical, m_warning, "Query to compare the first and the last values of a chunk failed", NULL);
+  g_free(query);
+  g_free(escaped);
+  gboolean is_only_value = mr->row && !g_strcmp0(mr->row[0], "1");
+  m_store_result_row_free(mr);
+  if (is_only_value)
+    csi->chunk_step->string_step.value = value;
+  else
+    g_free(value);
+  return is_only_value;
+}
+
+// There are keys that start with str_max and not with prefix. There are none if
+// str_max is a longer prefix, as '' and 'a', or if it is the same one for the
+// collation, as 'A' and 'a': they would be dumped twice in different chunks
+static gboolean are_different_prefixes(MYSQL *conn, struct db_table *dbt, struct chunk_step_item *csi, const gchar *prefix)
+{
+  const gchar  *q = identifier_quote_character_str;
+  gchar        *escaped_min = escape_string_value(prefix, TRUE);
+  gchar        *escaped_max = escape_string_value(csi->chunk_step->string_step.str_max, TRUE);
+  gchar        *query = g_strdup_printf("SELECT 1 FROM %s%s%s.%s%s%s WHERE %s%s%s LIKE '%s%%' ESCAPE '\\\\' AND %s%s%s NOT LIKE '%s%%' ESCAPE '\\\\' LIMIT 1", q, dbt->database->source_database, q, q, dbt->table, q, q, csi->field, q, escaped_max, q, csi->field, q, escaped_min);
+  struct M_ROW *mr = m_store_result_row(conn, query, m_critical, m_warning, "Query to compare the prefixes of a chunk failed", NULL);
+  gboolean      different = mr->row != NULL;
+  m_store_result_row_free(mr);
+  g_free(query);
+  g_free(escaped_min);
+  g_free(escaped_max);
+  return different;
+}
+
+/* The keys of csi start with the same prefix, and have several values: makes it
+ * longer until there are several prefixes. Only up to --max-char-size, unless
+ * all the keys have more characters in common after it: customer-1, customer-2. */
+static gboolean go_deeper(MYSQL *conn, struct db_table *dbt, struct chunk_step_item *csi)
+{
+  struct string_step *ss = &(csi->chunk_step->string_step);
+  guint               previous_length = ss->left_length;
+  gchar              *previous = NULL;
+  gboolean            found = FALSE;
+  do
+  {
+    g_free(previous);
+    previous = g_strdup(ss->str_min);
+    ss->left_length++;
+    if (!renew_min_and_max(conn, dbt, csi))
+      break;
+    found = g_strcmp0(ss->str_min, ss->str_max) != 0;
+    // They do not have more characters: it would never end
+  } while (!found && g_strcmp0(previous, ss->str_min));
+  g_free(previous);
+  return found && (previous_length < max_char_size || ss->left_length > previous_length + 1);
+}
+
+/* The chunk of a multicolumn key has too many rows. The next column can only be
+ * used with a single value of this one: with a range, the index is not used for
+ * it, so each SELECT reads the whole range (#2508). If it has several values,
+ * the rest of the prefixes are left to another chunk until there is only one.
+ * csi->mutex is LOCKED */
+static void split_by_next_column(struct table_job *tj, struct chunk_step_item *csi)
+{
+  struct thread_data *td = tj->td;
+  struct db_table    *dbt = tj->dbt;
+  struct string_step *ss = &(csi->chunk_step->string_step);
+  while (TRUE)
+  {
+    ss->str_cur = g_strdup(ss->str_max);
+    update_where_on_string_step(csi);
+    guint64 rows = check_row_count ? get_rows_from_count(td->thrconn, dbt, csi->where) : get_rows_from_explain(td->thrconn, dbt, csi->where, csi->field);
+    trace("Thread %d: I-Chunk 2: ~%" G_GUINT64_FORMAT " rows, with step %" G_GUINT64_FORMAT " on %s", td->thread_id, rows, ss->step, csi->where->str);
+    if (rows <= ss->step || rows <= dbt->min_chunk_step_size)
+      return;
+
+    if (set_only_value(td->thrconn, dbt, csi))
+    {
+      update_where_on_string_step(csi);
+      csi->next = initialize_chunk_step_item(td->thrconn, dbt, csi->position + 1, rows, 0, csi->where);
+      return;
+    }
+
+    if (g_strcmp0(ss->str_min, ss->str_max) && are_different_prefixes(td->thrconn, dbt, csi, ss->str_min))
+    {
+      ss->str_cur = g_strdup(ss->str_min);
+      if (!set_next_cur(td->thrconn, dbt, csi))
+        ss->str_cur = g_strdup(ss->str_max);
+      struct chunk_step_item *new_csi = split_string_chunk_step(dbt, csi);
+      trace("Thread %d: I-Chunk 2: ['%s','%s'] left to another chunk", td->thread_id, new_csi->chunk_step->string_step.str_min, new_csi->chunk_step->string_step.str_max);
+      g_async_queue_push(dbt->chunks_queue, new_csi);
+    }
+    else if (!go_deeper(td->thrconn, dbt, csi))
+    {
+      ss->str_cur = g_strdup(ss->str_max);
+      return;
+    }
+  }
+}
+
 guint process_string_chunk_step(struct table_job *tj, struct chunk_step_item *csi)
 {
   struct thread_data *td = tj->td;
@@ -689,7 +801,7 @@ retry_split_chunk:
     {
       set_next_cur(td->thrconn, tj->dbt, csi);
     }
-    if (max_items_per_string_chunk == 1 && !csi->chunk_step->string_step.str_cur)
+    if (max_items_per_string_chunk == 1 && !csi->chunk_step->string_step.str_cur && are_different_prefixes(td->thrconn, tj->dbt, csi, csi->chunk_step->string_step.str_prev_cur))
     {
       csi->chunk_step->string_step.str_cur = g_strdup(csi->chunk_step->string_step.str_max);
     }
@@ -725,7 +837,17 @@ retry_split_chunk:
       goto execute_string_chunk;
     }
     csi->chunk_step->string_step.left_length++;
+    gchar *previous = g_strdup(csi->chunk_step->string_step.str_min);
     renew_min_and_max(td->thrconn, tj->dbt, csi);
+    // All the keys have the same value, or the same first characters and no more:
+    // a longer prefix is the same one
+    gboolean is_same_prefix = !g_strcmp0(previous, csi->chunk_step->string_step.str_min) && !g_strcmp0(previous, csi->chunk_step->string_step.str_max);
+    g_free(previous);
+    if (is_same_prefix)
+    {
+      csi->chunk_step->string_step.str_cur = csi->chunk_step->string_step.str_max;
+      goto execute_string_chunk;
+    }
     goto retry_split_chunk;
   }
 
@@ -760,6 +882,11 @@ retry_split_chunk:
     goto execute_string_chunk;
   }
   g_assert(csi->chunk_step->string_step.str_prev_cur);
+  if (!csi->chunk_step->string_step.str_cur && !are_different_prefixes(td->thrconn, tj->dbt, csi, csi->chunk_step->string_step.str_prev_cur))
+  {
+    csi->chunk_step->string_step.str_cur = g_strdup(csi->chunk_step->string_step.str_max);
+    goto execute_string_chunk;
+  }
   if (!csi->chunk_step->string_step.str_prev_cur)
   {
     trace("Thread %d: I-Chunk 2: as str_prev_cur is null using min: %s", td->thread_id, csi->chunk_step->string_step.str_min);
@@ -863,6 +990,10 @@ retry_split_chunk:
   }
 */
 execute_string_chunk:
+
+  // Before it is DUMPING_CHUNK: the chunks that are split off have to be waited for
+  if (tj->dbt->multicolumn && csi->multicolumn && csi->position == 0 && csi->next == NULL && !cs->string_step.is_step_fixed_length)
+    split_by_next_column(tj, csi);
   // Let's process the chunk
 
   //  g_mutex_unlock(csi->mutex);
@@ -878,60 +1009,6 @@ execute_string_chunk:
   g_cond_signal(csi->chunk_step->string_step.cond);
   g_mutex_unlock(csi->chunk_step->string_step.cond_mutex);
   //  gboolean c_min=TRUE, c_max=TRUE;
-
-  // Stage 2: Setting cursor
-  if (tj->dbt->multicolumn && csi->multicolumn && csi->next == NULL && !cs->string_step.is_step_fixed_length)
-  {
-    guint64 string_step_step = cs->string_step.step;
-  retry:
-    // We are setting cursor to build the WHERE clause for the EXPLAIN
-    /*      if (string_step_step > cs->string_step.type.unsign.max - cs->string_step.type.unsign.min + 1 )
-            cs->string_step.type.unsign.cursor = cs->string_step.type.unsign.max;
-          else
-            cs->string_step.type.unsign.cursor = cs->string_step.type.unsign.min + string_step_step - 1;*/
-    trace("Thread %d: I-Chunk 2: cs->string_step.type.unsign.cursor:", td->thread_id);
-    update_where_on_string_step(csi);
-    trace("Thread %d: I-Chunk 1: Calculating rows", td->thread_id);
-    guint64 rows = check_row_count ? get_rows_from_count(td->thrconn, tj->dbt, csi->where) : get_rows_from_explain(td->thrconn, tj->dbt, csi->where, csi->field);
-    trace("Thread %d: I-Chunk 2: multicolumn and next == NULL with rows: %lld", td->thread_id, rows);
-
-    //    guint64 tmpstep = csi->chunk_step->string_step.is_unsigned?
-    //                 csi->chunk_step->string_step.type.unsign.cursor - csi->chunk_step->string_step.type.unsign.min:
-    //      gint64_abs(  csi->chunk_step->string_step.type.sign.cursor -   csi->chunk_step->string_step.type.sign.min);
-    //    tmpstep++;
-    //    string_step_step=string_step_step>tmpstep?tmpstep:string_step_step;
-
-    if (string_step_step > 1)
-    {
-      // rows / num_threads > string_step_step
-      if (rows > tj->dbt->min_chunk_step_size && (rows > cs->string_step.step || (tj->num_rows_of_last_run > 0 && rows / 100 > tj->num_rows_of_last_run)))
-      {
-        trace("Thread %d: I-Chunk 2: string_step.step>1 then retrying", td->thread_id);
-        string_step_step = string_step_step / 2;
-        goto retry;
-      }
-      trace("Thread %d: I-Chunk 2: string_step.step>1 not retrying as rows %lld <=  step %lld and string_step_step: %lld", td->thread_id, rows, cs->string_step.step, string_step_step);
-      cs->string_step.step = string_step_step;
-    }
-    else
-    {
-      // at this poing cs->string_step.step == 1 always
-      cs->string_step.step = 1;
-      if (rows > tj->dbt->min_chunk_step_size)
-      {
-        csi->next = initialize_chunk_step_item(td->thrconn, tj->dbt, csi->position + 1, rows, 0, csi->where);
-        if (csi->next)
-        {
-          trace("Thread %d: I-Chunk 2: New next with where %s | rows: %lld", td->thread_id, csi->where->str, rows);
-        }
-      }
-      else
-      {
-        trace("Thread %d: I-Chunk 2: multicolumn=FALSE", td->thread_id);
-        csi->multicolumn = FALSE;
-      }
-    }
-  }
 
   /*
       if (cs->string_step.step > cs->string_step.type.unsign.max - cs->string_step.type.unsign.min + 1 )
@@ -1183,6 +1260,17 @@ void update_string_where_on_gstring(GString *where, gboolean include_null, GStri
 void update_where_on_string_step(struct chunk_step_item *csi)
 {
   g_string_set_size(csi->where, 0);
+  if (csi->chunk_step->string_step.value)
+  {
+    gchar *escaped = escape_string_value(csi->chunk_step->string_step.value, FALSE);
+    if (csi->include_null)
+      g_string_append_printf(csi->where, "(%s%s%s IS NULL OR ", identifier_quote_character_str, csi->field, identifier_quote_character_str);
+    g_string_append_printf(csi->where, "%s%s%s = '%s'", identifier_quote_character_str, csi->field, identifier_quote_character_str, escaped);
+    if (csi->include_null)
+      g_string_append_c(csi->where, ')');
+    g_free(escaped);
+    return;
+  }
   update_string_where_on_gstring(
       csi->where,
       csi->include_null,

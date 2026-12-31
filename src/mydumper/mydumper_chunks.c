@@ -285,9 +285,11 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
       break;
     case MYSQL_TYPE_STRING:
     case MYSQL_TYPE_VAR_STRING:
-      if (rows_per_chunk > 0)
+      if (rows_per_chunk > 0 || position > 0)
       {
-        // Only integer columns are split by rows
+        // Only integer columns are split by rows, and a string column is only
+        // split if it is the first one: nobody would take the chunks that it
+        // leaves for later (#2508)
         if (position == 1)
           dbt->multicolumn = FALSE;
       }
