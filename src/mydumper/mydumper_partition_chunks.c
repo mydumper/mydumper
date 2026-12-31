@@ -110,7 +110,7 @@ struct chunk_step_item *get_next_partition_chunk(struct db_table *dbt)
       GList *new_list = g_list_nth(csi->chunk_step->partition_step.list, pos);
       new_list->prev->next = NULL;
       new_list->prev = NULL;
-      struct chunk_step_item *new_csi = new_real_partition_step_item(new_list, csi->deep + 1, csi->part + pow(2, csi->deep));
+      struct chunk_step_item *new_csi = new_real_partition_step_item(new_list, csi->deep + 1, get_part_of_new_half(csi));
       csi->deep++;
       new_csi->status = ASSIGNED;
       dbt->chunks = g_list_append(dbt->chunks, new_csi);

@@ -103,6 +103,8 @@ struct db_table
   guint64                     max_chunk_step_size;
   gboolean                    is_fixed_length;
   const gchar                *data_files_order;
+  guint64                     first_column_cardinality;
+  gint                        next_string_part;
   enum db_table_states        status;
   guint                       max_threads_per_table;
   guint                       current_threads_running;

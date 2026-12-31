@@ -321,7 +321,7 @@ struct chunk_step_item *split_chunk_step(struct chunk_step_item *csi)
     guint64  first = from_cursor ? 1 : 0;
     guint64  last_step = (distance_to_max(ics, from_cursor) - first) / ics->step;
     guint64  keep = from_cursor ? last_step / 2 + last_step % 2 : last_step / 2 + 1;
-    part += G_GUINT64_CONSTANT(1) << csi->deep;
+    part = get_part_of_new_half(csi);
     if (ics->is_unsigned)
     {
       new_minmax_unsigned = type.unsign.min + first + keep * ics->step;
@@ -354,7 +354,7 @@ struct chunk_step_item *split_chunk_step(struct chunk_step_item *csi)
   }
   else
   {
-    part += G_GUINT64_CONSTANT(1) << csi->deep;
+    part = get_part_of_new_half(csi);
     if (ics->is_unsigned)
     {
       new_minmax_unsigned = type.unsign.min + (ics->type.unsign.max / 2 - type.unsign.min / 2);
@@ -511,7 +511,7 @@ static struct chunk_step_item *clone_parents_and_set_part(struct chunk_step_item
     new_csi->parent = new_parent;
     new_csi = new_parent;
   }
-  new_csi->part = first->part + (G_GUINT64_CONSTANT(1) << first->deep);
+  new_csi->part = get_part_of_new_half(first);
   first->deep++;
   new_csi->deep = first->deep;
   return new_csi;
@@ -550,6 +550,13 @@ struct chunk_step_item *get_next_integer_chunk(struct db_table *dbt)
       }
       if (csi->status == COMPLETED)
       {
+        goto end;
+      }
+      // There are no more numbers for its files. With a fixed step they come
+      // from the values
+      if (csi->deep >= MAX_SPLIT_DEPTH && !csi->chunk_step->integer_step.is_step_fixed_length)
+      {
+        csi->status = UNSPLITTABLE;
         goto end;
       }
       if (may_be_split_by_its_worker(csi))
@@ -603,9 +610,10 @@ struct chunk_step_item *get_next_integer_chunk(struct db_table *dbt)
             else
             {
               new_csi_next->multicolumn = FALSE;
-              csi->deep = csi->deep + 1;
               new_csi = clone_chunk_step_item(csi);
-              new_csi->part += pow(2, csi->deep);
+              new_csi->part = get_part_of_new_half(csi);
+              csi->deep++;
+              new_csi->deep = csi->deep;
               update_where_on_integer_step(new_csi);
 
               new_csi->next = new_csi_next;
@@ -865,7 +873,7 @@ static void split_off_remaining_chunks(struct table_job *tj, struct chunk_step_i
       g_mutex_lock(first->mutex);
     struct chunk_step_item *new_csi = NULL;
     // There are no more bits for the numbers: dump all the rest in this chunk
-    if (first->deep >= 63)
+    if (first->deep >= MAX_SPLIT_DEPTH)
     {
       ics->step = G_MAXUINT64;
       set_cursor_by_step(ics, ics->step);

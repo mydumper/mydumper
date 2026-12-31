@@ -131,6 +131,30 @@ static guint64 get_initial_rows_per_chunk(struct db_table *dbt, guint64 rows)
   return MAX(rows_per_chunk, MAX(dbt->min_chunk_step_size, 1));
 }
 
+/* Decides, before a table with a multicolumn key is split, if a range of N
+ * values of the first column is good enough to read about N rows, which is what
+ * --rows asks for. It is not when each value has several rows: the chunks are
+ * made by rows then, with less values of the first column, and with the next
+ * column too when a single value has more rows than a chunk (#2490).
+ * The values are the ones in the index statistics, as the range of the column
+ * can have gaps, but never more than the ones that fit in the range. */
+static gboolean has_to_be_split_by_rows(struct db_table *dbt, guint64 rows, guint64 gap_btwn_min_max)
+{
+  if (gap_btwn_min_max <= dbt->min_chunk_step_size)
+    return TRUE;
+  guint64 values = gap_btwn_min_max < G_MAXUINT64 ? gap_btwn_min_max + 1 : gap_btwn_min_max;
+  guint64 cardinality = dbt->first_column_cardinality;
+  // Before 11.0, InnoDB on MariaDB doubles it, to make the indexes look better
+  // to the optimizer
+  if (get_product() == SERVER_TYPE_MARIADB && get_major() < 11)
+    cardinality /= 2;
+  if (cardinality > 0 && cardinality < values)
+    values = cardinality;
+  trace("`%s`.`%s`: ~%" G_GUINT64_FORMAT " rows on ~%" G_GUINT64_FORMAT " values of the first column of the key", dbt->database->source_database, dbt->table, rows, values);
+  // Both are estimations: up to 2 rows per value, the first column is enough
+  return rows / values > 2;
+}
+
 // rows_per_chunk is not 0 when the previous column of the key is split by
 // rows, and this one has to be too
 struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table *dbt, guint position, guint64 rows, guint64 rows_per_chunk, GString *prefix)
@@ -181,10 +205,7 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
       gboolean unsign = fields[0].flags & UNSIGNED_FLAG;
       guint64  gap_btwn_min_max = unsign ? unmax - unmin : signed_distance(nmin, nmax);
 
-      // The table has more rows than a chunk, but its first column has less
-      // values: many rows share each value, so the chunks are made by rows, and
-      // on the next columns of the key when a value has too many (#2490)
-      if (position == 0 && dbt->multicolumn && gap_btwn_min_max <= dbt->min_chunk_step_size)
+      if (position == 0 && dbt->multicolumn && has_to_be_split_by_rows(dbt, rows, gap_btwn_min_max))
         rows_per_chunk = get_initial_rows_per_chunk(dbt, rows);
 
       if (rows_per_chunk > 0)
@@ -223,7 +244,7 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
           type.sign.min = nmin;
           type.sign.max = nmax;
         }
-        guint64 _starting_chunk_step_size = 0;
+        guint64 _starting_chunk_step_size = dbt->starting_chunk_step_size;
         float   data_distribution = (float)rows / gap_btwn_min_max;
 
         double base = dbt->max_threads_per_table, argumento = gap_btwn_min_max;
@@ -245,6 +266,8 @@ struct chunk_step_item *initialize_chunk_step_item(MYSQL *conn, struct db_table 
           max_chunk_step_size = rows / num_threads;
           //            max_chunk_step_size=gap_btwn_min_max/((log(percentage_of_fragmentation )+1)*num_threads);
         }
+        else if (dbt->max_chunk_step_size != 0 && _starting_chunk_step_size > dbt->max_chunk_step_size)
+          _starting_chunk_step_size = dbt->max_chunk_step_size;
         if (_starting_chunk_step_size < dbt->min_chunk_step_size)
           _starting_chunk_step_size = dbt->min_chunk_step_size;
 
@@ -395,6 +418,17 @@ guint64 get_rows_from_count(MYSQL *conn, struct db_table *dbt, GString *where)
   return rows;
 }
 
+/* The number of the file of the new half, the one with the higher keys, when csi
+ * is split by halves. Each depth has its own bit, so it is never repeated if
+ * both halves go to the next depth after this. It has to be an integer
+ * operation: pow() returns a double, which only has 53 bits, and two chunks
+ * with the same number write on the same file. */
+guint64 get_part_of_new_half(struct chunk_step_item *csi)
+{
+  g_assert(csi->deep <= MAX_SPLIT_DEPTH);
+  return csi->part + (G_GUINT64_CONSTANT(1) << csi->deep);
+}
+
 /* The chunk builder must not wait for a lock that a worker holds while it
    queries the server: such a query can wait for a DDL statement, which waits
    for the workers that read the table, and these workers wait for the chunk
@@ -478,6 +512,9 @@ void set_chunk_strategy_for_dbt(MYSQL *conn, struct db_table *dbt)
   {
     csi = new_none_chunk_step();
   }
+  // The strings are numbered one by one, as each chunk leaves the rest to the next
+  if (csi->chunk_type == STRING)
+    dbt->data_files_order = DATA_FILES_ORDER_SEQUENTIAL;
   // Any other chunk is numbered by the splits: part + 2^depth
   if (csi->chunk_type != NONE && dbt->data_files_order == NULL)
     dbt->data_files_order = DATA_FILES_ORDER_BITWISE;
