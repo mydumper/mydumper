@@ -447,6 +447,10 @@ add_test(NAME invisible_columns
 # procedures; skipped without one.
 add_test(NAME object_sql_mode
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_object_sql_mode.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# --routines includes the packages of MariaDB (#2511). Needs a server with
+# packages; skipped without one.
+add_test(NAME mariadb_packages
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_mariadb_packages.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # Dates like 2020-00-00 are not replaced with 0000-00-00 by the SQL_MODE of the
 # backup. Needs a MySQL-compatible server and the privilege to
 # set the global SQL_MODE; skipped without a server.

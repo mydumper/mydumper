@@ -1949,7 +1949,9 @@ void start_dump(struct configuration *conf)
     need_dummy_read = 1;
   }
   // TODO: MySQL also supports PACKAGE (Percona?)
-  if (get_product() != SERVER_TYPE_MARIADB || server_version < 100300)
+  // server_version can not be used here: MariaDB 10 sends its version as
+  // 5.5.5-10.x and the MySQL client library reads it as 50505.
+  if (get_product() != SERVER_TYPE_MARIADB || get_major() < 10 || (get_major() == 10 && get_secondary() < 3))
     nroutines = 2;
 
   MYSQL_RES *rest = NULL;
