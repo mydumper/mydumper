@@ -117,7 +117,7 @@ SQL
   # The range is much larger than the number of values
   table gaps "a, b" "a INT NOT NULL, b INT NOT NULL" "n % 8 * 1000000, n"
   # Many values with one row, and one with most of the rows
-  table mostly_one "a, b" "a INT NOT NULL, b INT NOT NULL" "IF(n % 4 = 0, n, 5001), n"
+  table mostly_one "a, b" "a INT NOT NULL, b INT NOT NULL" "IF(n % 8 = 0, n, 5001), n"
   table second_string "a, b" "a INT NOT NULL, b VARCHAR(20) NOT NULL" "n % 4, CONCAT('k', n)"
   table third_string "a, b, c" "a INT NOT NULL, b INT NOT NULL, c VARCHAR(20) NOT NULL" "n % 2, n % 6, CONCAT('k', n)"
   table single "a" "a INT NOT NULL" "n"

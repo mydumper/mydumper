@@ -61,7 +61,7 @@ struct integer_step
   gboolean   check_max;
   gboolean   check_min;
   guint64    rows_in_explain;
-  guint64    rows_per_chunk;  // Rows wanted on each chunk, see new_row_based_integer_step_item(), or 0
+  guint64    rows_per_chunk;       // Rows wanted on each chunk, see new_row_based_integer_step_item(), or 0
   guint64    max_deferred_chunks;  // With --use-defer, in how many chunks it can be split, see is_splitable()
 };
 

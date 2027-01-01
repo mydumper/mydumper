@@ -43,6 +43,7 @@ struct string_step
   guint    left_length;
   GCond   *cond;
   GMutex  *cond_mutex;
+  gchar   *value;  // When it is the only value of the range, to split it by the next column
 };
 
 guint                   process_string_chunk_step(struct table_job *tj, struct chunk_step_item *csi);

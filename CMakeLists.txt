@@ -393,6 +393,11 @@ set_tests_properties(alter_during_lock_all_dump_skip_ddl_locks PROPERTIES
 # compatible server; skipped without one.
 add_test(NAME split_string_pk_rows
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_split_string_pk_rows.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# --split-string-pk must finish, and dump every row once, on multicolumn keys
+# whose first column is a string (issue #2508). Needs a MySQL-compatible
+# server; skipped without one.
+add_test(NAME split_string_pk_multicolumn
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_split_string_pk_multicolumn.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # --rows must finish, and dump every row once, on integer primary keys that
 # reach the ends of their types (issue #2466). Needs a MySQL-compatible
 # server; skipped without one.
