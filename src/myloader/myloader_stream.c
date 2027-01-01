@@ -110,6 +110,8 @@ void *process_stream(struct configuration *stream_conf)
   guint initial_pos = 0;
   guint total_size = 0;
   guint file_size_from_stream = 0;
+
+  gboolean metadata_received = FALSE;
   for (i = 0; i < stream_buffer_size; i++)
   {
     buffer[i] = '\0';
@@ -221,6 +223,8 @@ void *process_stream(struct configuration *stream_conf)
             // detecting file size reported on the header
             file_size_from_stream = g_ascii_strtoull(sp[2], NULL, 10);
             g_strfreev(sp);
+            if (!g_strcmp0(filename, "metadata"))
+              metadata_received = TRUE;
 
             // sending previous file for processing
             real_filename = g_build_filename(directory, filename, NULL);
@@ -316,7 +320,14 @@ void *process_stream(struct configuration *stream_conf)
     }
   }
   if (file)
+  {
     fclose(file);
+    if (total_size < file_size_from_stream)
+      m_critical("The stream is incomplete, it ended in %s. Should be: %u | Written: %u", filename, file_size_from_stream, total_size);
+  }
+  // mydumper sends it when all the other files have been sent
+  if (!metadata_received)
+    m_critical("The stream is incomplete, it ended without the metadata file");
   if (!no_stream && filename)
     process_filename_push(filename);
   g_free(filename);
