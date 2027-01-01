@@ -798,7 +798,13 @@ static void write_routines_definition_into_file(MYSQL *conn, struct database *da
     while ((row = mysql_fetch_row(result)))
     {
       set_charset(statement, row[charcol], row[collcol]);
+      // MariaDB 10 parses DROP PACKAGE only with SQL_MODE=ORACLE
+      gboolean is_package = g_str_has_prefix(routine_type[r], "PACKAGE");
+      if (is_package)
+        set_object_variable(statement, "SQL_MODE", "ORACLE");
       g_string_append_printf(statement, "DROP %s IF EXISTS %c%s%c;\n", routine_type[r], identifier_quote_character, row[1], identifier_quote_character);
+      if (is_package)
+        restore_object_variable(statement, "SQL_MODE");
       if (!write_data(outfile, statement))
       {
         g_critical("Could not write %s data for %s.%s", routine_type[r], database->source_database,

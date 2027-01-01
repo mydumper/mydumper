@@ -455,6 +455,10 @@ add_test(NAME invisible_columns
 # procedures; skipped without one.
 add_test(NAME object_sql_mode
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_object_sql_mode.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# --routines includes the packages of MariaDB (#2511). Needs a server with
+# packages; skipped without one.
+add_test(NAME mariadb_packages
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_mariadb_packages.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # The rows are read in the character set that the data files declare, also with
 # the utf8mb4 of the installed config file. Needs a MySQL-compatible server;
 # skipped without one.
