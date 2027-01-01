@@ -168,6 +168,9 @@ run fixed-1000 --threads 8 --rows 1000
 run dynamic-small --threads 8 --rows 2:100:1000
 run dynamic --threads 8 --rows 100:1000:100000
 run dynamic-one-thread --threads 1 --rows 10:100:1000
+# The chunks are dumped once all of them are assigned
+run defer-1000 --threads 8 --rows 1000 --use-defer
+run defer-dynamic --threads 8 --rows 100:1000:100000 --use-defer
 
 if [[ "${failures}" -ne 0 ]]; then
   echo "integer PK type limits test: ${failures} failure(s)" >&2

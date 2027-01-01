@@ -388,6 +388,8 @@ static void write_table_definition_into_file(MYSQL *conn, struct db_table *dbt, 
 
 end:
   execute_set_names(conn, set_names_in_conn_by_default);
+  // SET NAMES changed it, and this thread reads rows next
+  restore_character_set_results(conn);
 
   return;
 }
@@ -424,8 +426,11 @@ static void write_triggers_definition_into_file(MYSQL *conn, MYSQL_RES *result, 
       return;
     }
     g_string_set_size(statement, 0);
+    gboolean      charset_changed = change_character_set_results(conn, "NULL");
     struct M_ROW *mr = m_store_result_single_row(conn, query = g_strdup_printf("SHOW CREATE TRIGGER %c%s%c.%c%s%c", identifier_quote_character, database->source_database, identifier_quote_character, identifier_quote_character, row[0], identifier_quote_character),
         "Failed to execute SHOW CREATE TRIGGER %s.%s", database->source_database, row[0]);
+    if (charset_changed)
+      restore_character_set_results(conn);
     g_free(query);
     if (mr->row)
     {
@@ -623,7 +628,10 @@ static void write_view_definition_into_file(MYSQL *conn, struct db_table *dbt, c
   if (view_filename)
   {
     query = g_strdup_printf("SHOW CREATE VIEW %c%s%c.%c%s%c", identifier_quote_character, dbt->database->source_database, identifier_quote_character, identifier_quote_character, dbt->table, identifier_quote_character);
+    gboolean      charset_changed = change_character_set_results(conn, "NULL");
     struct M_ROW *mr = m_store_result_single_row(conn, query, "Error dumping view (%s.%s)", dbt->database->source_database, dbt->table);
+    if (charset_changed)
+      restore_character_set_results(conn);
     g_free(query);
     if (!mr->res || !mr->row)
     {
@@ -807,7 +815,10 @@ static void write_routines_definition_into_file(MYSQL *conn, struct database *da
       }
       g_string_set_size(statement, 0);
       query = g_strdup_printf("SHOW CREATE %s %c%s%c.%c%s%c", routine_type[r], identifier_quote_character, database->source_database, identifier_quote_character, identifier_quote_character, row[1], identifier_quote_character);
+      gboolean charset_changed = change_character_set_results(conn, "NULL");
       mr = m_store_result_single_row(conn, query, "Failed to execute SHOW CREATE %s %s.%s %s", routine_type[r], database->source_database, row[1], query);
+      if (charset_changed)
+        restore_character_set_results(conn);
       g_free(query);
       if (mr->row)
       {
@@ -838,7 +849,13 @@ static void write_routines_definition_into_file(MYSQL *conn, struct database *da
   }  // for (guint r= 0; r < nroutines; r++)
 
   if (!database->checksum.skip_routine)
+  {
+    // It reads SHOW CREATE too
+    gboolean charset_changed = change_character_set_results(conn, "NULL");
     database->checksum.routine = get_checksum(conn, database, NULL, checksum_process_structure);
+    if (charset_changed)
+      restore_character_set_results(conn);
+  }
 }
 
 static void write_events_definition_into_file(MYSQL *conn, struct database *database, int outfile)
@@ -867,8 +884,11 @@ static void write_events_definition_into_file(MYSQL *conn, struct database *data
       mysql_free_result(result);
       return;
     }
+    gboolean      charset_changed = change_character_set_results(conn, "NULL");
     struct M_ROW *mr = m_store_result_row(conn, query = g_strdup_printf("SHOW CREATE EVENT %c%s%c.%c%s%c", identifier_quote_character, database->source_database, identifier_quote_character, identifier_quote_character, row[1], identifier_quote_character),
         m_critical, m_warning, "Failed to execute SHOW CREATE EVENT %s.%s", database->source_database, row[1]);
+    if (charset_changed)
+      restore_character_set_results(conn);
     g_free(query);
     // DROP EVENT IF EXISTS event_name
     if (mr->row)

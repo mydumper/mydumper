@@ -47,6 +47,10 @@ guint64      max_integer_chunk_step_size = 0;
 
 extern guint max_time_per_select;
 
+// With --use-defer, a table can always be split in this many chunks, even if
+// it has fewer rows
+#define MIN_DEFERRED_CHUNKS 1000
+
 guint64 gint64_abs(gint64 a)
 {
   if (a >= 0)
@@ -183,6 +187,7 @@ static void initialize_integer_step(union chunk_step *cs, gboolean is_unsigned, 
   cs->integer_step.check_max = check_max;
   cs->integer_step.check_min = check_min;
   cs->integer_step.rows_in_explain = rows_in_explain;
+  cs->integer_step.max_deferred_chunks = MAX(step > 0 ? rows_in_explain / step : 0, MIN_DEFERRED_CHUNKS);
 }
 
 static union chunk_step *new_integer_step(gboolean is_unsigned, union type type, gboolean is_step_fixed_length, guint64 step, guint64 min_css, guint64 max_css, gboolean check_min, gboolean check_max, guint64 rows_in_explain)
@@ -375,6 +380,8 @@ struct chunk_step_item *split_chunk_step(struct chunk_step_item *csi)
   new_csi = new_integer_step_item(FALSE, NULL, csi->field, csi->chunk_step->integer_step.is_unsigned, type, csi->deep + 1, csi->chunk_step->integer_step.is_step_fixed_length, csi->chunk_step->integer_step.step, csi->chunk_step->integer_step.min_chunk_step_size, csi->chunk_step->integer_step.max_chunk_step_size, part, TRUE, TRUE /*csi->chunk_step->integer_step.check_max*/, NULL, csi->position, csi->multicolumn, 0);
   new_csi->status = ASSIGNED;
   new_csi->chunk_step->integer_step.rows_per_chunk = ics->rows_per_chunk;
+  new_csi->chunk_step->integer_step.max_deferred_chunks = ics->max_deferred_chunks / 2;
+  ics->max_deferred_chunks -= ics->max_deferred_chunks / 2;
   if (ics->is_step_fixed_length)
     new_csi->part = fixed_step_part(&new_csi->chunk_step->integer_step);
 
@@ -409,6 +416,12 @@ static gboolean is_splitable(struct chunk_step_item *csi)
 {
   struct integer_step *ics = &(csi->chunk_step->integer_step);
   if (is_empty_range(ics))
+    return FALSE;
+  // With --use-defer the chunks are dumped once all of them are assigned, so
+  // no worker has skipped the gaps between the keys yet. Without a limit, a
+  // few keys far from each other are split in a chunk for each step between
+  // them, which can be more than 10^15. The worker of a chunk dumps all its steps
+  if (use_defer && ics->rows_per_chunk == 0 && ics->max_deferred_chunks <= 1)
     return FALSE;
   if (ics->is_step_fixed_length)
     // There is a chunk between the one of the minimum and the one of the maximum
