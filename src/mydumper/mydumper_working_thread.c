@@ -1579,7 +1579,6 @@ static void dump_database_thread(MYSQL *conn, struct database *database)
       if (m_pstrstr(ignore_engines, row[ecol]))
       {
         dump = 0;
-        break;
       }
     }
 

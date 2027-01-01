@@ -442,6 +442,10 @@ add_test(NAME myloader_check_constraint_split
 # server with invisible columns; skipped without one.
 add_test(NAME invisible_columns
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_invisible_columns.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# --ignore-engines leaves out the tables of its engines only. Needs a
+# MySQL-compatible server; skipped without one.
+add_test(NAME ignore_engines
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_ignore_engines.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # Triggers, routines and events keep the SQL_MODE they were created with, and
 # events their TIME_ZONE. Needs a MySQL-compatible server with stored
 # procedures; skipped without one.
