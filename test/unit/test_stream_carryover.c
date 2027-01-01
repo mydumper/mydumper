@@ -136,6 +136,8 @@ static GString *run_stream(const char *label, GString *wire, const char *name)
   gchar *dir = g_dir_make_tmp("md1687_XXXXXX", NULL);
   g_assert_nonnull(dir);
   gchar *in = g_build_filename(dir, "stdin.bin", NULL);
+  /* a stream without it is incomplete */
+  g_string_append(wire, "\n-- metadata 0\n");
   g_assert_true(g_file_set_contents(in, wire->str, wire->len, NULL));
 
   directory = dir;
@@ -143,6 +145,7 @@ static GString *run_stream(const char *label, GString *wire, const char *name)
   process_stream(NULL);
 
   gchar   *out = g_build_filename(dir, name, NULL);
+  gchar   *metadata = g_build_filename(dir, "metadata", NULL);
   gchar   *data = NULL;
   gsize    len = 0;
   GString *got = NULL;
@@ -154,9 +157,11 @@ static GString *run_stream(const char *label, GString *wire, const char *name)
   g_free(data);
   g_unlink(out);
   g_unlink(in);
+  g_unlink(metadata);
   g_rmdir(dir);
   g_free(out);
   g_free(in);
+  g_free(metadata);
   g_free(dir);
   directory = NULL;
   return got;
