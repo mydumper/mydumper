@@ -114,3 +114,11 @@ gboolean string_pk_planner_level_fits_budget(guint candidate_count, guint max_pr
 {
   return max_prefixes == 0 || candidate_count <= max_prefixes;
 }
+
+gboolean string_pk_planner_supports_type(const gchar *data_type)
+{
+  /* char, varchar, binary, varbinary and the sizes of text and blob */
+  return data_type != NULL &&
+         (g_str_has_suffix(data_type, "char") || g_str_has_suffix(data_type, "binary") ||
+             g_str_has_suffix(data_type, "text") || g_str_has_suffix(data_type, "blob"));
+}

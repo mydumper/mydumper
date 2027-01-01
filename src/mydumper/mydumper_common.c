@@ -138,6 +138,37 @@ gchar *build_meta_filename(char *database, char *table, const char *suffix)
   return r;
 }
 
+// CHARACTER_SET_RESULTS of the connections, NULL when mydumper does not set it
+gchar *character_set_results = NULL;
+
+static void set_character_set_results(MYSQL *conn, const gchar *charset)
+{
+  gchar *query = g_strdup_printf("SET SESSION CHARACTER_SET_RESULTS = %s", charset);
+  m_query_warning(conn, query, "Not able to set CHARACTER_SET_RESULTS", NULL);
+  g_free(query);
+}
+
+// TRUE when the next results are in another character set, until
+// restore_character_set_results()
+gboolean change_character_set_results(MYSQL *conn, const gchar *charset)
+{
+  if (!character_set_results || !g_ascii_strcasecmp(charset, character_set_results))
+    return FALSE;
+  set_character_set_results(conn, charset);
+  return TRUE;
+}
+
+void restore_character_set_results(MYSQL *conn)
+{
+  if (character_set_results)
+    set_character_set_results(conn, character_set_results);
+}
+
+/*
+ * The CREATE statement of views, triggers, routines and events is written after
+ * set_charset(), in the character set of the client that created them. The
+ * server only sends it like that without conversion.
+ */
 void set_charset(GString *statement, char *character_set, char *collation_connection)
 {
   g_string_printf(statement,

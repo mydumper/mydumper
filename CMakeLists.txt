@@ -189,6 +189,14 @@ set_property(TARGET test_threads_option APPEND_STRING PROPERTY LINK_FLAGS " -Wl,
 target_link_libraries(test_threads_option ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES} ${ZLIB_LIBRARIES} stdc++ ${OPENSSL_LINK_LIBRARIES})
 add_test(NAME threads_option COMMAND test_threads_option)
 
+# --throttle: the sleep doubles up to the limit in microseconds (60 seconds by
+# default).
+add_executable(test_throttle_option test/unit/test_throttle_option.c src/common.c src/common_options.c src/logging.c)
+target_compile_options(test_throttle_option PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)
+set_property(TARGET test_throttle_option APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
+target_link_libraries(test_throttle_option ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES} ${ZLIB_LIBRARIES} stdc++ ${OPENSSL_LINK_LIBRARIES})
+add_test(NAME throttle_option COMMAND test_throttle_option)
+
 # Issue #2282: removed options warn instead of failing, on the command line and
 # in the config file.
 add_executable(test_removed_options test/unit/test_removed_options.c src/common.c src/common_options.c src/logging.c)
@@ -452,6 +460,11 @@ add_test(NAME invisible_columns
 # procedures; skipped without one.
 add_test(NAME object_sql_mode
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_object_sql_mode.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# The rows are read in the character set that the data files declare, also with
+# the utf8mb4 of the installed config file. Needs a MySQL-compatible server;
+# skipped without one.
+add_test(NAME row_character_set
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_row_character_set.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # Dates like 2020-00-00 are not replaced with 0000-00-00 by the SQL_MODE of the
 # backup. Needs a MySQL-compatible server and the privilege to
 # set the global SQL_MODE; skipped without a server.

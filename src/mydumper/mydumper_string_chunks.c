@@ -549,8 +549,11 @@ gboolean set_prev_max(MYSQL *conn, struct db_table *dbt, struct chunk_step_item 
 
 static gboolean renew_min_and_max(MYSQL *conn, struct db_table *dbt, struct chunk_step_item *csi)
 {
-  gchar     *escaped_0 = escape_string_value(csi->chunk_step->string_step.str_min, TRUE);
-  MYSQL_RES *max = m_store_result_free_query(conn, g_strdup_printf("SELECT %s LEFT(MIN(%s%s%s),%d), LEFT(MAX(%s%s%s),%d) FROM %s%s%s.%s%s%s WHERE  %s%s%s LIKE '%s%%'", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, identifier_quote_character_str, csi->field, identifier_quote_character_str, escaped_0), m_critical, "Query to get a new min failed", NULL);
+  gchar *escaped_0 = escape_string_value(csi->chunk_step->string_step.str_min, TRUE);
+  /* The chunks of the planner are ranges of the first column, which are in
+     their prefix: the minimum and the maximum of the whole table are not theirs */
+  const gchar *range = csi->position == 0 && csi->prefix ? csi->prefix->str : NULL;
+  MYSQL_RES   *max = m_store_result_free_query(conn, g_strdup_printf("SELECT %s LEFT(MIN(%s%s%s),%d), LEFT(MAX(%s%s%s),%d) FROM %s%s%s.%s%s%s WHERE  %s%s%s%s%s LIKE '%s%%'", is_mysql_like() ? "/*!40001 SQL_NO_CACHE */" : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, csi->field, identifier_quote_character_str, csi->chunk_step->string_step.left_length, identifier_quote_character_str, dbt->database->source_database, identifier_quote_character_str, identifier_quote_character_str, dbt->table, identifier_quote_character_str, range ? range : "", range ? " AND " : "", identifier_quote_character_str, csi->field, identifier_quote_character_str, escaped_0), m_critical, "Query to get a new min failed", NULL);
   g_free(escaped_0);
 
   if (!max)
@@ -657,10 +660,12 @@ static gboolean set_only_value(MYSQL *conn, struct db_table *dbt, struct chunk_s
 // collation, as 'A' and 'a': they would be dumped twice in different chunks
 static gboolean are_different_prefixes(MYSQL *conn, struct db_table *dbt, struct chunk_step_item *csi, const gchar *prefix)
 {
-  const gchar  *q = identifier_quote_character_str;
+  const gchar *q = identifier_quote_character_str;
+  // As in renew_min_and_max(): only the keys of the range of a planner chunk
+  const gchar  *range = csi->position == 0 && csi->prefix ? csi->prefix->str : NULL;
   gchar        *escaped_min = escape_string_value(prefix, TRUE);
   gchar        *escaped_max = escape_string_value(csi->chunk_step->string_step.str_max, TRUE);
-  gchar        *query = g_strdup_printf("SELECT 1 FROM %s%s%s.%s%s%s WHERE %s%s%s LIKE '%s%%' ESCAPE '\\\\' AND %s%s%s NOT LIKE '%s%%' ESCAPE '\\\\' LIMIT 1", q, dbt->database->source_database, q, q, dbt->table, q, q, csi->field, q, escaped_max, q, csi->field, q, escaped_min);
+  gchar        *query = g_strdup_printf("SELECT 1 FROM %s%s%s.%s%s%s WHERE %s%s%s%s%s LIKE '%s%%' ESCAPE '\\\\' AND %s%s%s NOT LIKE '%s%%' ESCAPE '\\\\' LIMIT 1", q, dbt->database->source_database, q, q, dbt->table, q, range ? range : "", range ? " AND " : "", q, csi->field, q, escaped_max, q, csi->field, q, escaped_min);
   struct M_ROW *mr = m_store_result_row(conn, query, m_critical, m_warning, "Query to compare the prefixes of a chunk failed", NULL);
   gboolean      different = mr->row != NULL;
   m_store_result_row_free(mr);
@@ -837,14 +842,15 @@ retry_split_chunk:
       goto execute_string_chunk;
     }
     csi->chunk_step->string_step.left_length++;
-    gchar *previous = g_strdup(csi->chunk_step->string_step.str_min);
-    renew_min_and_max(td->thrconn, tj->dbt, csi);
+    gchar   *previous = g_strdup(csi->chunk_step->string_step.str_min);
+    gboolean has_rows = renew_min_and_max(td->thrconn, tj->dbt, csi);
     // All the keys have the same value, or the same first characters and no more:
     // a longer prefix is the same one
     gboolean is_same_prefix = !g_strcmp0(previous, csi->chunk_step->string_step.str_min) && !g_strcmp0(previous, csi->chunk_step->string_step.str_max);
     g_free(previous);
-    if (is_same_prefix)
+    if (!has_rows || is_same_prefix)
     {
+      // Nothing to split
       csi->chunk_step->string_step.str_cur = csi->chunk_step->string_step.str_max;
       goto execute_string_chunk;
     }
