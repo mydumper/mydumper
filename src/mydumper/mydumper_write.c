@@ -46,8 +46,6 @@
 /* Program options */
 gchar *where_option = NULL;
 
-extern gchar *load_data_character_set;
-
 const gchar *insert_statement = INSERT;
 guint        statement_size = STATEMENT_BUFFER_INITIAL_SIZE;
 guint64      max_statement_size = 0;
@@ -805,8 +803,7 @@ void initialize_load_data_statement_suffix(struct db_table *dbt, MYSQL_FIELD *fi
   //  gchar *character_set=set_names_in_conn_by_default != NULL ? set_names_in_conn_by_default : dbt->character_set /* "BINARY"*/;
   GString *load_data_suffix = g_string_sized_new(statement_size);
   g_string_append_printf(load_data_suffix, "%s' INTO TABLE %s%s%s ", exec_per_thread_extension, identifier_quote_character_str, dbt->table, identifier_quote_character_str);
-  if (load_data_character_set)
-    g_string_append_printf(load_data_suffix, "CHARACTER SET %s ", load_data_character_set);
+  g_string_append_printf(load_data_suffix, "CHARACTER SET %s ", load_data_character_set);
   if (fields_terminated_by_ld)
     g_string_append_printf(load_data_suffix, "FIELDS TERMINATED BY '%s' ", fields_terminated_by_ld);
   if (fields_enclosed_by_ld)
@@ -1489,6 +1486,22 @@ static void explain_table_definition_changed(MYSQL *conn, struct table_job *tj)
         tj->td->thread_id, tj->dbt->database->source_database, tj->dbt->table);
 }
 
+/*
+ * The rows must arrive in the character set that the data files declare:
+ * INSERT statements are read after the SET NAMES of their file, and the .dat
+ * files with the CHARACTER SET of their LOAD DATA statement. The files of
+ * ClickHouse declare none. NULL sends the values as they are stored.
+ */
+static const gchar *character_set_of_rows()
+{
+  const gchar *charset = set_names_in_file_by_default;
+  if (output_format == LOAD_DATA || output_format == CSV)
+    charset = load_data_character_set;
+  else if (output_format == CLICKHOUSE)
+    charset = set_names_in_conn_by_default;
+  return g_ascii_strcasecmp(charset, BINARY_CHARSET) ? charset : "NULL";
+}
+
 /* Do actual data chunk reading/writing magic */
 void write_table_job_into_file(struct table_job *tj)
 {
@@ -1499,6 +1512,9 @@ void write_table_job_into_file(struct table_job *tj)
   g_usleep(throttle_time);
 
   tj->num_rows_of_last_run = 0;
+
+  const gchar *row_charset = character_set_of_rows();
+  gboolean     charset_changed = change_character_set_results(conn, row_charset);
 
   /* Ghm, not sure if this should be statement_size - but default isn't too big
    * for now */
@@ -1520,6 +1536,8 @@ void write_table_job_into_file(struct table_job *tj)
         // The new connection has no transaction, nor its savepoint
         tj->td->savepoint = FALSE;
         execute_gstring(tj->td->thrconn, set_session);
+        if (charset_changed)
+          change_character_set_results(tj->td->thrconn, row_charset);
       }
       dump_summary_note_retry();
       emit_dump_write_event(G_LOG_LEVEL_WARNING, "retrying failed dump query",
@@ -1573,4 +1591,6 @@ cleanup:
   {
     mysql_free_result(result);
   }
+  if (charset_changed)
+    restore_character_set_results(conn);
 }
