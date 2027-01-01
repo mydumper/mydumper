@@ -452,6 +452,10 @@ add_test(NAME object_sql_mode
 # set the global SQL_MODE; skipped without a server.
 add_test(NAME zero_dates
   COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_zero_dates.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
+# myloader --drop-table=DELETE does not delete the rows of the tables behind the
+# views (#2509). Needs a MySQL-compatible server; skipped without one.
+add_test(NAME drop_table_delete_views
+  COMMAND bash ${CMAKE_SOURCE_DIR}/test/test_drop_table_delete_views.sh $<TARGET_FILE:mydumper> $<TARGET_FILE:myloader>)
 # --all-tablespaces writes the FILE_BLOCK_SIZE of compressed tablespaces only,
 # and the ENCRYPTION of encrypted ones, so the tables restore into them (#2461).
 # Needs a MySQL server with general tablespaces; skipped without one.
