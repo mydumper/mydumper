@@ -167,6 +167,12 @@ static int overwrite_table(struct thread_data *td, struct db_table *dbt)
         g_warning("Truncate failed, we are going to try to create table or view");
       break;
     case DELETE:
+      // A DELETE on an updatable view removes the rows of the table behind it
+      if (is_view_in_server(td, dbt))
+      {
+        message("Not deleting through view %s.%s", dbt->database->target_database, dbt->source_table_name);
+        break;
+      }
       if (dbt->constraints || dbt->indexes)
       {
         g_warning("Indexes and/or constraints were found on %s.%s which might fail during import. Use --skip-constraints and/or --skip-indexes to avoid issues. Triggers might also cause failures.", dbt->database->target_database, dbt->source_table_name);

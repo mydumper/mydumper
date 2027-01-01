@@ -1667,3 +1667,32 @@ int restore_data_in_gstring(struct thread_data *td, GString *data, gboolean is_s
 {
   return restore_data_in_gstring_extended(td, data, is_schema, use_database, m_warning, "Failed to execute statement", NULL);
 }
+
+// The object can be a view in the server and a table in the backup, and with
+// --stream the file that says that it is a view can arrive later
+gboolean is_view_in_server(struct thread_data *td, struct db_table *dbt)
+{
+  const gchar *database = dbt->database->target_database, *table = dbt->source_table_name;
+  // In hexadecimal, as the names do not depend on the SQL_MODE nor on the character set
+  gchar *hex_database = g_new(gchar, strlen(database) * 2 + 1);
+  gchar *hex_table = g_new(gchar, strlen(table) * 2 + 1);
+  mysql_hex_string(hex_database, database, strlen(database));
+  mysql_hex_string(hex_table, table, strlen(table));
+  gchar *query = g_strdup_printf("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=X'%s' AND TABLE_NAME=X'%s' AND TABLE_TYPE='VIEW'", hex_database, hex_table);
+
+  struct connection_data   *cd = wait_for_available_restore_thread(td, FALSE, dbt->database);
+  struct io_restore_result *queue = cd->queue;
+  struct M_ROW             *mr = m_store_result_row(cd->thrconn, query, m_critical, m_critical, "Not able to read the type of %s.%s", database, table);
+  gboolean                  is_view = mr->row != NULL;
+  m_store_result_row_free(mr);
+
+  struct statement *ir = NULL;
+  g_async_queue_push(queue->restore, &release_connection_statement);
+  td->granted_connections--;
+  process_result_statement(queue->result, &ir, m_critical, "Error releasing the connection");
+  g_async_queue_push(restore_queues, queue);
+  g_free(query);
+  g_free(hex_database);
+  g_free(hex_table);
+  return is_view;
+}
