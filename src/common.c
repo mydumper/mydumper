@@ -2945,6 +2945,18 @@ GThread *m_thread_new(const gchar *title, GThreadFunc func, gpointer data, const
   return thread;
 }
 
+/* The sleep of --throttle, in microseconds, after a check that read
+ * current_value: doubled, from 10 ms, while current_value is above value, up
+ * to max_usleep (microseconds too), and halved while it is below. */
+guint next_throttle_time(guint sleep_time, guint current_value, guint value, guint max_usleep)
+{
+  if (current_value > value)
+    return (guint)MIN(sleep_time == 0 ? 10000 : (guint64)sleep_time * 2, (guint64)max_usleep);
+  if (current_value < value)
+    return sleep_time / 2;
+  return sleep_time;
+}
+
 void *monitor_throttling_thread(void *queue)
 {
   (void)queue;
@@ -2966,22 +2978,12 @@ void *monitor_throttling_thread(void *queue)
     if (mr->res && mr->row)
     {
       current_value = atoi(mr->row[1]);
-
+      guint previous_time = throttle_time;
+      throttle_time = next_throttle_time(throttle_time, current_value, throttle_value, throttle_max_usleep_limit);
       if (current_value > throttle_value)
-      {
-        if (throttle_time == 0)
-          throttle_time = 10000;
-        else
-          throttle_time += throttle_time;
-        if (throttle_max_usleep_limit < throttle_time / 1000000)
-          throttle_time = throttle_max_usleep_limit * 1000000;
-        trace("Increasing throttle_time to: %d", throttle_time);
-      }
-      else if (current_value < throttle_value && throttle_time > 0)
-      {
-        throttle_time = throttle_time / 2;
-        trace("Decreasing throttle_time to: %d", throttle_time);
-      }
+        trace("Increasing throttle_time to: %u", throttle_time);
+      else if (current_value < throttle_value && previous_time > 0)
+        trace("Decreasing throttle_time to: %u", throttle_time);
     }
     else
     {

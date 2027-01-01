@@ -189,6 +189,14 @@ set_property(TARGET test_threads_option APPEND_STRING PROPERTY LINK_FLAGS " -Wl,
 target_link_libraries(test_threads_option ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES} ${ZLIB_LIBRARIES} stdc++ ${OPENSSL_LINK_LIBRARIES})
 add_test(NAME threads_option COMMAND test_threads_option)
 
+# --throttle: the sleep doubles up to the limit in microseconds (60 seconds by
+# default).
+add_executable(test_throttle_option test/unit/test_throttle_option.c src/common.c src/common_options.c src/logging.c)
+target_compile_options(test_throttle_option PRIVATE -ffunction-sections -fdata-sections -fvisibility=hidden)
+set_property(TARGET test_throttle_option APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
+target_link_libraries(test_throttle_option ${GLIB2_LIBRARIES} ${PCRE2_LIBRARY} ${MYSQL_LIBRARIES} ${ZLIB_LIBRARIES} stdc++ ${OPENSSL_LINK_LIBRARIES})
+add_test(NAME throttle_option COMMAND test_throttle_option)
+
 # Issue #2282: removed options warn instead of failing, on the command line and
 # in the config file.
 add_executable(test_removed_options test/unit/test_removed_options.c src/common.c src/common_options.c src/logging.c)
